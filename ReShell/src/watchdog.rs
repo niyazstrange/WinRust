@@ -65,7 +65,7 @@ impl Drop for BarProcess {
     }
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Act {
     Nothing,
     /// The user ended the bar, or it keeps dying: bring the taskbar back and leave the bar closed.
