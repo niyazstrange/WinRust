@@ -107,7 +107,7 @@ pub(super) unsafe fn read() -> Option<Content> {
             let len = GlobalSize(h as _);
             let p = GlobalLock(h as _) as *const u8;
             if !p.is_null() {
-                allowed = classify::privacy_allows(excluded, Some(std::slice::from_raw_parts(p, len.min(4))));
+                allowed = allows_history(Some(std::slice::from_raw_parts(p, len.min(4))));
                 GlobalUnlock(h as _);
             }
         }
