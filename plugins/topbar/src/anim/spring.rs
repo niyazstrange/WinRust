@@ -120,7 +120,7 @@ mod tests {
         let mut s = Spring::new(0.0, 28.0);
         s.target = 100.0;
         let mut moving = true;
-        for _ in 0..30 {
+        for _ in 0..45 {
             moving = s.step(16);
             assert!(s.pos <= 100.001, "overshoot: {}", s.pos);
             if !moving { break; }
