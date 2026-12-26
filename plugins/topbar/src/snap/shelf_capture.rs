@@ -6,11 +6,11 @@ use std::mem::{size_of, zeroed};
 use std::path::PathBuf;
 use std::ptr::null_mut;
 use windows_sys::Win32::{
-    Foundation::{GetLastError, HWND},
+    Foundation::{GetLastError, GlobalFree, HWND},
     Graphics::Gdi::*,
     System::{
         DataExchange::{CloseClipboard, EmptyClipboard, SetClipboardData},
-        Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalFree, GlobalLock, GlobalUnlock},
+        Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock},
     },
     UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXSCREEN, SM_CYSCREEN},
 };
