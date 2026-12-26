@@ -13,7 +13,6 @@ pub(crate) use panel_anim::{
     HIST_TIMER, hist_cancel_close, hist_on_destroy, hist_on_open, hist_request_close,
     hist_sel_visual, hist_set_sel, hist_tick,
 };
-pub(crate) use spring::ease_out_cubic;
 
 const DOCK_SHOW_MS: f32 = 200.0;
 const DOCK_HIDE_MS: f32 = 150.0;
@@ -151,7 +150,7 @@ pub(super) fn bar_off() -> i32 {
         return 0;
     }
     let p = BAR_P.get();
-    let e = ease_out_cubic(p);
+    let e = spring::ease_out_cubic(p);
     ((1.0 - e) * (bar_h() + dock_gap()) as f32) as i32
 }
 
