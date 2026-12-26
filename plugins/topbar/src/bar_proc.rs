@@ -131,6 +131,7 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
             hist::show(hwnd, x + w / 2);
             dim::wake(hwnd);
         }
+        SNAP_SHOT => { snap::shelf_capture(hwnd); dim::wake(hwnd); }
         WIN_PANEL => match wp {
             0x41 => { fly::toggle(fly::Kind::Quick); dim::wake(hwnd); }
             0x4E => { fly::toggle(fly::Kind::Cal); dim::wake(hwnd); }

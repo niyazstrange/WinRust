@@ -176,6 +176,14 @@ pub(super) fn matches_clip_fallback(table: &i18n::shortcuts::Table, cur: u32, vk
     cur == mods && vk == 0x56 && !sc::ALL.iter().any(|&a| a.global() && table[a as usize].matches(mods, 0x56))
 }
 
+/// Guarded fallback (`Ctrl+Alt+S`) for the floating Screenshot Shelf: works alongside
+/// Explorer, yields to any global shortcut in `shortcuts.txt`, and does not clash with `Ctrl+Alt+V`.
+pub(super) fn matches_snap_fallback(table: &i18n::shortcuts::Table, cur: u32, vk: u32) -> bool {
+    use i18n::shortcuts as sc;
+    let mods = sc::MOD_CONTROL | sc::MOD_ALT;
+    cur == mods && vk == 0x53 && !sc::ALL.iter().any(|&a| a.global() && table[a as usize].matches(mods, 0x53))
+}
+
 /// Whether this event is a new press of a Win+key shortcut, not the auto-repeat of the key in `held`.
 pub(super) fn first_press(held: &AtomicU32, vk: u32, down: bool) -> bool {
     down && held.swap(vk, Relaxed) != vk
@@ -235,4 +243,16 @@ fn clip_fallback_matches_ctrl_alt_v_and_yields_to_remaps() {
     assert!(!matches_clip_fallback(&table, ca, 0x43));
     table[Action::BarClip as usize] = sc::Shortcut::new(ca, 0x56);
     assert!(!matches_clip_fallback(&table, ca, 0x56));
+}
+
+#[test]
+fn snap_fallback_matches_ctrl_alt_s_without_clip_conflict() {
+    use i18n::shortcuts as sc;
+    let mut table = sc::ALL.map(|a| a.default());
+    let ca = sc::MOD_CONTROL | sc::MOD_ALT;
+    assert!(matches_snap_fallback(&table, ca, 0x53));
+    assert!(!matches_snap_fallback(&table, ca, 0x56));
+    assert!(!matches_snap_fallback(&table, sc::MOD_WIN | sc::MOD_SHIFT, 0x53));
+    table[Action::BarScreenshot as usize] = sc::Shortcut::new(ca, 0x53);
+    assert!(!matches_snap_fallback(&table, ca, 0x53));
 }
