@@ -1,7 +1,8 @@
-//! Win+V without Explorer (#171): the bar listens to the clipboard and keeps the last texts and images copied;
-//! Win+V opens a Windows 11-style clipboard panel with multi-line text cards, image previews, pin/unpin,
-//! individual remove, and clear all (preserving pinned and protected entries). In memory only: nothing is written to disk,
-//! and copies a password manager marks as private are not kept.
+//! Visual clipboard history (`Win+V` without Explorer, `Ctrl+Alt+V` fallback, or `topbar.exe --clipboard`):
+//! keeps recent texts, links, hex colors, file drops, and images, skipping copies marked private by
+//! Windows clipboard privacy formats. Text/links/files stay in memory; deduplicated image thumbnails
+//! and `debug.log` live in `%LOCALAPPDATA%\WinRust\clipboard\`, and the toggle-off marker lives at
+//! `%APPDATA%\topbar-clipboard-off.txt`.
 use std::{
     cell::{Cell, RefCell},
     mem::{size_of, zeroed},
@@ -104,9 +105,37 @@ thread_local! {
     pub(super) static CLASS_READY: Cell<bool> = const { Cell::new(false) };
 }
 
-/// Starts listening (WM_CLIPBOARDUPDATE comes to `bar`).
+/// Starts listening (`WM_CLIPBOARDUPDATE` comes to `bar`) and logs registration status.
 pub unsafe fn init(bar: HWND) {
-    AddClipboardFormatListener(bar);
+    let ok = AddClipboardFormatListener(bar) != 0;
+    let err = if ok { 0 } else { GetLastError() };
+    let dir = disk::cache_dir().map(|d| d.display().to_string()).unwrap_or_else(|| "<unset>".into());
+    disk::debug_log(&format!("hist::init listener_ok={ok} err={err} enabled={} cache_dir={dir}", disk::is_enabled()));
+}
+
+/// Returns `true` for `topbar.exe --clipboard`.
+pub(crate) fn parse_cli_clipboard(argv: &[String]) -> bool {
+    argv.get(1).map(String::as_str) == Some("--clipboard")
+}
+
+/// Handles `topbar.exe --clipboard`: toggles the visual clipboard panel on the
+/// running bar instance via `WIN_V` (works even while Explorer owns `Win+V`).
+pub(crate) unsafe fn handle_cli(argv: &[String]) -> bool {
+    if !parse_cli_clipboard(argv) {
+        return false;
+    }
+    let hw = FindWindowW(crate::wide("topbar").as_ptr(), null());
+    if hw.is_null() {
+        disk::debug_log("cli --clipboard target=missing");
+        std::process::exit(1);
+    }
+    let posted = PostMessageW(hw, crate::WIN_V, 0, 0) != 0;
+    let err = if posted { 0 } else { GetLastError() };
+    disk::debug_log(&format!("cli --clipboard target=found posted={posted} err={err}"));
+    if !posted {
+        std::process::exit(1);
+    }
+    true
 }
 
 pub unsafe fn invalidate() {
@@ -169,5 +198,20 @@ mod hist_tests;
 pub use clipboard::{KEY, READ, on_update, read_done};
 pub(crate) use clipboard::{get_text_capped, open as open_clipboard, set_text};
 use clipboard::PANEL_HW;
+pub(crate) use disk::debug_log;
 use pack::Packed;
 pub use panel::show;
+
+#[cfg(test)]
+mod cli_tests {
+    use super::parse_cli_clipboard;
+
+    #[test]
+    fn parses_clipboard_cli_flag() {
+        let s = |xs: &[&str]| xs.iter().map(|v| v.to_string()).collect::<Vec<_>>();
+        assert!(parse_cli_clipboard(&s(&["topbar.exe", "--clipboard"])));
+        assert!(!parse_cli_clipboard(&s(&["topbar.exe"])));
+        assert!(!parse_cli_clipboard(&s(&["topbar.exe", "--restore"])));
+        assert!(!parse_cli_clipboard(&s(&["topbar.exe", "--hook", "--clipboard"])));
+    }
+}

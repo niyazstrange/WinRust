@@ -1,12 +1,19 @@
-//! Local clipboard thumbnail storage (content-hash deduplicated), capture
-//! toggle marker, and `CF_HDROP` payload packing (clean-room MIT / Apache-2.0).
+//! Local clipboard storage (clean-room MIT / Apache-2.0):
+//! - Deduplicated image thumbnails (`thumb-<hash>.dib`) and `debug.log` live in
+//!   `%LOCALAPPDATA%\WinRust\clipboard\` (never next to the executable).
+//! - The toggle-off marker lives at `%APPDATA%\topbar-clipboard-off.txt` (matches
+//!   WinRust's `appdata_file` convention).
+//! - Text, link, hex-color, and file-drop entries stay in memory only.
 
 use std::collections::HashSet;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 const OFF_MARKER: &str = "topbar-clipboard-off.txt";
 const THUMB_PREFIX: &str = "thumb-";
 const THUMB_EXT: &str = ".dib";
+const DEBUG_LOG: &str = "debug.log";
+const MAX_DEBUG_LOG_BYTES: u64 = 128 * 1024;
 
 fn off_marker_path() -> PathBuf {
     crate::appdata_file(OFF_MARKER)
@@ -24,11 +31,33 @@ pub(super) fn set_enabled(on: bool) {
     } else {
         let _ = std::fs::write(path, "1");
     }
+    debug_log(&format!("toggle enabled={on}"));
 }
 
 pub(super) fn cache_dir() -> Option<PathBuf> {
     let base = std::env::var_os("LOCALAPPDATA")?;
     Some(PathBuf::from(base).join("WinRust").join("clipboard"))
+}
+
+/// Appends a diagnostic line (events, booleans, counts, Win32 error codes only —
+/// never clipboard content) to `%LOCALAPPDATA%\WinRust\clipboard\debug.log`.
+pub(crate) fn debug_log(msg: &str) {
+    let Some(dir) = cache_dir() else { return };
+    append_debug_log(&dir.join(DEBUG_LOG), msg);
+}
+
+fn append_debug_log(path: &Path, msg: &str) {
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let truncate = std::fs::metadata(path).is_ok_and(|m| m.len() >= MAX_DEBUG_LOG_BYTES);
+    let mut opts = std::fs::OpenOptions::new();
+    opts.create(true).write(true);
+    if truncate { opts.truncate(true); } else { opts.append(true); }
+    if let Ok(mut f) = opts.open(path) {
+        let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
+        let _ = writeln!(f, "[{ms}] pid={} {msg}", std::process::id());
+    }
 }
 
 /// Deterministic 64-bit FNV-1a hash for local thumbnail deduplication.
@@ -139,5 +168,21 @@ mod tests {
         assert_eq!(units.last(), Some(&0));
         let decoded = String::from_utf16_lossy(&units[..units.len() - 1]);
         assert_eq!(decoded, "C:\\a.txt\0D:\\b.png\0");
+    }
+
+    #[test]
+    fn debug_log_creates_appends_and_truncates() {
+        let dir = std::env::temp_dir().join(format!("winrust-clip-log-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let p = dir.join("nested").join(DEBUG_LOG);
+        append_debug_log(&p, "first");
+        append_debug_log(&p, "second");
+        let text = std::fs::read_to_string(&p).unwrap();
+        assert!(text.contains("first") && text.contains("second"));
+        std::fs::write(&p, vec![b'x'; MAX_DEBUG_LOG_BYTES as usize]).unwrap();
+        append_debug_log(&p, "after-cap");
+        let capped = std::fs::read_to_string(&p).unwrap();
+        assert!(capped.contains("after-cap") && capped.len() < 1024);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

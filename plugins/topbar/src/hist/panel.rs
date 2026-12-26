@@ -158,6 +158,7 @@ pub(super) unsafe fn copy_only_index(real_idx: usize) {
 /// Win+V: opens (or toggles closed) the visual clipboard history panel near the mouse cursor.
 pub unsafe fn show(bar: HWND, _cx: i32) {
     if PANEL.with_borrow(|p| p.is_some()) {
+        disk::debug_log("hist::show toggle=close");
         close_panel();
         return;
     }
@@ -172,11 +173,13 @@ pub unsafe fn show(bar: HWND, _cx: i32) {
             lpszClassName: cls.as_ptr(),
             ..zeroed()
         };
-        RegisterClassW(&wc);
+        if RegisterClassW(&wc) == 0 {
+            disk::debug_log(&format!("hist::show RegisterClassW err={}", GetLastError()));
+        }
     }
-    let (_, ph) = HIST.with_borrow(|v| {
+    let (entries, ph) = HIST.with_borrow(|v| {
         let refs: Vec<&Entry> = v.iter().collect();
-        content_and_panel_h(&refs)
+        (refs.len(), content_and_panel_h(&refs).1)
     });
     let (pw_px, ph_px) = (crate::sc(PANEL_W), crate::sc(ph));
     let (x, y) = cursor_origin(pw_px, ph_px);
@@ -195,6 +198,7 @@ pub unsafe fn show(bar: HWND, _cx: i32) {
         null(),
     );
     if hw.is_null() {
+        disk::debug_log(&format!("hist::show CreateWindowExW failed err={}", GetLastError()));
         return;
     }
     apply_window_style(hw, pw_px, ph_px);
@@ -216,5 +220,6 @@ pub unsafe fn show(bar: HWND, _cx: i32) {
     clicked(); // forget the clicks before
     SetTimer(hw, CLOSE_TIMER, 30, None); // a no-activate panel gets no WA_INACTIVE: watch outside clicks instead
     InvalidateRect(hw, null(), 0);
+    disk::debug_log(&format!("hist::show toggle=open entries={entries} x={x} y={y} w={pw_px} h={ph_px}"));
 }
 

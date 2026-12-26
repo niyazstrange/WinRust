@@ -3,7 +3,7 @@
 use super::*;
 use super::desktops::switch_desktop;
 use super::hook::held_mods;
-use super::hook_match::{ShellHook, ctrl_esc_start, first_press, match_shell_hook, match_window_mgmt_hook, matches_bar_toggle, matches_emoji_hook, matches_win_q_fallback, owns_shell_hook};
+use super::hook_match::{ShellHook, ctrl_esc_start, first_press, match_shell_hook, match_window_mgmt_hook, matches_bar_toggle, matches_clip_fallback, matches_emoji_hook, matches_win_q_fallback, owns_shell_hook};
 use super::synth::{queue_mask, suppress_start};
 
 pub(super) unsafe fn handle_shortcuts(k: &KBDLLHOOKSTRUCT, down0: bool) -> bool {
@@ -210,11 +210,13 @@ pub(super) unsafe fn handle_shortcuts(k: &KBDLLHOOKSTRUCT, down0: bool) -> bool 
             return true;
         }
     }
-    // Win+V: clipboard history is Explorer's; without it, ours (#171)
-    // (a shortcut of the user's own is ours also while Explorer runs: Explorer does not know it)
-    if (!EXPLORER_UP.load(Relaxed) || sc::cached(Action::BarClip) != Action::BarClip.default()) && is(Action::BarClip) {
+    // Win+V: Explorer's while running (unless remapped); Ctrl+Alt+V always opens ours without clashing with Ctrl+Shift+V.
+    let bar_clip = (!EXPLORER_UP.load(Relaxed) || sc::cached(Action::BarClip) != Action::BarClip.default()) && is(Action::BarClip);
+    let clip_fb = !bar_clip && matches_clip_fallback(&sc::cached_table(), cur, k.vkCode);
+    if bar_clip || clip_fb {
         if first_press(&WIN_HELD, k.vkCode, down0) {
             eat_win();
+            crate::hist::debug_log(&format!("hook WIN_V src={} explorer_up={}", if clip_fb { "Ctrl+Alt+V" } else { "BarClip" }, EXPLORER_UP.load(Relaxed)));
             PostMessageW(BAR.load(Relaxed) as HWND, WIN_V, 0, 0);
         }
         return true;

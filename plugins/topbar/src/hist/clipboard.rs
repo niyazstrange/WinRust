@@ -44,6 +44,7 @@ pub unsafe fn on_update(bar: HWND) {
         }
     });
     if started.is_err() {
+        disk::debug_log("clipboard::on_update thread spawn failed");
         READING.store(false, Ordering::SeqCst);
     }
 }
@@ -54,9 +55,11 @@ pub unsafe fn read_done() {
     if fresh.is_empty() {
         return;
     }
+    let added = fresh.len();
     HIST.with_borrow_mut(|v| {
         fresh.into_iter().for_each(|c| push(v, c));
         prune_disk_thumbs(v);
+        disk::debug_log(&format!("clipboard::read_done added={added} total={}", v.len()));
     });
     if let Some(hw) = PANEL.with_borrow(|p| p.as_ref().map(|s| s.hwnd)) {
         resize_and_repaint(hw);
@@ -97,6 +100,7 @@ pub(super) unsafe fn read() -> Option<Content> {
         return None;
     }
     if !open(null_mut()) {
+        disk::debug_log("clipboard::read open failed");
         return None;
     }
     let can_include_fmt = format("CanIncludeInClipboardHistory");
