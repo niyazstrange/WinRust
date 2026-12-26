@@ -488,6 +488,8 @@ plugin-launcher uninstall <plugin>
 plugin-launcher rollback --yes           (remove everything)
 plugin-launcher try [minutes]            (the bar for 15 min from a temporary folder, then everything as it was)
 plugin-launcher autoupdate               (one update check now: what the WinRust-update task runs)
+topbar.exe --try                         (run the bar beside the visible Windows taskbar: nothing hidden, no keys taken)
+topbar.exe --restore                     (restore the saved Windows taskbar mode and work area after a crash)
 ```
 
 Before installing, run `plugin-launcher install rust-explorer topbar --dry-run --json`. It prints one JSON object to stdout with a `components` array. Each entry has a one-based `order`, a `name` and a `warning`. For example, `topbar` is listed before `rust-explorer` even if you name it second. This is the order in which `install` considers the selected components. An actual install skips components that are already installed. The preview leaves settings and files alone, including the installer language. Use both flags without `--yes` or `--lang`.
@@ -511,6 +513,11 @@ It keeps the WinRust taskbar and tools while Windows owns desktop icons and menu
 ## WinRust Store
 
 WinRust keeps no project data: each project ships its own `winrust.toml`, media and downloads, and WinRust keeps only an index of approved projects and file hashes. Approvals are pinned to a commit plus a SHA-256 hash (including images). Install happens per user, never as admin. See `docs/store.md` for the full spec and `docs/examples/winrust.toml` for a sample manifest.
+
+## Credits / Acknowledgments
+
+- **[HuhDept/WinRust](https://github.com/HuhDept/WinRust)** — the upstream WinRust project that this repository builds on.
+- **[fursonek/smooth](https://github.com/fursonek/smooth)** — design inspiration for the detached Taskbar Guard watchdog process and `--try` / `--restore` safety model (cleanly reimplemented in `plugins/topbar/src/guard.rs` under WinRust's MIT / Apache-2.0 license).
 
 ## License
 

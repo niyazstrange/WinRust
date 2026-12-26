@@ -106,6 +106,28 @@ impl Guard {
     }
 }
 
+const SYNCHRONIZE: u32 = 0x0010_0000;
+const GUARD_MUTEX: &str = "Local\\topbar-guard";
+
+fn should_intervene(act: Act, guard_up: bool) -> bool {
+    act != Act::Nothing && !guard_up
+}
+
+/// True when topbar's own detached kernel-wait guard holds its mutex.
+/// Returns `true` on `ERROR_ACCESS_DENIED` as well (elevated guard, unelevated reshell).
+fn topbar_guard_active() -> bool {
+    use windows_sys::Win32::{Foundation::{ERROR_ACCESS_DENIED, GetLastError}, System::Threading::OpenMutexW};
+    unsafe {
+        let h = OpenMutexW(SYNCHRONIZE, 0, wide(GUARD_MUTEX).as_ptr());
+        if !h.is_null() {
+            CloseHandle(h);
+            true
+        } else {
+            GetLastError() == ERROR_ACCESS_DENIED
+        }
+    }
+}
+
 pub fn run() {
     let mut g = Guard::default();
     let mut seen: Option<BarProcess> = None;
@@ -122,7 +144,7 @@ pub fn run() {
         let broke = broken(!bar.is_null(), !tray.is_null(), !tray.is_null() && unsafe { IsWindowVisible(tray) } != 0);
         let end = if broke { end_of(seen.as_ref().and_then(BarProcess::exit_code)) } else { End::Unknown };
         let act = g.step(!bar.is_null(), broke, matches!(end, End::Stopped(_)));
-        if act != Act::Nothing {
+        if should_intervene(act, topbar_guard_active()) {
             // a bar started now is a new process. If --restore fails after a Stop, the next looks have no exit code, so the bar
             // is handled like a crashed one and comes back: better than no taskbar at all
             seen = None;
@@ -248,5 +270,15 @@ mod tests {
             g.step(true, false, false);
         }
         assert_eq!(g.restarts, 0);
+    }
+
+    #[test]
+    fn yields_to_topbar_guard() {
+        assert!(!should_intervene(Act::Nothing, false));
+        assert!(!should_intervene(Act::Nothing, true));
+        assert!(!should_intervene(Act::Restore, true));
+        assert!(!should_intervene(Act::Recover, true));
+        assert!(should_intervene(Act::Restore, false));
+        assert!(should_intervene(Act::Recover, false));
     }
 }

@@ -71,7 +71,7 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
     if msg != 0 && msg == TB_MSG.get() {
         // also our own announce(): act only when explorer's taskbar is a new window (explorer restarted / came back)
         let t = tray()[0];
-        if !t.is_null() && t != EXP_TRAY.get() {
+        if !is_try() && !t.is_null() && t != EXP_TRAY.get() {
             reset_drift_gate();
             appbar_new(hwnd);
             hide_taskbar();
@@ -233,22 +233,25 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
         WM_WTSSESSION_CHANGE => session_changed(hwnd, wp as u32),
         WM_DESTROY => {
             snapview::stop();
-            tiler::close(); dim::shutdown(hwnd); outside_click::shutdown(); // the tiled windows go back where they were
             liquid::stop(); shelf::release(); mac::release_unused();
-            lang::stop(); desk_icons::reset();
+            lang::stop();
             drop_target::uninstall(hwnd);
-            let mut ab: APPBARDATA = zeroed();
-            ab.cbSize = size_of::<APPBARDATA>() as u32;
-            ab.hWnd = hwnd;
-            SHAppBarMessage(ABM_REMOVE, &mut ab);
-            let [l, t, r, b] = barmon::rect();
-            set_work_area(RECT { left: l, top: t, right: r, bottom: b }); // ours: give the strip back
-            second::release();
-            release_host(hwnd); touchpad::give_back(); system_theme::restore();
-            show_taskbar(OLD_STATE.get());
-            forget_taskbar_state();
-            rec::finish(); // a recording's file does not play until it is closed
-            announce(); // icons go back to explorer's tray
+            if !is_try() {
+                tiler::close(); dim::shutdown(hwnd); outside_click::shutdown(); // the tiled windows go back where they were
+                desk_icons::reset();
+                let mut ab: APPBARDATA = zeroed();
+                ab.cbSize = size_of::<APPBARDATA>() as u32;
+                ab.hWnd = hwnd;
+                SHAppBarMessage(ABM_REMOVE, &mut ab);
+                let [l, t, r, b] = barmon::rect();
+                set_work_area(RECT { left: l, top: t, right: r, bottom: b }); // ours: give the strip back
+                second::release();
+                release_host(hwnd); touchpad::give_back(); system_theme::restore();
+                show_taskbar(OLD_STATE.get());
+                forget_taskbar_state();
+                rec::finish(); // a recording's file does not play until it is closed
+                announce(); // icons go back to explorer's tray
+            }
             PostQuitMessage(0);
         }
         _ => return DefWindowProcW(hwnd, msg, wp, lp),

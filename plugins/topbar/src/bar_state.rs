@@ -64,6 +64,8 @@ pub(crate) static DESK_HIDE: AtomicBool = AtomicBool::new(false); // the desktop
 pub(crate) static BAR: AtomicIsize = AtomicIsize::new(0); // the bar window, for the hook thread
 pub(crate) static HOST_HWND: AtomicIsize = AtomicIsize::new(0); // our Shell_TrayWnd host, readable from any thread
 pub(crate) static CLOSING: AtomicBool = AtomicBool::new(false); // close_bar handoff to Explorer is in progress
+pub(crate) static TRY_MODE: AtomicBool = AtomicBool::new(false); // `--try`: run beside Explorer's taskbar without modifying Windows
+pub(crate) fn is_try() -> bool { TRY_MODE.load(Relaxed) }
 pub(crate) const WIN_NUM: u32 = WM_APP + 15; // posted by the keyboard hook: Win+1..9 (wp 0..8) = the n-th button of the bar
 pub(crate) const WIN_X: u32 = WM_APP + 17; // posted by the keyboard hook: Win+X = our power-user menu (start_menu)
 pub(crate) const FOCUS_WIN: u32 = WM_APP + 44; // posted by fly::focus_when_shown: bring window wp to the front

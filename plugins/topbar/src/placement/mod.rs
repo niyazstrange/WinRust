@@ -14,6 +14,20 @@ thread_local! {
 /// Reserves a strip on the bar's screen edge so maximized windows stay clear of it.
 pub(super) unsafe fn place(hwnd: HWND) {
     apply_opacity(hwnd);
+    if is_try() {
+        let mut mi: MONITORINFO = zeroed();
+        mi.cbSize = size_of::<MONITORINFO>() as u32;
+        let mon = barmon::hmon();
+        let work = if !mon.is_null() && GetMonitorInfoW(mon, &mut mi) != 0 {
+            [mi.rcWork.left, mi.rcWork.top, mi.rcWork.right, mi.rcWork.bottom]
+        } else {
+            barmon::rect()
+        };
+        let (x, y, w, h) = guard::try_bar_rect(work, bar_h(), at_top());
+        SetWindowPos(hwnd, HWND_TOPMOST, x, y, w, h, SWP_NOACTIVATE | SWP_NOZORDER);
+        InvalidateRect(hwnd, null(), 0);
+        return;
+    }
     let [mx, my, mr, mb] = barmon::rect();
     let (cx, cy) = (mr - mx, mb - my);
     // the bar has left another monitor: that monitor gets its whole work area back before the new one is reserved (one that
@@ -121,6 +135,9 @@ pub(super) fn sane_edge(offset: i32, size: i32) -> i32 {
 }
 
 pub(super) unsafe fn set_work_area(mut want: RECT) {
+    if is_try() {
+        return;
+    }
     let mut mi: MONITORINFO = zeroed();
     mi.cbSize = size_of::<MONITORINFO>() as u32;
     let mon = MonitorFromRect(&want, MONITOR_DEFAULTTONEAREST);

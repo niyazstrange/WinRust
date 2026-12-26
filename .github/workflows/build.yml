@@ -2,7 +2,7 @@
 name: build
 on:
   push:
-    branches: [main]
+    branches: [main, 'feat/*']
     paths-ignore:
       - '**.md'
       - 'docs/**'
@@ -34,8 +34,8 @@ jobs:
     strategy:
       fail-fast: false # an ARM64 failure must not cancel the x64 build, or the other way round
       matrix:
-        # Run ARM64 only on main pushes and manual runs to halve Windows runner usage on PRs.
-        include: ${{ fromJSON(github.event_name == 'pull_request' && '[{"name":"build","os":"windows-latest","artifact":"WinRust"}]' || '[{"name":"build","os":"windows-latest","artifact":"WinRust"},{"name":"build-arm64","os":"windows-11-arm","artifact":"WinRust-arm64"}]') }}
+        # Run ARM64 only on main pushes and manual runs to halve Windows runner usage on PRs and feat/* branches.
+        include: ${{ fromJSON((github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && '[{"name":"build","os":"windows-latest","artifact":"WinRust"},{"name":"build-arm64","os":"windows-11-arm","artifact":"WinRust-arm64"}]' || '[{"name":"build","os":"windows-latest","artifact":"WinRust"}]') }}
     runs-on: ${{ matrix.os }}
     env:
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
@@ -66,3 +66,8 @@ jobs:
         with:
           name: ${{ matrix.artifact }}
           path: target/release/plugin-launcher.exe
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push'
+        with:
+          name: ${{ matrix.artifact }}-exes
+          path: payload/*.exe

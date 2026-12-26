@@ -55,6 +55,9 @@ unsafe fn ask_state(hwnd: HWND, want: usize) {
 /// Windows 10 with the Windows taskbar on all displays the secondary ones stayed "always visible" and Explorer showed
 /// them back over our bars, fighting over the work area (#1778).
 pub(super) unsafe fn hide_taskbar() {
+    if is_try() {
+        return;
+    }
     for t in ours_to_hide() {
         ask_state(t, ABS_AUTOHIDE as usize);
         if IsWindowVisible(t) != 0 {
@@ -81,10 +84,24 @@ pub(super) fn taskbar_state_file() -> PathBuf {
     appdata_file("topbar-taskbar-state.txt")
 }
 
+pub(crate) fn parse_saved_state(raw: &str) -> Option<usize> {
+    raw.trim().parse().ok()
+}
+
+pub(crate) fn save_taskbar_state_to(path: &std::path::Path, state: usize) {
+    let data = state.to_string();
+    let tmp = path.with_extension("tmp");
+    if std::fs::write(&tmp, &data).is_ok() && std::fs::rename(&tmp, path).is_ok() {
+        return;
+    }
+    let _ = std::fs::remove_file(&tmp);
+    let _ = std::fs::write(path, &data);
+}
+
 /// The taskbar mode (always on top / auto-hide bits) the user had before the bar hid it. It lives in a file so that
 /// `--restore` (reshell's watchdog after a crash) puts back the user's own mode, not the Windows default.
 pub(super) fn saved_taskbar_state() -> Option<usize> {
-    std::fs::read_to_string(taskbar_state_file()).ok()?.trim().parse().ok()
+    parse_saved_state(&std::fs::read_to_string(taskbar_state_file()).ok()?)
 }
 
 pub(super) fn forget_taskbar_state() {
@@ -94,6 +111,9 @@ pub(super) fn forget_taskbar_state() {
 /// At start: the mode to give back later. A file left by a crashed run wins (explorer's current mode is then our own
 /// auto-hide); otherwise the current mode is the user's and is written down. Without explorer's taskbar: the default.
 pub(super) unsafe fn remember_taskbar_state() -> usize {
+    if is_try() {
+        return ABS_ALWAYSONTOP as usize;
+    }
     if let Some(s) = saved_taskbar_state() {
         return s;
     }
@@ -105,7 +125,7 @@ pub(super) unsafe fn remember_taskbar_state() -> usize {
     ab.cbSize = size_of::<APPBARDATA>() as u32;
     ab.hWnd = tb;
     let s = SHAppBarMessage(ABM_GETSTATE, &mut ab);
-    let _ = std::fs::write(taskbar_state_file(), s.to_string());
+    save_taskbar_state_to(&taskbar_state_file(), s);
     s
 }
 
@@ -137,7 +157,7 @@ pub(super) unsafe fn restore_taskbar() {
 
 // explorer re-shows its taskbar on hover / restart; hide it again
 pub(super) unsafe fn hide_taskbar_if_shown() {
-    if CLOSING.load(Relaxed) {
+    if CLOSING.load(Relaxed) || is_try() {
         return;
     }
     if ours_to_hide().into_iter().any(|t| IsWindowVisible(t) != 0) {
@@ -180,5 +200,19 @@ mod tests {
         // but giving the user's own mode back is another state: that one is sent
         assert_eq!(state_to_set(AUTOHIDE, ALWAYS, Some(AUTOHIDE)), Some(ALWAYS));
         assert_eq!(state_to_set(ALWAYS, ALWAYS, Some(AUTOHIDE)), None);
+    }
+
+    #[test]
+    fn saved_state_parses_and_writes_atomically() {
+        assert_eq!(parse_saved_state("2\n"), Some(2));
+        assert_eq!(parse_saved_state(" 3 "), Some(3));
+        assert_eq!(parse_saved_state("bad"), None);
+        let dir = std::env::temp_dir().join(format!("topbar-state-test-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let p = dir.join("topbar-taskbar-state.txt");
+        save_taskbar_state_to(&p, 2);
+        assert_eq!(parse_saved_state(&std::fs::read_to_string(&p).unwrap()), Some(2));
+        assert!(!p.with_extension("tmp").exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
