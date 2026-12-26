@@ -11,7 +11,7 @@ use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use windows_sys::Win32::{
     Foundation::*,
-    Graphics::Dwm::DwmSetWindowAttribute,
+    Graphics::{Dwm::DwmSetWindowAttribute, Gdi::InvalidateRect},
     System::LibraryLoader::GetModuleHandleW,
     UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
 };

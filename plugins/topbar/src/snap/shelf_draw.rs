@@ -5,6 +5,7 @@ use std::mem::{size_of, zeroed};
 use windows_sys::Win32::{
     Foundation::*,
     Graphics::Gdi::*,
+    UI::WindowsAndMessaging::GetClientRect,
 };
 
 pub(super) fn btn_rects(w: i32, h: i32) -> (RECT, RECT, RECT, RECT) {

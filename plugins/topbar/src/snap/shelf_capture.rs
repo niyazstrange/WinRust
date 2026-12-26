@@ -74,8 +74,8 @@ pub(super) unsafe fn capture_primary(pinned_name: Option<&str>) -> Option<Captur
     let hdr_bytes = size_of::<BITMAPINFOHEADER>();
     let mut dib = vec![0u8; hdr_bytes + pixel_bytes];
     dib[..hdr_bytes].copy_from_slice(std::slice::from_raw_parts((&bi.bmiHeader as *const BITMAPINFOHEADER).cast::<u8>(), hdr_bytes));
+    SelectObject(mdc, old); // GetDIBits requires the bitmap not to be selected into a DC
     let lines = GetDIBits(mdc, bmp, 0, h as u32, dib[hdr_bytes..].as_mut_ptr().cast(), &mut bi, DIB_RGB_COLORS);
-    SelectObject(mdc, old);
     DeleteObject(bmp as _);
     DeleteDC(mdc);
     ReleaseDC(null_mut(), sdc);
