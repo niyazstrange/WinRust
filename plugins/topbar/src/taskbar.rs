@@ -129,6 +129,12 @@ pub(super) unsafe fn remember_taskbar_state() -> usize {
     s
 }
 
+/// Clears `ABS_AUTOHIDE` from a saved taskbar state so `--restore` always leaves
+/// Explorer's taskbar visible even if no saved state file existed or it recorded auto-hide.
+pub(crate) fn clear_autohide(state: usize) -> usize {
+    state & !(ABS_AUTOHIDE as usize)
+}
+
 pub(super) unsafe fn show_taskbar(state: usize) {
     let tb = tray()[0];
     if tb.is_null() {
@@ -141,17 +147,31 @@ pub(super) unsafe fn show_taskbar(state: usize) {
     }
 }
 
-/// `--restore`: what a killed bar left behind. Its strips go first, as when the bar closes: Explorer reserves the room of
-/// its own taskbars when they leave auto-hide, and the whole screen set after that let maximized windows cover them
-/// (#2244). A bar that closed by itself left no file and has given the room back already.
+/// Force-restores every Explorer taskbar directly via `ABM_SETSTATE` (bypassing `ASKED`)
+/// and `ShowWindow(SW_SHOW)` with `ABS_AUTOHIDE` cleared.
+unsafe fn force_show_taskbar(state: usize) {
+    let tb = tray()[0];
+    if tb.is_null() {
+        let _ = winrust_common::proc::start_shell_explorer();
+        return;
+    }
+    let want = clear_autohide(state);
+    for t in tray().into_iter().filter(|t| !t.is_null()) {
+        ASKED.with_borrow_mut(|m| { m.remove(&(t as isize)); });
+        set_state(t, want);
+        ShowWindow(t, SW_SHOW);
+    }
+}
+
+/// `--restore`: stops any leftover state and unconditionally restores work areas
+/// and Explorer's taskbar (`SW_SHOW` + `ABM_SETSTATE` clearing `ABS_AUTOHIDE`),
+/// even when no saved state file exists.
 pub(super) unsafe fn restore_taskbar() {
     let saved = saved_taskbar_state();
-    if saved.is_some() || tray()[0].is_null() {
-        let [l, t, r, b] = barmon::rect();
-        set_work_area(RECT { left: l, top: t, right: r, bottom: b });
-        second::restore_work_areas();
-    }
-    show_taskbar(saved.unwrap_or(ABS_ALWAYSONTOP as usize));
+    let [l, t, r, b] = barmon::rect();
+    set_work_area(RECT { left: l, top: t, right: r, bottom: b });
+    second::restore_work_areas();
+    force_show_taskbar(saved.unwrap_or(ABS_ALWAYSONTOP as usize));
     forget_taskbar_state();
 }
 
@@ -214,5 +234,13 @@ mod tests {
         assert_eq!(parse_saved_state(&std::fs::read_to_string(&p).unwrap()), Some(2));
         assert!(!p.with_extension("tmp").exists());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn clear_autohide_clears_bit_and_preserves_always_on_top() {
+        assert_eq!(clear_autohide(AUTOHIDE), 0);
+        assert_eq!(clear_autohide(AUTOHIDE | ALWAYS), ALWAYS);
+        assert_eq!(clear_autohide(ALWAYS), ALWAYS);
+        assert_eq!(clear_autohide(0), 0);
     }
 }

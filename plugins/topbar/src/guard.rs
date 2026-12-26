@@ -208,32 +208,63 @@ unsafe fn settle_and_maybe_restart(exit: Option<(u32, u64)>, prev_restarts: u32)
     }
 }
 
-/// Dispatches `--try`, `--restore`, `--guard`, and `--watch`.
-/// Returns `true` when the caller should exit immediately without starting the bar.
-pub(crate) unsafe fn handle_cli(argv: &[String]) -> bool {
-    let Some(mode) = parse_cli_mode(argv) else {
-        return false;
-    };
-    match mode {
-        CliMode::Try => {
-            TRY_MODE.store(true, Relaxed);
-            false
+const PROCESS_TERMINATE: u32 = 0x0001;
+
+pub(crate) fn should_terminate_peer(pid: u32, own_pid: u32, own_path: Option<&str>, peer_path: Option<&str>, own_name: &str, peer_name: &str) -> bool {
+    if pid == 0 || pid == own_pid { return false; }
+    match (own_path, peer_path) {
+        (Some(a), Some(b)) => a.eq_ignore_ascii_case(b),
+        _ => !own_name.is_empty() && peer_name.eq_ignore_ascii_case(own_name),
+    }
+}
+
+pub(crate) fn is_guard_cmdline(cmdline: &str) -> bool {
+    cmdline.split_whitespace().any(|a| a == "--watch" || a == "--guard")
+}
+
+/// Stops any other running instance of this exe (watchers first, then the bar)
+/// and waits briefly for exit so it cannot immediately re-hide the taskbar.
+fn terminate_running_instances() {
+    let own_pid = std::process::id();
+    let own_exe = std::env::current_exe().ok();
+    let own_path = own_exe.as_ref().map(|p| p.to_string_lossy().into_owned());
+    let own_name = own_exe.as_ref().and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned())).unwrap_or_else(|| "topbar.exe".into());
+    let (mut guards, mut bars) = (Vec::new(), Vec::new());
+    for (pid, name) in winrust_common::proc::list() {
+        let peer_path = name.eq_ignore_ascii_case(&own_name).then(|| winrust_common::proc::exe_path(pid)).flatten();
+        if should_terminate_peer(pid, own_pid, own_path.as_deref(), peer_path.as_deref(), &own_name, &name) {
+            if winrust_common::proc::cmdline(pid).is_some_and(|c| is_guard_cmdline(&c)) { guards.push(pid); } else { bars.push(pid); }
         }
+    }
+    let stop = |pids: &[u32]| unsafe {
+        let mut hs = Vec::new();
+        for &pid in pids {
+            let h = OpenProcess(PROCESS_TERMINATE | PROCESS_SYNCHRONIZE, 0, pid);
+            if !h.is_null() { TerminateProcess(h, 1); hs.push(h); }
+        }
+        for h in hs { WaitForSingleObject(h, 1500); CloseHandle(h); }
+    };
+    stop(&guards);
+    stop(&bars);
+}
+
+/// Dispatches `--try`, `--restore`, `--guard`, and `--watch`; returns `true` to exit immediately.
+pub(crate) unsafe fn handle_cli(argv: &[String]) -> bool {
+    let Some(mode) = parse_cli_mode(argv) else { return false };
+    match mode {
+        CliMode::Try => { TRY_MODE.store(true, Relaxed); false }
         CliMode::Restore => {
             startup::init_dpi_awareness();
+            terminate_running_instances();
             restore_all();
             true
         }
         CliMode::Detach { pid, restarts } => {
-            let pid_s = pid.to_string();
-            let restarts_s = restarts.to_string();
-            spawn_detached(&["--watch", &pid_s, &restarts_s], None);
+            spawn_detached(&["--watch", &pid.to_string(), &restarts.to_string()], None);
             true
         }
         CliMode::Watch { pid, restarts } => {
-            let Some(guard_lock) = acquire_guard_mutex() else {
-                return true;
-            };
+            let Some(guard_lock) = acquire_guard_mutex() else { return true };
             startup::init_dpi_awareness();
             let exit = wait_for_target(pid);
             settle_and_maybe_restart(exit, restarts);
@@ -304,5 +335,19 @@ mod tests {
         assert_eq!(single_instance_mutex(false), SINGLE_MUTEX);
         assert_eq!(single_instance_mutex(true), TRY_MUTEX);
         assert_ne!(SINGLE_MUTEX, TRY_MUTEX);
+    }
+
+    #[test]
+    fn restore_peer_matching_skips_self_and_detects_guards() {
+        assert!(!should_terminate_peer(10, 10, Some(r"C:\topbar.exe"), Some(r"C:\topbar.exe"), "topbar.exe", "topbar.exe"));
+        assert!(!should_terminate_peer(0, 10, Some(r"C:\topbar.exe"), Some(r"C:\topbar.exe"), "topbar.exe", "topbar.exe"));
+        assert!(should_terminate_peer(20, 10, Some(r"C:\WinRust\topbar.exe"), Some(r"c:\winrust\topbar.exe"), "topbar.exe", "topbar.exe"));
+        assert!(!should_terminate_peer(20, 10, Some(r"C:\WinRust\topbar.exe"), Some(r"C:\Other\topbar.exe"), "topbar.exe", "topbar.exe"));
+        assert!(should_terminate_peer(20, 10, Some(r"C:\WinRust\topbar.exe"), None, "topbar.exe", "TOPBAR.EXE"));
+        assert!(!should_terminate_peer(20, 10, Some(r"C:\WinRust\topbar.exe"), None, "topbar.exe", "explorer.exe"));
+        assert!(is_guard_cmdline(r"C:\topbar.exe --watch 123 0"));
+        assert!(is_guard_cmdline(r"C:\topbar.exe --guard 123 0"));
+        assert!(!is_guard_cmdline(r"C:\topbar.exe"));
+        assert!(!is_guard_cmdline(r"C:\topbar.exe --restore"));
     }
 }
