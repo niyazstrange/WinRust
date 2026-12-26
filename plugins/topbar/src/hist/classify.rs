@@ -4,7 +4,7 @@
 use super::{Content, Entry};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(super) enum Category {
+pub(crate) enum Category {
     #[default]
     All,
     Images,
