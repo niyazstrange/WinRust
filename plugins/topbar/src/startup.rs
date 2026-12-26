@@ -47,6 +47,7 @@ pub(super) fn run() {
             let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
             std::process::exit(if activate_here(id) { 0 } else { 1 }); // the exit code tells whether the app started
         }
+        if hist::handle_cli(&argv) { return; }
         if guard::handle_cli(&argv) {
             return;
         }
@@ -204,7 +205,7 @@ pub(super) fn run() {
         if !trial { create_host(); }
         // The bar may run elevated while apps and explorer do not; UIPI would drop their messages to us (appbar callbacks).
         ChangeWindowMessageFilterEx(hwnd, SH_MSG.get(), MSGFLT_ALLOW, null_mut());
-        for m in [CALLBACK, i18n::style::msg(), i18n::style::bar_settings_msg()] { ChangeWindowMessageFilterEx(hwnd, m, MSGFLT_ALLOW, null_mut()); }
+        for m in [CALLBACK, WIN_V, i18n::style::msg(), i18n::style::bar_settings_msg()] { ChangeWindowMessageFilterEx(hwnd, m, MSGFLT_ALLOW, null_mut()); }
         register_bar_msgs(hwnd); // explorer restarted (it runs unelevated) and WinRust Settings Bar settings IPC
         drop_target::install(hwnd); // OLE drops: a file on an app's button opens with it; WM_DROPFILES stays as well
         ChangeWindowMessageFilterEx(hwnd, WM_COPYDATA, MSGFLT_ALLOW, null_mut());
@@ -270,6 +271,7 @@ pub(super) fn run() {
             thread::spawn(|| {
                 windows_sys::Win32::System::Threading::SetThreadPriority(windows_sys::Win32::System::Threading::GetCurrentThread(), 15);
                 let mut hook = SetWindowsHookExW(WH_KEYBOARD_LL, Some(kb_hook), GetModuleHandleW(null()), 0);
+                hist::debug_log(&format!("hook::install ok={} err={}", !hook.is_null(), if hook.is_null() { GetLastError() } else { 0 }));
                 SetTimer(null_mut(), 0, 30_000, None);
                 let mut m: MSG = zeroed();
                 while winrust_common::msg::next(&mut m) {

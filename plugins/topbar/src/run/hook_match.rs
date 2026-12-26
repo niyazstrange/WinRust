@@ -167,6 +167,15 @@ pub(super) fn matches_bar_toggle(table: &i18n::shortcuts::Table, cur: u32, vk: u
     table[Action::BarToggle as usize].matches(cur, vk)
 }
 
+/// Guarded secondary fallback (`Ctrl+Alt+V`) that opens clipboard history even while
+/// Explorer is running (and without conflicting with `Ctrl+Shift+V` paste-plain-text or
+/// `ExplorerPasteShortcut`), unless a global shortcut in `shortcuts.txt` already claims it.
+pub(super) fn matches_clip_fallback(table: &i18n::shortcuts::Table, cur: u32, vk: u32) -> bool {
+    use i18n::shortcuts as sc;
+    let mods = sc::MOD_CONTROL | sc::MOD_ALT;
+    cur == mods && vk == 0x56 && !sc::ALL.iter().any(|&a| a.global() && table[a as usize].matches(mods, 0x56))
+}
+
 /// Whether this event is a new press of a Win+key shortcut, not the auto-repeat of the key in `held`.
 pub(super) fn first_press(held: &AtomicU32, vk: u32, down: bool) -> bool {
     down && held.swap(vk, Relaxed) != vk
@@ -213,4 +222,17 @@ fn a_held_win_shortcut_acts_once_per_press() {
     assert_eq!(presses(&[win, one, two, two]), 2, "another key");
     // UAC or the lock screen took the releases: the next Win press starts over
     assert_eq!(presses(&[win, one, win, one]), 2, "a lost release");
+}
+
+#[test]
+fn clip_fallback_matches_ctrl_alt_v_and_yields_to_remaps() {
+    use i18n::shortcuts as sc;
+    let mut table = sc::ALL.map(|a| a.default());
+    let ca = sc::MOD_CONTROL | sc::MOD_ALT;
+    assert!(matches_clip_fallback(&table, ca, 0x56));
+    assert!(!matches_clip_fallback(&table, sc::MOD_CONTROL | sc::MOD_SHIFT, 0x56));
+    assert!(!matches_clip_fallback(&table, sc::MOD_WIN, 0x56));
+    assert!(!matches_clip_fallback(&table, ca, 0x43));
+    table[Action::BarClip as usize] = sc::Shortcut::new(ca, 0x56);
+    assert!(!matches_clip_fallback(&table, ca, 0x56));
 }
