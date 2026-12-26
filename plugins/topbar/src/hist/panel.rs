@@ -62,18 +62,29 @@ unsafe fn apply_window_style(hw: HWND, pw_px: i32, ph_px: i32) {
     let _ = DwmSetWindowAttribute(hw, 34, &border as *const u32 as _, 4);
 }
 
+pub(super) fn view_query_cat() -> (String, classify::Category) {
+    PANEL.with_borrow(|p| p.as_ref().map_or((String::new(), classify::Category::All), |s| (s.query.clone(), s.cat)))
+}
+
+pub(super) fn filtered_real_indices(v: &[Entry]) -> Vec<usize> {
+    let (q, cat) = view_query_cat();
+    classify::filtered_indices(v, &q, cat)
+}
+
 /// Resizes the panel in place, preserving any position the user dragged it to (only clamping if growth overflows).
 pub(super) unsafe fn resize_and_repaint(hw: HWND) {
     let ph = HIST.with_borrow(|v| {
-        let (_, ph) = content_and_panel_h(v);
+        let idxs = filtered_real_indices(v);
+        let refs: Vec<&Entry> = idxs.iter().map(|&i| &v[i]).collect();
+        let (_, ph) = content_and_panel_h(&refs);
         PANEL.with_borrow_mut(|p| {
             let Some(st) = p.as_mut() else { return };
-            let ms = max_scroll(v, ph);
+            let ms = max_scroll(&refs, ph);
             st.scroll = st.scroll.clamp(0, ms);
-            if v.is_empty() {
+            if refs.is_empty() {
                 st.sel = 0;
             } else {
-                st.sel = st.sel.min(v.len() - 1);
+                st.sel = st.sel.min(refs.len() - 1);
             }
         });
         ph
@@ -104,11 +115,13 @@ pub(super) unsafe fn resize_and_repaint(hw: HWND) {
 
 pub(super) unsafe fn ensure_visible(sel: usize) {
     HIST.with_borrow(|v| {
-        let spans = card_spans(v);
+        let idxs = filtered_real_indices(v);
+        let refs: Vec<&Entry> = idxs.iter().map(|&i| &v[i]).collect();
+        let spans = card_spans(&refs);
         let Some(&(top, bottom)) = spans.get(sel) else { return };
-        let (_, ph) = content_and_panel_h(v);
-        let view_h = ph - HEAD_H;
-        let ms = max_scroll(v, ph);
+        let (_, ph) = content_and_panel_h(&refs);
+        let view_h = ph - HEAD_H - FOOT_H;
+        let ms = max_scroll(&refs, ph);
         PANEL.with_borrow_mut(|p| {
             let Some(st) = p.as_mut() else { return };
             if top < st.scroll {
@@ -120,8 +133,8 @@ pub(super) unsafe fn ensure_visible(sel: usize) {
     });
 }
 
-pub(super) unsafe fn paste_index(idx: usize) {
-    let picked = HIST.with_borrow(|v| v.get(idx).cloned());
+pub(super) unsafe fn paste_index(real_idx: usize) {
+    let picked = HIST.with_borrow(|v| v.get(real_idx).cloned());
     let ctx = PANEL.with_borrow(|p| p.as_ref().map(|s| (s.bar, s.target)));
     close_panel();
     if let (Some(entry), Some((bar, target))) = (picked, ctx) {
@@ -132,7 +145,17 @@ pub(super) unsafe fn paste_index(idx: usize) {
     }
 }
 
-/// Win+V: opens (or toggles closed) the Windows 11-style clipboard history panel near the mouse cursor.
+/// Copies the entry back to the clipboard without simulating Ctrl+V (`Ctrl+Enter`).
+pub(super) unsafe fn copy_only_index(real_idx: usize) {
+    let picked = HIST.with_borrow(|v| v.get(real_idx).cloned());
+    let bar = PANEL.with_borrow(|p| p.as_ref().map(|s| s.bar));
+    close_panel();
+    if let (Some(entry), Some(bar)) = (picked, bar) {
+        let _ = set_entry(bar, &entry);
+    }
+}
+
+/// Win+V: opens (or toggles closed) the visual clipboard history panel near the mouse cursor.
 pub unsafe fn show(bar: HWND, _cx: i32) {
     if PANEL.with_borrow(|p| p.is_some()) {
         close_panel();
@@ -151,7 +174,10 @@ pub unsafe fn show(bar: HWND, _cx: i32) {
         };
         RegisterClassW(&wc);
     }
-    let (_, ph) = HIST.with_borrow(|v| content_and_panel_h(v));
+    let (_, ph) = HIST.with_borrow(|v| {
+        let refs: Vec<&Entry> = v.iter().collect();
+        content_and_panel_h(&refs)
+    });
     let (pw_px, ph_px) = (crate::sc(PANEL_W), crate::sc(ph));
     let (x, y) = cursor_origin(pw_px, ph_px);
     let hw = CreateWindowExW(
@@ -173,7 +199,18 @@ pub unsafe fn show(bar: HWND, _cx: i32) {
     }
     apply_window_style(hw, pw_px, ph_px);
 
-    PANEL.set(Some(PanelState { hwnd: hw, bar, target, scroll: 0, sel: 0, hover: None, tracking: false, dragging: false }));
+    PANEL.set(Some(PanelState {
+        hwnd: hw,
+        bar,
+        target,
+        scroll: 0,
+        sel: 0,
+        query: String::new(),
+        cat: classify::Category::All,
+        hover: None,
+        tracking: false,
+        dragging: false,
+    }));
     PANEL_HW.store(hw as isize, Ordering::SeqCst);
     ShowWindow(hw, SW_SHOWNOACTIVATE); // never take the foreground: Start (or any input window) stays active
     clicked(); // forget the clicks before

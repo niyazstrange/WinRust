@@ -18,15 +18,21 @@ use windows_sys::Win32::{
 pub(super) const MAX: usize = 25;
 pub(super) const CF_DIB: u32 = 8;
 pub(super) const CF_UNICODETEXT: u32 = 13;
+pub(super) const CF_HDROP: u32 = 15;
 pub(super) const MAX_RAW_IMAGE_BYTES: usize = 128 * 1024 * 1024; // as copied: a 4K screen is 32 MB, two are 64
 pub(super) const MAX_IMAGE_BYTES: usize = 24 * 1024 * 1024; // as kept: packed
 pub(super) const MAX_TOTAL_IMAGE_BYTES: usize = 32 * 1024 * 1024; // as kept: packed
 pub(super) const MAX_TEXT_UNITS: usize = 1024 * 1024; // UTF-16 units; a longer copy is left out of history, not cut
 
 // Panel layout in logical pixels (scaled by crate::sc).
-pub(super) const PANEL_W: i32 = 356;
-pub(super) const PANEL_MAX_H: i32 = 474;
-pub(super) const HEAD_H: i32 = 64;
+pub(super) const PANEL_W: i32 = 396;
+pub(super) const PANEL_MAX_H: i32 = 528;
+pub(super) const HEAD_H: i32 = 122;
+pub(super) const FOOT_H: i32 = 26;
+pub(super) const SEARCH_Y: i32 = 60;
+pub(super) const SEARCH_H: i32 = 28;
+pub(super) const TAB_Y: i32 = 92;
+pub(super) const TAB_H: i32 = 24;
 pub(super) const PAD_X: i32 = 14;
 pub(super) const CARD_GAP: i32 = 8;
 pub(super) const TEXT_CARD_H: i32 = 76;
@@ -37,6 +43,7 @@ pub(super) const EMPTY_H: i32 = 168;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Content {
     Text(String),
+    Files(Vec<String>),
     Image { dib: Packed, thumb: Vec<u8>, w: i32, h: i32 },
 }
 
@@ -46,6 +53,7 @@ pub struct Entry {
     pub pinned: bool,
     protected: bool,
     order: u64,
+    pub(super) thumb_hash: u64,
 }
 
 impl Entry {
@@ -53,13 +61,13 @@ impl Entry {
     pub(super) fn image_bytes(&self) -> usize {
         match &self.content {
             Content::Image { dib, thumb, .. } => dib.size() + thumb.len(),
-            Content::Text(_) => 0,
+            Content::Text(_) | Content::Files(_) => 0,
         }
     }
 
     pub(super) fn card_height(&self) -> i32 {
         match self.content {
-            Content::Text(_) => TEXT_CARD_H,
+            Content::Text(_) | Content::Files(_) => TEXT_CARD_H,
             Content::Image { .. } => IMG_CARD_H,
         }
     }
@@ -69,6 +77,8 @@ impl Entry {
 pub(super) enum Hit {
     Close,
     Clear,
+    Toggle,
+    Tab(classify::Category),
     Card(usize),
     Remove(usize),
     Protect(usize),
@@ -81,6 +91,8 @@ pub(super) struct PanelState {
     pub(super) target: HWND,
     pub(super) scroll: i32,
     pub(super) sel: usize,
+    pub(super) query: String,
+    pub(super) cat: classify::Category,
     pub(super) hover: Option<Hit>,
     pub(super) tracking: bool,
     pub(super) dragging: bool,
@@ -106,20 +118,31 @@ pub unsafe fn invalidate() {
 }
 
 /// True while the no-activate panel is open; the keyboard hook thread calls this to decide
-/// whether to route navigation keys to it instead of the focused window underneath.
+/// whether to route typing, Ctrl shortcuts, and navigation keys to it instead of the focused window.
 pub fn is_open() -> bool {
     PANEL_HW.load(Ordering::SeqCst) != 0
 }
 
-/// Forward a navigation key to the panel (called from the hook thread). Returns true if the
-/// panel is open, so the hook eats the key instead of letting it reach the focused window.
-pub unsafe fn forward_key(vk: u16) -> bool {
+/// Keys the clipboard popup owns while open (navigation, filter typing, Ctrl+Tab, Ctrl+P, Ctrl+Enter).
+pub fn wants_key(vk: u16, ctrl: bool) -> bool {
+    if ctrl {
+        return matches!(vk, VK_TAB | VK_RETURN | VK_BACK | 0x50 | 0x55);
+    }
+    matches!(
+        vk,
+        VK_UP | VK_DOWN | VK_HOME | VK_END | VK_PRIOR | VK_NEXT | VK_RETURN | VK_DELETE | VK_ESCAPE | VK_BACK | VK_SPACE
+            | 0x30..=0x39 | 0x41..=0x5A | 0x60..=0x6F | 0xBA..=0xC0 | 0xDB..=0xDF | 0xE2
+    )
+}
+
+/// Forward a key press from the low-level keyboard hook to the non-activating popup.
+pub unsafe fn forward_key(vk: u16, scan: u16, ctrl: bool, shift: bool, altgr: bool) -> bool {
     let hw = PANEL_HW.load(Ordering::SeqCst) as HWND;
     if hw.is_null() {
         return false;
     }
-    PostMessageW(hw, KEY, vk as usize, 0);
-    true
+    let mods = (ctrl as isize) | ((shift as isize) << 1) | ((altgr as isize) << 2);
+    PostMessageW(hw, KEY, vk as usize, (scan as isize) | (mods << 16)) != 0
 }
 
 pub(super) fn empty_hint(snip: winrust_common::shortcuts::Shortcut) -> String {
@@ -130,7 +153,9 @@ pub(super) fn empty_hint(snip: winrust_common::shortcuts::Shortcut) -> String {
     }
 }
 
+mod classify;
 mod clipboard;
+mod disk;
 mod draw;
 mod layout;
 pub(crate) use layout::clamp_to_work;

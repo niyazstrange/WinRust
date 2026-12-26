@@ -52,18 +52,18 @@ pub(crate) fn clamp_to_work(x: i32, y: i32, w: i32, h: i32, work: RECT) -> (i32,
 }
 
 /// Logical height of all cards stacked, and panel logical height.
-pub(super) fn content_and_panel_h(v: &[Entry]) -> (i32, i32) {
+pub(super) fn content_and_panel_h(v: &[&Entry]) -> (i32, i32) {
     if v.is_empty() {
-        return (0, HEAD_H + EMPTY_H);
+        return (0, HEAD_H + EMPTY_H + FOOT_H);
     }
     let cards: i32 = v.iter().map(|e| e.card_height() + CARD_GAP).sum::<i32>() + 6;
-    let total = (HEAD_H + cards).clamp(HEAD_H + TEXT_CARD_H + 18, PANEL_MAX_H);
+    let total = (HEAD_H + cards + FOOT_H).clamp(HEAD_H + TEXT_CARD_H + 18 + FOOT_H, PANEL_MAX_H);
     (cards, total)
 }
 
-pub(super) fn max_scroll(v: &[Entry], panel_h: i32) -> i32 {
+pub(super) fn max_scroll(v: &[&Entry], panel_h: i32) -> i32 {
     let (content_h, _) = content_and_panel_h(v);
-    let view_h = (panel_h - HEAD_H).max(0);
+    let view_h = (panel_h - HEAD_H - FOOT_H).max(0);
     (content_h - view_h).max(0)
 }
 
@@ -81,11 +81,41 @@ pub(super) fn close_btn_rect() -> RECT {
 
 /// Right edge aligns flush with the clipboard cards (`PANEL_W - PAD_X`).
 pub(super) fn clear_btn_rect() -> RECT {
-    rc(PANEL_W - PAD_X - 88, 30, PANEL_W - PAD_X, 56)
+    rc(PANEL_W - PAD_X - 86, 30, PANEL_W - PAD_X, 54)
+}
+
+pub(super) fn toggle_btn_rect() -> RECT {
+    rc(PANEL_W - PAD_X - 138, 30, PANEL_W - PAD_X - 92, 54)
+}
+
+pub(super) fn enable_cta_rect() -> RECT {
+    rc(PANEL_W / 2 - 64, HEAD_H + 124, PANEL_W / 2 + 64, HEAD_H + 152)
+}
+
+pub(super) fn search_rect() -> RECT {
+    rc(PAD_X, SEARCH_Y, PANEL_W - PAD_X, SEARCH_Y + SEARCH_H)
+}
+
+pub(super) fn tab_rects() -> [(classify::Category, RECT); 4] {
+    let gap = 6;
+    let total_w = PANEL_W - PAD_X * 2 - gap * 3;
+    let tw = total_w / 4;
+    let cats = classify::Category::ALL;
+    std::array::from_fn(|i| {
+        let x0 = PAD_X + i as i32 * (tw + gap);
+        let x1 = if i == 3 { PANEL_W - PAD_X } else { x0 + tw };
+        (cats[i], rc(x0, TAB_Y, x1, TAB_Y + TAB_H))
+    })
+}
+
+pub(super) fn swatch_rect(content_r: RECT) -> RECT {
+    let sz = crate::sc(34).min((content_r.bottom - content_r.top).max(16));
+    let top = content_r.top + ((content_r.bottom - content_r.top) - sz) / 2;
+    RECT { left: content_r.left, top, right: content_r.left + sz, bottom: top + sz }
 }
 
 /// Logical `(top, bottom)` of each card inside the scroll container (before scroll offset).
-pub(super) fn card_spans(v: &[Entry]) -> Vec<(i32, i32)> {
+pub(super) fn card_spans(v: &[&Entry]) -> Vec<(i32, i32)> {
     let mut y = 2;
     v.iter()
         .map(|e| {
@@ -120,15 +150,26 @@ pub(super) fn card_rects(top: i32, bottom: i32, scroll: i32) -> (RECT, RECT, REC
     (card, rem, pin, lock)
 }
 
-pub(super) fn hit_test(v: &[Entry], scroll: i32, panel_h: i32, x: i32, y: i32) -> Option<Hit> {
+pub(super) fn hit_test(v: &[&Entry], has_unkept: bool, enabled: bool, scroll: i32, panel_h: i32, x: i32, y: i32) -> Option<Hit> {
     if pt_in(close_btn_rect(), x, y) {
         return Some(Hit::Close);
     }
-    if v.iter().any(|e| !e.kept()) && pt_in(clear_btn_rect(), x, y) {
+    if pt_in(toggle_btn_rect(), x, y) {
+        return Some(Hit::Toggle);
+    }
+    if has_unkept && pt_in(clear_btn_rect(), x, y) {
         return Some(Hit::Clear);
     }
+    for (cat, tr) in tab_rects() {
+        if pt_in(tr, x, y) {
+            return Some(Hit::Tab(cat));
+        }
+    }
+    if !enabled && pt_in(enable_cta_rect(), x, y) {
+        return Some(Hit::Toggle);
+    }
     let view_top = crate::sc(HEAD_H);
-    let view_bot = crate::sc(panel_h);
+    let view_bot = crate::sc(panel_h - FOOT_H);
     if y < view_top || y >= view_bot {
         return None;
     }
@@ -143,7 +184,9 @@ pub(super) fn hit_test(v: &[Entry], scroll: i32, panel_h: i32, x: i32, y: i32) -
         if pt_in(pin, x, y) {
             return Some(Hit::Pin(i));
         }
-        if pt_in(lock, x, y) { return Some(Hit::Protect(i)); }
+        if pt_in(lock, x, y) {
+            return Some(Hit::Protect(i));
+        }
         if pt_in(card, x, y) {
             return Some(Hit::Card(i));
         }

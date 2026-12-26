@@ -20,6 +20,9 @@ static READ_OUT: Mutex<Vec<Content>> = Mutex::new(Vec::new());
 /// WM_CLIPBOARDUPDATE. Asking for the data can wait for the app that copied it (it may render it only when asked), and a
 /// busy one held the bar meanwhile: the clipboard is read on a thread of its own, one copy after the other.
 pub unsafe fn on_update(bar: HWND) {
+    if !disk::is_enabled() {
+        return;
+    }
     AGAIN.store(true, Ordering::SeqCst);
     if READING.swap(true, Ordering::SeqCst) {
         return; // the reader looks again when it is done
@@ -27,9 +30,11 @@ pub unsafe fn on_update(bar: HWND) {
     let bar = bar as usize;
     let started = std::thread::Builder::new().name("clipboard".into()).spawn(move || loop {
         while AGAIN.swap(false, Ordering::SeqCst) {
-            if let Some(c) = unsafe { read() } {
-                READ_OUT.lock().unwrap_or_else(|e| e.into_inner()).push(c);
-                unsafe { PostMessageW(bar as HWND, READ, 0, 0) };
+            if disk::is_enabled() {
+                if let Some(c) = unsafe { read() } {
+                    READ_OUT.lock().unwrap_or_else(|e| e.into_inner()).push(c);
+                    unsafe { PostMessageW(bar as HWND, READ, 0, 0) };
+                }
             }
         }
         READING.store(false, Ordering::SeqCst);
@@ -49,18 +54,46 @@ pub unsafe fn read_done() {
     if fresh.is_empty() {
         return;
     }
-    HIST.with_borrow_mut(|v| fresh.into_iter().for_each(|c| push(v, c)));
+    HIST.with_borrow_mut(|v| {
+        fresh.into_iter().for_each(|c| push(v, c));
+        prune_disk_thumbs(v);
+    });
     if let Some(hw) = PANEL.with_borrow(|p| p.as_ref().map(|s| s.hwnd)) {
         resize_and_repaint(hw);
     }
 }
 
-/// The new text or image, unless the copying app asked clipboard history not to keep it.
+unsafe fn read_drop_files(h: HANDLE) -> Vec<String> {
+    use windows_sys::Win32::UI::Shell::{DragQueryFileW, HDROP};
+    let hd = h as HDROP;
+    let n = DragQueryFileW(hd, u32::MAX, null_mut(), 0);
+    let mut out = Vec::with_capacity(n.min(64) as usize);
+    for i in 0..n.min(256) {
+        let len = DragQueryFileW(hd, i, null_mut(), 0) as usize;
+        if len == 0 || len > 32_768 {
+            continue;
+        }
+        let mut buf = vec![0u16; len + 1];
+        let got = DragQueryFileW(hd, i, buf.as_mut_ptr(), buf.len() as u32) as usize;
+        if got > 0 {
+            out.push(String::from_utf16_lossy(&buf[..got]));
+        }
+    }
+    out
+}
+
+/// The new file drop, text, or image, unless the copying app asked clipboard history not to keep it.
 pub(super) unsafe fn read() -> Option<Content> {
-    let excluded = ["ExcludeClipboardContentFromMonitorProcessing", "Clipboard Viewer Ignore"].iter().any(|f| IsClipboardFormatAvailable(format(f)) != 0);
+    if !disk::is_enabled() {
+        return None;
+    }
+    let excluded = ["ExcludeClipboardContentFromMonitorProcessing", "Clipboard Viewer Ignore"]
+        .iter()
+        .any(|f| IsClipboardFormatAvailable(format(f)) != 0);
+    let has_files = IsClipboardFormatAvailable(CF_HDROP) != 0;
     let has_text = IsClipboardFormatAvailable(CF_UNICODETEXT) != 0;
     let has_dib = IsClipboardFormatAvailable(CF_DIB) != 0;
-    if excluded || (!has_text && !has_dib) {
+    if !classify::privacy_allows(excluded, None) || (!has_files && !has_text && !has_dib) {
         return None;
     }
     if !open(null_mut()) {
@@ -74,14 +107,23 @@ pub(super) unsafe fn read() -> Option<Content> {
             let len = GlobalSize(h as _);
             let p = GlobalLock(h as _) as *const u8;
             if !p.is_null() {
-                allowed = allows_history(Some(std::slice::from_raw_parts(p, len.min(4))));
+                allowed = classify::privacy_allows(excluded, Some(std::slice::from_raw_parts(p, len.min(4))));
                 GlobalUnlock(h as _);
             }
         }
     }
     let mut captured = None;
     let mut image = None;
-    if allowed && has_text {
+    if allowed && has_files {
+        let h = GetClipboardData(CF_HDROP);
+        if !h.is_null() {
+            let files = read_drop_files(h);
+            if !files.is_empty() {
+                captured = Some(Content::Files(files));
+            }
+        }
+    }
+    if allowed && captured.is_none() && has_text {
         let h = GetClipboardData(CF_UNICODETEXT);
         if !h.is_null() {
             let p = GlobalLock(h as _) as *const u16;
@@ -112,8 +154,16 @@ pub(super) unsafe fn read() -> Option<Content> {
         }
     }
     CloseClipboard();
-    // packed only now: other programs must not wait for the clipboard meanwhile
-    captured.or_else(|| image.map(|(dib, w, h)| Content::Image { thumb: thumbnail(&dib, w, h), dib: Packed::new(dib), w, h }))
+    // pack and cache thumbnail after releasing clipboard so other apps never wait
+    captured.or_else(|| {
+        image.map(|(dib, w, h)| {
+            let thumb = thumbnail(&dib, w, h);
+            if let Some(dir) = disk::cache_dir() {
+                let _ = disk::save_thumb_dedup(&dir, &thumb);
+            }
+            Content::Image { thumb, dib: Packed::new(dib), w, h }
+        })
+    })
 }
 
 /// Opens the clipboard; another program may have it open for a moment.
@@ -177,6 +227,7 @@ pub(crate) unsafe fn set_text(bar: HWND, s: &str) -> bool {
 pub(super) unsafe fn set_entry(bar: HWND, entry: &Entry) -> bool {
     match &entry.content {
         Content::Text(s) => set_text(bar, s),
+        Content::Files(paths) => set_bytes(bar, CF_HDROP, &disk::pack_dropfiles(paths)),
         Content::Image { dib, .. } => dib.unpack().is_some_and(|b| set_bytes(bar, CF_DIB, &b)),
     }
 }
