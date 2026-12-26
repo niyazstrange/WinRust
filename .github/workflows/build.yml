@@ -60,7 +60,20 @@ jobs:
       - name: Test localized WinTools shortcuts
         run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\test-wintools-links.ps1
       - name: Clippy and tests
-        run: powershell -ExecutionPolicy Bypass -File scripts\check.ps1
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $lines = & powershell -ExecutionPolicy Bypass -File scripts\check.ps1 2>&1
+          $code = $LASTEXITCODE
+          $lines | ForEach-Object { "$_" }
+          if ($code -ne 0) {
+            $errLines = $lines | ForEach-Object { "$_" } | Where-Object { $_ -match 'error(\[|:)|FAILED|panicked|-->|assert|left:|right:' } | Select-Object -First 8
+            foreach ($l in $errLines) {
+              $safe = $l -replace '%', '%25' -replace "`r", '' -replace "`n", ' '
+              Write-Host "::error::$safe"
+            }
+            exit $code
+          }
       - uses: actions/upload-artifact@v4
         if: github.event_name == 'push'
         with:
