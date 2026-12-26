@@ -11,7 +11,7 @@
 use super::*;
 use std::time::{Duration, Instant};
 use windows_sys::Win32::System::{
-    Memory::SetProcessWorkingSetSize,
+    Memory::SetProcessWorkingSetSizeEx,
     Threading::{
         CreateMutexW, GetCurrentProcess, GetExitCodeProcess, INFINITE, OpenMutexW,
         PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, WaitForSingleObject,
@@ -163,7 +163,7 @@ fn wait_for_target(pid: u32) -> Option<(u32, u64)> {
         if proc_h.is_null() {
             return None;
         }
-        let _ = SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX);
+        let _ = SetProcessWorkingSetSizeEx(GetCurrentProcess(), usize::MAX, usize::MAX, 0);
         let started = Instant::now();
         WaitForSingleObject(proc_h, INFINITE);
         let mut code = 0u32;
