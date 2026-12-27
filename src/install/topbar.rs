@@ -95,6 +95,10 @@ fn widget_install(src: &Path) {
 }
 
 pub(crate) fn bar_install() -> Result<(), String> {
+    if use_smooth() {
+        return smooth_install();
+    }
+    smooth_cleanup_before_uninstall();
     with_payload(&["topbar.exe", "rs-du.exe", "reshell.exe", "oxid-settings.exe", "view-bar-spotify.exe", "rusty-lyrics.exe"], |d| {
         fs::create_dir_all(bar_dir()).map_err(|e| e.to_string())?;
         let _ = run("taskkill", &["/f", "/im", "oxid-settings.exe"]);
@@ -144,6 +148,7 @@ fn unblock_start() {
 
 pub(crate) fn bar_uninstall() -> Result<(), String> {
     unblock_start();
+    smooth_cleanup_before_uninstall();
     let _ = run("reg", &["delete", RUN_KEY, "/v", "topbar", "/f"]);
     let _ = crate::task::delete("topbar");
     let _ = run("reg", &["delete", RUN_KEY, "/v", "reshell", "/f"]);

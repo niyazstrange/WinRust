@@ -1,0 +1,29 @@
+WinRust + Smooth Combined Distribution License
+=============================================
+
+This combined distribution bundles WinRust (originally from HuhDept/WinRust)
+together with Smooth (from fursonek/smooth, pinned in `third_party/smooth`).
+
+Combined distribution:
+    GNU General Public License v3.0 (GPL-3.0-only)
+    See LICENSE-GPL-3.0 for the full license text.
+
+Because this distribution incorporates Smooth (`smooth.exe`), which is licensed
+under the GNU General Public License v3.0 (`GPL-3.0-only`), the combined work
+is distributed under the terms of the GNU General Public License v3.0.
+
+Component Copyright Notices and Original Licenses
+-------------------------------------------------
+
+1. Smooth (`third_party/smooth`, https://github.com/fursonek/smooth)
+   Copyright (C) Smooth contributors
+   Licensed under GNU General Public License v3.0 (`GPL-3.0-only`).
+   Full text: `LICENSE-GPL-3.0` and `third_party/smooth/LICENSE`.
+   The sub-crates `crates/motion`, `crates/shapes`, and `crates/compose`
+   are additionally available under MIT or Apache-2.0 (see their respective
+   license files inside `third_party/smooth/crates/`).
+
+2. WinRust (`src/`, `common/`, `plugins/`, `ReShell/`, https://github.com/HuhDept/WinRust)
+   Copyright (c) 2026 Lemxy and WinRust contributors
+   Originally dual-licensed under MIT OR Apache-2.0.
+   Full texts: `LICENSE-MIT` and `LICENSE-APACHE`.

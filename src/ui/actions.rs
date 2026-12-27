@@ -59,6 +59,28 @@ pub(crate) fn switch_windows_search(hwnd: HWND) {
     });
 }
 
+/// Switches between Smooth and classic `topbar.exe` (re-applying immediately if the bar is installed).
+pub(crate) fn switch_bar_mode(hwnd: HWND) {
+    if BUSY.swap(true, Relaxed) {
+        return;
+    }
+    let h = hwnd as isize;
+    thread::spawn(move || {
+        init_soft();
+        let next = !classic_topbar_chosen();
+        let res = set_classic_topbar(next).and_then(|()| {
+            if bar_installed() { bar_install() } else { Ok(()) }
+        });
+        *MSG.lock().unwrap() = match res {
+            Ok(()) => (String::new(), true),
+            Err(e) => (tf!("Ошибка: {e}", "Error: {e}", ar: "خطأ: {e}", ja: "エラー: {e}", pt: "Erro: {e}", zh: "错误：{e}", es: "Error: {e}", de: "Fehler: {e}", fr: "Erreur : {e}", tr: "Hata: {e}", tw: "錯誤：{e}", uk: "Помилка: {e}"), false),
+        };
+        refresh();
+        BUSY.store(false, Relaxed);
+        unsafe { InvalidateRect(h as HWND, null(), 0) };
+    });
+}
+
 /// The job ended (WM_DONE): the done page.
 pub(crate) unsafe fn finished(hwnd: HWND) {
     KillTimer(hwnd, 1);

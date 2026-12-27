@@ -226,9 +226,9 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool)
             // the bar will not stay up: give the system's taskbar (and, if we ended it, Explorer) back and stop
             restore_and_exit(
                 replace,
-                || { let _ = quiet(find_exe("topbar.exe")).arg("--restore").creation_flags(NO_WINDOW).status(); },
+                || { let _ = quiet(find_exe(crate::overlay_boot::active_bar_exe())).arg("--restore").creation_flags(NO_WINDOW).status(); },
                 start_shell_explorer,
-                || log("overlay: topbar keeps dying, system shell restored"),
+                || log("overlay: bar keeps dying, system shell restored"),
                 std::process::exit,
             );
         }

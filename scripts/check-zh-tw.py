@@ -76,7 +76,8 @@ def check():
 
     for folder in ('src', 'common/src', 'plugins', 'ReShell'):
         for path in (ROOT / folder).rglob('*.rs'):
-            if 'target' in path.relative_to(ROOT).parts:
+            parts = path.relative_to(ROOT).parts
+            if 'target' in parts or 'third_party' in parts:
                 continue
             name = path.relative_to(ROOT).as_posix()
             source = path.read_text(encoding='utf-8')

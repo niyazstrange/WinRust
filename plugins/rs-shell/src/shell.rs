@@ -15,7 +15,7 @@ pub(crate) fn wide(s: &str) -> Vec<u16> { s.encode_utf16().chain([0]).collect() 
 
 pub(crate) fn dir() -> PathBuf { std::env::current_exe().ok().and_then(|e| e.parent().map(|p| p.to_path_buf())).unwrap_or_default() }
 
-fn program_files() -> PathBuf {
+pub(crate) fn program_files() -> PathBuf {
     PathBuf::from(std::env::var("ProgramFiles").unwrap_or_else(|_| r"C:\Program Files".into()))
 }
 
@@ -41,7 +41,12 @@ pub(crate) fn find_explorer_exe() -> Option<PathBuf> {
     find_explorer(&dir(), &program_files())
 }
 
-pub(crate) fn bar_up() -> bool { unsafe { !FindWindowW(wide("topbar").as_ptr(), std::ptr::null()).is_null() } }
+pub(crate) fn bar_up() -> bool {
+    if crate::overlay_boot::smooth_mode() {
+        return !winrust_common::proc::pids("smooth.exe").is_empty();
+    }
+    unsafe { !FindWindowW(wide("topbar").as_ptr(), std::ptr::null()).is_null() }
+}
 
 /// Explorer is not the shell, so the dialogs it normally places (Windows' "How do you want to open this file?" chooser,
 /// Properties, ...) can be created at (0,0) or off the monitor and get clipped (#191). Pull a shown top-level window back
@@ -138,10 +143,12 @@ pub(crate) fn run_shell() {
     crate::runonce::start_hkcu_run_once(true);
     thread::sleep(Duration::from_secs(4)); // topbar may already have been started by its own Run entry
     set_wallpaper();
-    // no bar yet (its logon task is gone in user mode): start it and its hotkey helper from our folder, with our normal rights
-    if !bar_up() { log(&format!("topbar spawn -> {:?}", quiet(find_exe("topbar.exe")).spawn().map(|_| ()))); }
-    let hotkeys = find_exe("reshell.exe"); // lives in topbar's folder, not ours
-    if hotkeys.exists() { log(&format!("reshell spawn -> {:?}", quiet(&hotkeys).spawn().map(|_| ()))); }
+    let bar = crate::overlay_boot::active_bar_exe();
+    if !bar_up() { log(&format!("{bar} spawn -> {:?}", quiet(find_exe(bar)).spawn().map(|_| ()))); }
+    if !crate::overlay_boot::smooth_mode() {
+        let hotkeys = find_exe("reshell.exe"); // lives in topbar's folder, not ours
+        if hotkeys.exists() { log(&format!("reshell spawn -> {:?}", quiet(&hotkeys).spawn().map(|_| ()))); }
+    }
     // the supervisor runs on its own thread; this one owns the hotkeys (RegisterHotKey needs the thread's message loop)
     thread::spawn(supervise);
     hotkey_loop();
@@ -227,14 +234,14 @@ pub(crate) fn supervise() {
         unsafe { EnumWindows(Some(park), 0) };
         if bar_up() { misses = 0; } else { misses += 1; }
         if misses >= 6 { // ~6 s: the loop ticks every second now
+            let bar_exe = crate::overlay_boot::active_bar_exe();
             if !bar.allow(Instant::now()) {
-                log("shell: topbar keeps dying, system shell restored");
-                // topbar will not stay up: hand the session to explorer so the user is never left with nothing
-                let _ = quiet(find_exe("topbar.exe")).arg("--restore").creation_flags(NO_WINDOW).status();
+                log(&format!("shell: {bar_exe} keeps dying, system shell restored"));
+                let _ = quiet(find_exe(bar_exe)).arg("--restore").creation_flags(NO_WINDOW).status();
                 start_shell_explorer(); // ends ShellAppRuntime first, or Explorer never takes the desktop
                 std::process::exit(0);
             }
-            log(&format!("topbar respawn -> {:?}", quiet(find_exe("topbar.exe")).spawn().map(|_| ())));
+            log(&format!("{bar_exe} respawn -> {:?}", quiet(find_exe(bar_exe)).spawn().map(|_| ())));
             misses = 0;
         }
         thread::sleep(Duration::from_secs(1));

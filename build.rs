@@ -10,8 +10,15 @@ fn main() {
     // payload.txt -> `static PAYLOAD: [(&str, &[u8]); N]` with every listed exe from payload\ embedded. Not a `const`: each
     // use of one may carry its own copy, and with ThinLTO the installer held every exe three times (139 MB instead of 47).
     let root = env::var("CARGO_MANIFEST_DIR").unwrap();
+    let is_x64 = env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("x86_64");
     let list = fs::read_to_string(Path::new(&root).join("payload.txt")).expect("payload.txt");
-    let names: Vec<&str> = list.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).map(|l| l.split('=').next().unwrap().trim()).collect();
+    let names: Vec<&str> = list.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).filter_map(|l| {
+        let (name, src) = l.split_once('=')?;
+        if src.trim().ends_with("[x64]") && !is_x64 {
+            return None;
+        }
+        Some(name.trim())
+    }).collect();
     let mut code = format!("pub(crate) static PAYLOAD: [(&str, &[u8]); {}] = [\n", names.len());
     for n in &names {
         let p = Path::new(&root).join("payload").join(n);
