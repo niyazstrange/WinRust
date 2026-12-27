@@ -198,10 +198,12 @@ pub(super) unsafe fn paint(hw: HWND) {
             let (card, rem_rc, pin_rc, lock_rc) = card_rects(top, bottom, scroll);
             if card.bottom <= view_top || card.top >= view_bot { continue; }
             let entry = v[i];
-            let is_sel = i == sel;
+            let vis_sel = crate::anim::hist_sel_visual(sel);
+            let sel_w = (1.0 - (i as f32 - vis_sel).abs()).clamp(0.0, 1.0);
             let is_hot = matches!(hover, Some(Hit::Card(j) | Hit::Remove(j) | Hit::Pin(j) | Hit::Protect(j)) if j == i);
             let bg_c = if is_hot { card_hover } else { card_bg };
-            let (b_col, b_px) = if is_sel { (p.accent, crate::sc(2).max(2)) } else { (card_edge, 1) };
+            let b_col = if sel_w > 0.01 { crate::mix(card_edge, p.accent, sel_w) } else { card_edge };
+            let b_px = if i == sel || sel_w > 0.5 { crate::sc(2).max(2) } else { 1 };
             draw_card_border(dc, card, bg_c, b_col, b_px, crate::sc(10));
             let content_r = RECT { left: card.left + crate::sc(12), top: card.top + crate::sc(9), right: lock_rc.left - crate::sc(8), bottom: card.bottom - crate::sc(9) };
             match &entry.content {
