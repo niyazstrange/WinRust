@@ -34,10 +34,21 @@ unsafe fn cursor_origin(pw: i32, ph: i32) -> (i32, i32) {
 
 pub(super) unsafe fn close_panel() {
     PANEL_HW.store(0, Ordering::SeqCst);
+    crate::anim::hist_cancel_close();
     if let Some(st) = PANEL.take() {
         if !st.hwnd.is_null() {
             KillTimer(st.hwnd, CLOSE_TIMER);
             DestroyWindow(st.hwnd);
+        }
+    }
+}
+
+pub(super) unsafe fn close_panel_animated() {
+    PANEL_HW.store(0, Ordering::SeqCst);
+    if let Some(st) = PANEL.take() {
+        if !st.hwnd.is_null() {
+            KillTimer(st.hwnd, CLOSE_TIMER);
+            crate::anim::hist_request_close(st.hwnd);
         }
     }
 }
@@ -159,9 +170,10 @@ pub(super) unsafe fn copy_only_index(real_idx: usize) {
 pub unsafe fn show(bar: HWND, _cx: i32) {
     if PANEL.with_borrow(|p| p.is_some()) {
         disk::debug_log("hist::show toggle=close");
-        close_panel();
+        close_panel_animated();
         return;
     }
+    crate::anim::hist_cancel_close();
     let target = GetForegroundWindow();
     let hi = GetModuleHandleW(null());
     let cls = crate::wide("WinRustClipboard");
@@ -184,7 +196,7 @@ pub unsafe fn show(bar: HWND, _cx: i32) {
     let (pw_px, ph_px) = (crate::sc(PANEL_W), crate::sc(ph));
     let (x, y) = cursor_origin(pw_px, ph_px);
     let hw = CreateWindowExW(
-        WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+        WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED,
         cls.as_ptr(),
         null(),
         WS_POPUP | WS_CLIPCHILDREN,
@@ -216,10 +228,11 @@ pub unsafe fn show(bar: HWND, _cx: i32) {
         dragging: false,
     }));
     PANEL_HW.store(hw as isize, Ordering::SeqCst);
+    crate::anim::hist_on_open(hw, x, y);
     ShowWindow(hw, SW_SHOWNOACTIVATE); // never take the foreground: Start (or any input window) stays active
+    RedrawWindow(hw, null(), null_mut(), RDW_INVALIDATE | RDW_UPDATENOW);
     clicked(); // forget the clicks before
     SetTimer(hw, CLOSE_TIMER, 30, None); // a no-activate panel gets no WA_INACTIVE: watch outside clicks instead
-    InvalidateRect(hw, null(), 0);
     disk::debug_log(&format!("hist::show toggle=open entries={entries} x={x} y={y} w={pw_px} h={ph_px}"));
 }
 

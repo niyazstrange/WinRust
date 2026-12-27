@@ -104,16 +104,18 @@ unsafe fn on_forwarded_key(hw: HWND, wp: WPARAM, lp: LPARAM) {
 unsafe fn on_nav_key(hw: HWND, vk: u16) {
     let len = HIST.with_borrow(|v| filtered_real_indices(v).len());
     match vk {
-        VK_ESCAPE => close_panel(),
+        VK_ESCAPE => close_panel_animated(),
         VK_UP if len > 0 => {
             if let Some(s) = PANEL.with_borrow_mut(|p| { let st = p.as_mut()?; st.sel = st.sel.saturating_sub(1); Some(st.sel) }) {
                 ensure_visible(s);
+                crate::anim::hist_set_sel(hw, s);
                 InvalidateRect(hw, null(), 0);
             }
         }
         VK_DOWN if len > 0 => {
             if let Some(s) = PANEL.with_borrow_mut(|p| { let st = p.as_mut()?; st.sel = (st.sel + 1).min(len - 1); Some(st.sel) }) {
                 ensure_visible(s);
+                crate::anim::hist_set_sel(hw, s);
                 InvalidateRect(hw, null(), 0);
             }
         }
@@ -126,6 +128,7 @@ unsafe fn on_nav_key(hw: HWND, vk: u16) {
             });
             PANEL.with_borrow_mut(|p| if let Some(st) = p.as_mut() { st.sel = to });
             ensure_visible(to);
+            crate::anim::hist_set_sel(hw, to);
             InvalidateRect(hw, null(), 0);
         }
         VK_RETURN if len > 0 => {
@@ -161,18 +164,19 @@ pub(super) unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LP
         WM_ERASEBKGND => 1,
         WM_PAINT => { paint(hw); 0 }
         WM_MOUSEACTIVATE => MA_NOACTIVATE as LRESULT,
+        WM_TIMER if wp == crate::anim::HIST_TIMER => { crate::anim::hist_tick(hw); 0 }
         WM_TIMER if wp == CLOSE_TIMER => {
             let (dragging, target) = PANEL.with_borrow(|p| p.as_ref().map_or((false, null_mut()), |s| (s.dragging, s.target)));
             let fg = GetForegroundWindow();
             if !fg.is_null() && fg != target && !target.is_null() && crate::layout_state::pid_of(target) != std::process::id() {
-                close_panel();
+                close_panel_animated();
                 return 0;
             }
             if clicked() && !dragging {
                 let mut pt: POINT = zeroed();
                 let mut rc: RECT = zeroed();
                 if GetCursorPos(&mut pt) != 0 && GetWindowRect(hw, &mut rc) != 0 && PtInRect(&rc, pt) == 0 {
-                    close_panel();
+                    close_panel_animated();
                 }
             }
             0
@@ -208,7 +212,7 @@ pub(super) unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LP
         }
         WM_LBUTTONUP => {
             match current_hit(x, y) {
-                Some(Hit::Close) => close_panel(),
+                Some(Hit::Close) => close_panel_animated(),
                 Some(Hit::Toggle) => { disk::set_enabled(!disk::is_enabled()); resize_and_repaint(hw); }
                 Some(Hit::Clear) => { HIST.with_borrow_mut(|v| { clear(v); prune_disk_thumbs(v); }); resize_and_repaint(hw); }
                 Some(Hit::Tab(cat)) => {
@@ -254,6 +258,7 @@ pub(super) unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LP
         },
         WM_KEYDOWN => { on_nav_key(hw, wp as u16); 0 }
         WM_DESTROY => {
+            crate::anim::hist_on_destroy(hw);
             PANEL.with_borrow_mut(|p| if p.as_ref().is_some_and(|s| s.hwnd == hw) { *p = None; PANEL_HW.store(0, Ordering::SeqCst); });
             0
         }

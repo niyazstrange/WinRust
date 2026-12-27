@@ -32,6 +32,7 @@ mod system_theme;
 mod widgets; // the mods' widgets on the bar
 mod emoji;
 mod hist;
+mod ontop;
 mod fly;
 mod alt_order; // Alt+Tab order: normal windows before always-on-top overlays
 mod slider; // the sliders' arithmetic, kept pure so it can be tested without Windows
