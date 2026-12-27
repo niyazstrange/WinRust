@@ -120,7 +120,7 @@ pub(crate) unsafe fn hist_request_close(hw: HWND) {
     }
     let now = now_ms();
     let started = HIST_ANIM.with_borrow_mut(|slot| {
-        let Some(st) = slot.as_mut().filter(|s| s.hwnd == hw) else { return None };
+        let st = slot.as_mut().filter(|s| s.hwnd == hw)?;
         if st.closing { return Some((0.0, 0.0, false)); }
         let cur = st.fade.map_or(1.0, |(f, t, d)| sample_fade(f, t, st.fade_t0, d, now, false).0);
         let dur = CLOSE_MS * cur.max(0.25);
