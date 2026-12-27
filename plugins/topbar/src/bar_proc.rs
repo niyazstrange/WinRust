@@ -132,6 +132,8 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
             dim::wake(hwnd);
         }
         SNAP_SHOT => { snap::shelf_capture(hwnd); dim::wake(hwnd); }
+        ontop::MSG if wp == ontop::WP_UNPIN_ALL => ontop::shutdown(),
+        ontop::MSG => ontop::toggle_foreground(hwnd),
         WIN_PANEL => match wp {
             0x41 => { fly::toggle(fly::Kind::Quick); dim::wake(hwnd); }
             0x4E => { fly::toggle(fly::Kind::Cal); dim::wake(hwnd); }
@@ -233,6 +235,7 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
         }
         WM_WTSSESSION_CHANGE => session_changed(hwnd, wp as u32),
         WM_DESTROY => {
+            ontop::shutdown();
             snapview::stop();
             liquid::stop(); shelf::release(); mac::release_unused();
             lang::stop();

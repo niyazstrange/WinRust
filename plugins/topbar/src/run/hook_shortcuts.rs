@@ -3,7 +3,7 @@
 use super::*;
 use super::desktops::switch_desktop;
 use super::hook::held_mods;
-use super::hook_match::{ShellHook, ctrl_esc_start, first_press, match_shell_hook, match_window_mgmt_hook, matches_bar_toggle, matches_clip_fallback, matches_emoji_hook, matches_snap_fallback, matches_win_q_fallback, owns_shell_hook};
+use super::hook_match::{ShellHook, ctrl_esc_start, first_press, match_shell_hook, match_window_mgmt_hook, matches_bar_toggle, matches_clip_fallback, matches_emoji_hook, matches_ontop_fallback, matches_snap_fallback, matches_win_q_fallback, owns_shell_hook};
 use super::synth::{queue_mask, suppress_start};
 
 pub(super) unsafe fn handle_shortcuts(k: &KBDLLHOOKSTRUCT, down0: bool) -> bool {
@@ -217,6 +217,10 @@ pub(super) unsafe fn handle_shortcuts(k: &KBDLLHOOKSTRUCT, down0: bool) -> bool 
         return true;
     }
     if matches_snap_fallback(&sc::cached_table(), cur, k.vkCode) { if first_press(&WIN_HELD, k.vkCode, down0) { eat_win(); PostMessageW(BAR.load(Relaxed) as HWND, SNAP_SHOT, 0, 0); } return true; }
+    if !is_try() && matches_ontop_fallback(&sc::cached_table(), cur, k.vkCode) {
+        if first_press(&WIN_HELD, k.vkCode, down0) { eat_win(); crate::ontop::log_hook(); PostMessageW(BAR.load(Relaxed) as HWND, crate::ontop::MSG, 0, 0); }
+        return true;
+    }
     // Win+. / Win+;: emoji picker is Explorer's; without it, ours (#581)
     // (a shortcut of the user's own is ours also while Explorer runs: Explorer does not know it)
     if matches_emoji_hook(&sc::cached_table(), cur, k.vkCode, EXPLORER_UP.load(Relaxed), opt(Opt::NoEmoji) != 0) {

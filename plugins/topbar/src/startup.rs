@@ -50,6 +50,7 @@ pub(super) fn run() {
         anim::apply_cli_flags(&argv);
         if hist::handle_cli(&argv) { return; }
         if snap::shelf_cli(&argv) { return; }
+        if ontop::handle_cli(&argv) { return; }
         if guard::handle_cli(&argv) { return; }
         if let Some(file) = winrust_common::launch::args().skip_while(|a| a != "--edit").nth(1) {
             std::process::exit(if shot::edit(std::path::Path::new(&file)) { 0 } else { 1 }); // a picture in the editor a screenshot's notice opens
@@ -248,7 +249,7 @@ pub(super) fn run() {
         if !trial { touchpad::start(hwnd); } // the three-finger swipes Explorer cannot do (or does with its own switcher) without its taskbar
         i18n::shortcuts::allow_broadcast(hwnd as _); // the bar may run elevated, rust-shortcuts does not
         shared::let_users_write();
-        if !trial { hist::init(hwnd); snap::shelf_init_log(); anim::log_status(); }
+        if !trial { hist::init(hwnd); snap::shelf_init_log(); anim::log_status(); } ontop::init(hwnd);
         island::update(); dim::sync(hwnd); // Dynamic Island (when on) and idle dimming
         if trial { ShowWindow(hwnd, SW_SHOWNOACTIVATE); } else { bar_anim(hwnd); }
         mac::welcome(); // a first install of Oxid: its welcome page, once

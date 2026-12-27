@@ -184,6 +184,14 @@ pub(super) fn matches_snap_fallback(table: &i18n::shortcuts::Table, cur: u32, vk
     cur == mods && vk == 0x53 && !sc::ALL.iter().any(|&a| a.global() && table[a as usize].matches(mods, 0x53))
 }
 
+/// Guarded fallback (`Ctrl+Alt+A`) that toggles Always-on-Top Pin even while Explorer runs,
+/// yielding cleanly to any global action in `shortcuts.txt` that claims `Ctrl+Alt+A`.
+pub(super) fn matches_ontop_fallback(table: &i18n::shortcuts::Table, cur: u32, vk: u32) -> bool {
+    use i18n::shortcuts as sc;
+    let mods = sc::MOD_CONTROL | sc::MOD_ALT;
+    cur == mods && vk == 0x41 && !sc::ALL.iter().any(|&a| a.global() && table[a as usize].matches(mods, 0x41))
+}
+
 /// Whether this event is a new press of a Win+key shortcut, not the auto-repeat of the key in `held`.
 pub(super) fn first_press(held: &AtomicU32, vk: u32, down: bool) -> bool {
     down && held.swap(vk, Relaxed) != vk
@@ -255,4 +263,21 @@ fn snap_fallback_matches_ctrl_alt_s_without_clip_conflict() {
     assert!(!matches_snap_fallback(&table, sc::MOD_WIN | sc::MOD_SHIFT, 0x53));
     table[Action::BarScreenshot as usize] = sc::Shortcut::new(ca, 0x53);
     assert!(!matches_snap_fallback(&table, ca, 0x53));
+}
+
+#[test]
+fn ontop_fallback_matches_ctrl_alt_a_and_yields_to_remaps() {
+    use i18n::shortcuts as sc;
+    let mut table = sc::ALL.map(|a| a.default());
+    let ca = sc::MOD_CONTROL | sc::MOD_ALT;
+    assert!(matches_ontop_fallback(&table, ca, 0x41));
+    assert!(!matches_ontop_fallback(&table, ca, 0x54)); // Ctrl+Alt+T stays free for rtaskmgr-win32
+    assert!(!matches_ontop_fallback(&table, sc::MOD_WIN | sc::MOD_ALT, 0x41));
+    assert!(!matches_ontop_fallback(&table, ca, 0x56));
+    assert!(!matches_ontop_fallback(&table, ca, 0x53));
+    table[Action::TaskmgrToggle as usize] = sc::Shortcut::new(ca, 0x41);
+    assert!(!matches_ontop_fallback(&table, ca, 0x41));
+    table[Action::TaskmgrToggle as usize] = Action::TaskmgrToggle.default();
+    table[Action::BarTile as usize] = sc::Shortcut::new(ca, 0x41);
+    assert!(!matches_ontop_fallback(&table, ca, 0x41));
 }
