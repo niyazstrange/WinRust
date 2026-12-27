@@ -37,6 +37,110 @@ pub(crate) fn bar_installed() -> bool {
     smooth_exe().is_file() || bar_dir().join("topbar.exe").is_file()
 }
 
+/// Resolves the signed-in user's profile path reliably even when `session_donors()` returns empty (e.g. Windows Sandbox).
+pub(crate) fn user_profile_fallback() -> Option<PathBuf> {
+    if let Some(p) = winrust_common::launch::user_profile() {
+        return Some(p);
+    }
+    let sid = task_sid();
+    if i18n::reg::valid_sid(&sid) {
+        let key = format!(r"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\{sid}");
+        if let Some(p) = i18n::reg::get_text(&key, "ProfileImagePath").filter(|s| !s.is_empty()) {
+            return Some(PathBuf::from(p));
+        }
+    }
+    if env::var_os(i18n::reg::SID_ENV).is_none() {
+        return env::var_os("USERPROFILE").map(PathBuf::from);
+    }
+    None
+}
+
+fn smooth_config_targets() -> Vec<PathBuf> {
+    let mut paths = Vec::new();
+    let mut push = |p: PathBuf| {
+        if !paths.iter().any(|existing: &PathBuf| existing.to_string_lossy().eq_ignore_ascii_case(&p.to_string_lossy())) {
+            paths.push(p);
+        }
+    };
+    if let Some(p) = user_profile_fallback() {
+        push(p.join(r"AppData\Local\Smooth\config.toml"));
+    }
+    if env::var_os(i18n::reg::SID_ENV).is_none() {
+        if let Some(la) = env::var_os("LOCALAPPDATA") {
+            push(PathBuf::from(la).join(r"Smooth\config.toml"));
+        }
+    }
+    paths
+}
+
+fn write_smooth_config_file(cfg: &Path, next: &str) -> Result<(), String> {
+    let dir = cfg.parent().ok_or_else(|| format!("{}: missing parent", cfg.display()))?;
+    fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let tmp = dir.join("config.toml.winrust-tmp");
+    fs::write(&tmp, next.as_bytes()).map_err(|e| format!("{}: {e}", tmp.display()))?;
+    if let Err(e) = fs::rename(&tmp, cfg) {
+        let _ = fs::remove_file(&tmp);
+        fs::write(cfg, next.as_bytes()).map_err(|e2| format!("{}: {e} / {e2}", cfg.display()))?;
+    }
+    let verify = fs::read_to_string(cfg).map_err(|e| format!("verify {}: {e}", cfg.display()))?;
+    if !has_general_updates_false(&verify) {
+        return Err(format!("verify {}: missing [general] updates = false", cfg.display()));
+    }
+    Ok(())
+}
+
+/// Ensures `[general] updates = false` (plus `[search] files = false` when `rust-search` disables `WSearch`,
+/// and `[bar] pins` explorer retarget/restore) in the signed-in user's `%LOCALAPPDATA%\Smooth\config.toml`,
+/// with direct-write fallback, read-back verification, and `install.log` logging.
+pub(crate) fn sync_smooth_config(explorer_pin: Option<&Path>, restore_explorer_pin: bool) {
+    let targets = smooth_config_targets();
+    if targets.is_empty() {
+        soft("smooth config.toml", Err("could not resolve user LOCALAPPDATA for Smooth config.toml".into()));
+        return;
+    }
+    let disable_wsearch_files = prog_dir().join("rs.exe").is_file() && !keep_windows_search();
+    for cfg in targets {
+        let apply = || -> Result<(), String> {
+            let current = match fs::read_to_string(&cfg) {
+                Ok(s) => s,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+                Err(e) => return Err(format!("{}: {e}", cfg.display())),
+            };
+            let mut next = disable_updates_toml(&current);
+            if disable_wsearch_files {
+                next = set_toml_section_bool(&next, "search", "files", false);
+            }
+            if let Some(exe) = explorer_pin {
+                next = retarget_bar_pins_toml(&next, &exe.to_string_lossy());
+            } else if restore_explorer_pin {
+                next = restore_bar_pins_toml(&next);
+            }
+            write_smooth_config_file(&cfg, &next)
+        };
+        let res = match winrust_common::launch::as_user(apply) {
+            Some(Ok(())) => Ok(()),
+            Some(Err(e)) => {
+                log(&format!("smooth config.toml: as_user failed for {} ({e}), retrying directly", cfg.display()));
+                apply()
+            }
+            None => {
+                log(&format!("smooth config.toml: no user token for {}, writing directly", cfg.display()));
+                apply()
+            }
+        };
+        match res {
+            Ok(()) => log(&format!("smooth config.toml verified: {} (updates=false, search.files={})", cfg.display(), !disable_wsearch_files)),
+            Err(e) => soft("smooth config.toml", Err(e)),
+        }
+    }
+}
+
+/// Writes `[general]\nupdates = false` in the signed-in user's `%LOCALAPPDATA%\Smooth\config.toml`
+/// so all updates come exclusively from `niyazstrange/WinRust-Smooth` Releases.
+pub(crate) fn disable_smooth_updates() {
+    sync_smooth_config(preferred_explorer_exe().as_deref(), false);
+}
+
 /// Gracefully quits a running `smooth.exe` (as the signed-in user so it finds `%LOCALAPPDATA%\Smooth\taskbar.txt`),
 /// kills any leftover process, and runs `--restore` as the user so the Windows taskbar is never left hidden.
 pub(crate) fn smooth_stop_exe(exe: &Path) {
@@ -57,11 +161,12 @@ pub(crate) fn smooth_stop_exe(exe: &Path) {
     }
 }
 
-/// Removes Smooth's autostart entries and restores the Windows taskbar if Smooth was running.
+/// Removes Smooth's autostart entries, restores pinned `File Explorer.lnk`, and restores the Windows taskbar.
 pub(crate) fn smooth_cleanup_before_uninstall() {
     let _ = run("reg", &["delete", RUN_KEY, "/v", "smooth", "/f"]);
     let _ = crate::task::delete("smooth");
     smooth_stop_exe(&smooth_exe());
+    restore_smooth_explorer_pin();
 }
 
 /// Stops classic `topbar.exe` and `reshell.exe` so their watchdog does not conflict with Smooth.
@@ -79,35 +184,6 @@ fn stop_classic_bar() {
     }
 }
 
-/// Writes `[general]\nupdates = false` in the signed-in user's `%LOCALAPPDATA%\Smooth\config.toml`
-/// so all updates come exclusively from `niyazstrange/WinRust` Releases.
-pub(crate) fn disable_smooth_updates() {
-    let Some(local_appdata) = user_local_appdata() else { return };
-    let dir = local_appdata.join("Smooth");
-    let cfg = dir.join("config.toml");
-    let res = winrust_common::launch::as_user(|| -> Result<(), String> {
-        fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-        let current = match fs::read_to_string(&cfg) {
-            Ok(s) => s,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
-            Err(e) => return Err(format!("{}: {e}", cfg.display())),
-        };
-        let next = disable_updates_toml(&current);
-        if next != current {
-            let tmp = dir.join("config.toml.winrust-tmp");
-            fs::write(&tmp, next.as_bytes()).map_err(|e| format!("{}: {e}", tmp.display()))?;
-            if let Err(e) = fs::rename(&tmp, &cfg) {
-                let _ = fs::remove_file(&tmp);
-                fs::write(&cfg, next.as_bytes()).map_err(|e2| format!("{}: {e} / {e2}", cfg.display()))?;
-            }
-        }
-        Ok(())
-    });
-    if let Some(r) = res {
-        soft("smooth config.toml", r);
-    }
-}
-
 /// Installs `smooth.exe` (unelevated logon task; Run key fallback) alongside dormant `topbar.exe` fallback.
 pub(crate) fn smooth_install() -> Result<(), String> {
     with_payload(&["smooth.exe", "topbar.exe", "rs-du.exe"], |d| {
@@ -121,6 +197,7 @@ pub(crate) fn smooth_install() -> Result<(), String> {
         fs::create_dir_all(tm_dir()).map_err(|e| e.to_string())?;
         put(&d.join("rs-du.exe"), &tm_dir().join("rs-du.exe"))?;
         soft("use-topbar.txt", set_classic_topbar(false));
+        sync_smooth_explorer_pin(false);
         disable_smooth_updates();
         // Smooth is designed to run unelevated (no admin rights needed, drag-and-drop works across normal apps).
         if user_task("smooth", &dst, "", false, crate::task::When::Logon).is_ok() && crate::task::run("smooth").is_ok() {

@@ -14,7 +14,7 @@ pub(crate) fn launcher_hotkey_sig(table: &winrust_common::shortcuts::Table, bar:
 /// Returns `None` when the relevant shortcuts and topbar state are unchanged (unless `force`), else `Some(search_open_ok)`.
 pub(crate) unsafe fn sync_hotkeys(h: HWND, force: bool) -> Option<bool> {
     use winrust_common::shortcuts::{self as sc, Action};
-    let bar = !FindWindowW(wide("topbar").as_ptr(), null()).is_null();
+    let bar = !FindWindowW(wide("topbar").as_ptr(), null()).is_null() || !winrust_common::proc::pids("smooth.exe").is_empty();
     let table = sc::snapshot();
     let sig = launcher_hotkey_sig(&table, bar);
     {

@@ -202,6 +202,7 @@ pub(crate) fn rx_install() -> Result<(), String> {
         if !(task_ok && crate::task::run("rs-overlay").is_ok()) {
             let _ = Command::new(winrust_common::launch::system_program("explorer.exe")).arg(&lnk).spawn();
         }
+        sync_smooth_explorer_pin(true);
         Ok(())
     });
     // An update that failed after the overlay was stopped (the antivirus took the new rs-shell.exe, a registry write was
@@ -282,5 +283,6 @@ pub(crate) fn rx_uninstall() -> Result<(), String> {
         remove_snapshot?;
     }
     let _ = fs::remove_dir_all(rx_dir());
+    sync_smooth_explorer_pin(true);
     Ok(())
 }

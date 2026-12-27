@@ -76,16 +76,19 @@ jobs:
             exit 0
           fi
 
+          HAS_ISSUES="$(gh api "repos/$REPO" --jq '.has_issues' 2>/dev/null || echo false)"
           MARKER="<!-- upstream-sync: smooth=${SMOOTH_NEW} winrust=${WINRUST_NEW} -->"
           EXISTING_PR="$(gh pr list -R "$REPO" --state open --limit 50 --json number,body --jq ".[] | select((.body // \"\") | contains(\"$MARKER\")) | .number" | head -n1 || true)"
           if [ -n "$EXISTING_PR" ]; then
             echo "Open PR #${EXISTING_PR} already tracks this exact upstream state."
             exit 0
           fi
-          EXISTING_ISSUE="$(gh issue list -R "$REPO" --state open --limit 50 --json number,body --jq ".[] | select((.body // \"\") | contains(\"$MARKER\")) | .number" | head -n1 || true)"
-          if [ -n "$EXISTING_ISSUE" ]; then
-            echo "Open issue #${EXISTING_ISSUE} already tracks this exact upstream conflict."
-            exit 0
+          if [ "$HAS_ISSUES" = "true" ]; then
+            EXISTING_ISSUE="$(gh issue list -R "$REPO" --state open --limit 50 --json number,body --jq ".[] | select((.body // \"\") | contains(\"$MARKER\")) | .number" | head -n1 || true)"
+            if [ -n "$EXISTING_ISSUE" ]; then
+              echo "Open issue #${EXISTING_ISSUE} already tracks this exact upstream conflict."
+              exit 0
+            fi
           fi
 
           SMOOTH_LOG=""
@@ -109,7 +112,7 @@ jobs:
             BASE="$(git merge-base HEAD upstream-winrust/main)"
             WINRUST_LOG="$(git log --oneline -n 40 HEAD..upstream-winrust/main || true)"
             WINRUST_FILES="$(git diff --name-only "${BASE}..upstream-winrust/main" || true)"
-            PATTERN='^(plugins/(topbar|rs-shell|rust-search)/|ReShell/|src/(install/(topbar|smooth|smooth_cfg|trial|search|explorer)|update/|ui/(paint|actions|wintools_panel)\.rs|main\.rs)|common/src/install/updates\.rs|update-key\.pub|payload\.txt|build\.rs|scripts/(build-plugins\.ps1|laptop-updater\.ps1)|\.github/workflows/(release|upstream-sync)\.yml|LICENSE|LICENSE-GPL-3\.0|PRIORITIES\.md|\.gitmodules)'
+            PATTERN='^(plugins/(topbar|rs-shell|rust-search)/|ReShell/|src/(install/(topbar|smooth|smooth_cfg|smooth_pins|trial|search|explorer)|update/|ui/(paint|actions|wintools_panel)\.rs|main\.rs)|common/src/install/updates\.rs|update-key\.pub|payload\.txt|build\.rs|scripts/(build-plugins\.ps1|laptop-updater\.ps1)|\.github/workflows/(release|upstream-sync)\.yml|LICENSE|LICENSE-GPL-3\.0|PRIORITIES\.md|\.gitmodules)'
             WINRUST_RISK="$(printf '%s\n' "$WINRUST_FILES" | grep -E "$PATTERN" | sort -u || true)"
           fi
 
@@ -207,8 +210,18 @@ jobs:
             if [ "$SMOOTH_UPDATED" = true ]; then
               TITLE="Upstream sync conflict: smooth (${SMOOTH_SHORT}) + WinRust (${WINRUST_SHORT})"
             fi
-            gh issue create -R "$REPO" --title "$TITLE" --body-file "$BODY_FILE"
-            echo "Opened conflict issue."
+            if [ "$HAS_ISSUES" = "true" ]; then
+              gh issue create -R "$REPO" --title "$TITLE" --body-file "$BODY_FILE"
+              echo "Opened conflict issue."
+              exit 0
+            fi
+            echo "Repository issues are disabled; opening a draft conflict-report PR instead."
+            if [ "$SMOOTH_UPDATED" = false ]; then
+              git commit --allow-empty -m "chore(sync): conflict report for HuhDept/WinRust (${WINRUST_SHORT}) — no files changed"
+            fi
+            git push origin "$BRANCH"
+            gh pr create -R "$REPO" --base main --head "$BRANCH" --draft --title "$TITLE" --body-file "$BODY_FILE"
+            echo "Opened draft conflict-report PR on branch $BRANCH."
             exit 0
           fi
 

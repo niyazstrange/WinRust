@@ -65,6 +65,9 @@ pub(crate) fn set_keep_windows_search(keep: bool) -> Result<(), String> {
         r?;
     }
     run("reg", &["add", KEEP_KEY, "/v", KEEP, "/t", "REG_DWORD", "/d", if keep { "1" } else { "0" }, "/f"])?;
+    if smooth_exe().is_file() {
+        disable_smooth_updates();
+    }
     log(&format!("rust-search: {KEEP}={} {}", keep as u8, WARN.lock().unwrap().join(" | ")));
     Ok(())
 }
@@ -118,6 +121,10 @@ pub(crate) fn install() -> Result<(), String> {
         // Before the launcher starts: it looks for the SearchHost block only then. Started first, a first install left it
         // without its guard, and Windows' search ran on until the next sign-in.
         let blocked = if keep { Ok(()) } else { block_windows_search(&j) };
+        soft("WinRust Search", shortcut(&start_lnk("WinRust Search"), &dst, ""));
+        if smooth_exe().is_file() {
+            disable_smooth_updates();
+        }
         // with the desktop user's normal token (launch::program): started from here it would inherit admin rights, and
         // every file opened from search would run elevated too. Also after a failed block: an update keeps its launcher.
         let _ = winrust_common::launch::program(&dst.to_string_lossy());
@@ -131,6 +138,7 @@ pub(crate) fn uninstall() -> Result<(), String> {
     let _ = run("taskkill", &["/f", "/im", "rs-launcher.exe"]);
     let _ = run("reg", &["delete", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run", "/v", "rs-launcher", "/f"]);
     let _ = crate::task::delete("rs-launcher");
+    let _ = fs::remove_file(start_lnk("WinRust Search"));
     start_wsearch();
     // run the unpacked copy: an exe cannot delete itself, so the installed one would leave its folder behind
     let files = with_payload(&["rs.exe"], |src| run(src.join("rs.exe").to_str().unwrap(), &["--uninstall"]));
@@ -138,6 +146,9 @@ pub(crate) fn uninstall() -> Result<(), String> {
     // what the text search remembered about the user's files (the registry backups next to it stay)
     if let Some(local) = user_local_appdata() {
         winrust_common::launch::as_user(|| fs::remove_file(local.join(r"rs-search\content.bin")));
+    }
+    if smooth_exe().is_file() {
+        disable_smooth_updates();
     }
     files
 }

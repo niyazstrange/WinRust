@@ -521,7 +521,7 @@ WinRust keeps no project data: each project ships its own `winrust.toml`, media 
 
 ## License
 
-This combined distribution is licensed under the **[GNU General Public License v3.0 (GPL-3.0-only)](LICENSE-GPL-3.0)**. See [LICENSE](LICENSE) for full attribution details.
+This combined distribution (`niyazstrange/WinRust-Smooth`) is licensed under the **[GNU General Public License v3.0 (GPL-3.0-only)](LICENSE-GPL-3.0)**. See [LICENSE](LICENSE) for full attribution details.
 
 - **WinRust** original source files (`src/`, `common/`, `plugins/`, `ReShell/`) remain dual-licensed under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE) (Copyright (c) 2026 Lemxy and WinRust contributors).
 - **Smooth** (`third_party/smooth`) is licensed under [GPL-3.0-only](LICENSE-GPL-3.0) (Copyright (C) Smooth contributors; its `motion`, `shapes`, and `compose` crates are additionally available under MIT or Apache-2.0).
