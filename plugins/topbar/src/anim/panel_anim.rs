@@ -235,7 +235,7 @@ mod tests {
         assert_eq!(alpha_and_offset(1.0, false), (255, 0));
         assert_eq!(alpha_and_offset(1.5, true), (255, 0));
         assert_eq!(alpha_and_offset(0.0, true).0, 0);
-        assert!(alpha_and_offset(0.5, false).0 == 128);
-        assert!(alpha_and_offset(0.5, true).0 == 128);
+        assert_eq!(alpha_and_offset(0.5, false).0, 128);
+        assert_eq!(alpha_and_offset(0.5, true).0, 128);
     }
 }
