@@ -15,6 +15,7 @@ pub(crate) fn ease_in_out_smooth(t: f32) -> f32 {
 }
 
 /// Wall-clock eased transition over `dur_ms` milliseconds.
+#[cfg(test)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Tween {
     t0: u64,
@@ -23,6 +24,7 @@ pub(crate) struct Tween {
     dur_ms: f32,
 }
 
+#[cfg(test)]
 impl Tween {
     pub(crate) fn start(now: u64, from: f32, to: f32, dur_ms: f32) -> Self {
         Self { t0: now, from, to, dur_ms: dur_ms.max(1.0) }

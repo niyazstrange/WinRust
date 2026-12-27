@@ -39,14 +39,17 @@ pub(crate) fn enabled() -> bool {
     )
 }
 
+pub(crate) fn log_event(msg: &str) {
+    if let Some(base) = std::env::var_os("LOCALAPPDATA") {
+        append_log(&std::path::PathBuf::from(base).join("WinRust").join(LOG_FILE), msg);
+    }
+}
+
 pub(crate) fn log_status() {
     let sys = winrust_common::motion::enabled();
     let cli = CLI_NO_ANIM.load(Relaxed);
     let mark = marker_off();
-    let msg = format!("anim::init enabled={} sys={sys} cli_off={cli} marker_off={mark}", effective_enabled(sys, cli, mark));
-    if let Some(base) = std::env::var_os("LOCALAPPDATA") {
-        append_log(&std::path::PathBuf::from(base).join("WinRust").join(LOG_FILE), &msg);
-    }
+    log_event(&format!("anim::init enabled={} sys={sys} cli_off={cli} marker_off={mark}", effective_enabled(sys, cli, mark)));
 }
 
 fn append_log(path: &Path, msg: &str) {

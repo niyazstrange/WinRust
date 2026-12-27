@@ -230,9 +230,9 @@ pub unsafe fn show(bar: HWND, _cx: i32) {
     PANEL_HW.store(hw as isize, Ordering::SeqCst);
     crate::anim::hist_on_open(hw, x, y);
     ShowWindow(hw, SW_SHOWNOACTIVATE); // never take the foreground: Start (or any input window) stays active
+    RedrawWindow(hw, null(), null_mut(), RDW_INVALIDATE | RDW_UPDATENOW);
     clicked(); // forget the clicks before
     SetTimer(hw, CLOSE_TIMER, 30, None); // a no-activate panel gets no WA_INACTIVE: watch outside clicks instead
-    InvalidateRect(hw, null(), 0);
     disk::debug_log(&format!("hist::show toggle=open entries={entries} x={x} y={y} w={pw_px} h={ph_px}"));
 }
 
