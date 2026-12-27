@@ -1,0 +1,226 @@
+# Daily check for upstream updates from fursonek/smooth (third_party/smooth) and HuhDept/WinRust (main).
+# Never modifies main directly and never force-pushes on conflict.
+# Note: PRs created with the default GITHUB_TOKEN do not automatically trigger on: pull_request workflows;
+# add a SYNC_TOKEN repository secret (fine-grained PAT with contents/pull-requests/issues write) if you want
+# bot-opened sync PRs to trigger build.yml automatically without reopening them.
+name: upstream-sync
+
+on:
+  schedule:
+    - cron: '30 3 * * *' # Daily at 09:00 IST (03:30 UTC)
+  workflow_dispatch:
+
+concurrency:
+  group: upstream-sync
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+jobs:
+  sync:
+    name: check-and-sync-upstreams
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ secrets.SYNC_TOKEN || github.token }}
+      REPO: ${{ github.repository }}
+      SMOOTH_URL: https://github.com/fursonek/smooth.git
+      WINRUST_URL: https://github.com/HuhDept/WinRust.git
+      MAINTAINER: '@niyazstrange'
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          submodules: true
+
+      - name: Configure git identity
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      - name: Check upstreams and open PR or conflict issue
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          WORKDIR="$(mktemp -d)"
+          trap 'rm -rf "$WORKDIR"' EXIT
+
+          SMOOTH_OLD="$(git -C third_party/smooth rev-parse HEAD)"
+          git -C third_party/smooth fetch --no-tags "$SMOOTH_URL" main
+          SMOOTH_NEW="$(git -C third_party/smooth rev-parse FETCH_HEAD)"
+          SMOOTH_UPDATED=false
+          if [ "$SMOOTH_OLD" != "$SMOOTH_NEW" ]; then
+            SMOOTH_UPDATED=true
+          fi
+
+          git remote add upstream-winrust "$WINRUST_URL" 2>/dev/null || git remote set-url upstream-winrust "$WINRUST_URL"
+          git fetch --no-tags upstream-winrust main
+          WINRUST_OLD="$(git rev-parse HEAD)"
+          WINRUST_NEW="$(git rev-parse upstream-winrust/main)"
+          WINRUST_BEHIND="$(git rev-list --count HEAD..upstream-winrust/main)"
+          WINRUST_UPDATED=false
+          if [ "$WINRUST_BEHIND" -gt 0 ]; then
+            WINRUST_UPDATED=true
+          fi
+
+          echo "Smooth:  $SMOOTH_OLD -> $SMOOTH_NEW (updated=$SMOOTH_UPDATED)"
+          echo "WinRust: $WINRUST_OLD -> $WINRUST_NEW (behind=$WINRUST_BEHIND, updated=$WINRUST_UPDATED)"
+
+          if [ "$SMOOTH_UPDATED" = false ] && [ "$WINRUST_UPDATED" = false ]; then
+            echo "Both upstreams are up to date."
+            exit 0
+          fi
+
+          MARKER="<!-- upstream-sync: smooth=${SMOOTH_NEW} winrust=${WINRUST_NEW} -->"
+          EXISTING_PR="$(gh pr list -R "$REPO" --state open --limit 50 --json number,body --jq ".[] | select((.body // \"\") | contains(\"$MARKER\")) | .number" | head -n1 || true)"
+          if [ -n "$EXISTING_PR" ]; then
+            echo "Open PR #${EXISTING_PR} already tracks this exact upstream state."
+            exit 0
+          fi
+          EXISTING_ISSUE="$(gh issue list -R "$REPO" --state open --limit 50 --json number,body --jq ".[] | select((.body // \"\") | contains(\"$MARKER\")) | .number" | head -n1 || true)"
+          if [ -n "$EXISTING_ISSUE" ]; then
+            echo "Open issue #${EXISTING_ISSUE} already tracks this exact upstream conflict."
+            exit 0
+          fi
+
+          SMOOTH_LOG=""
+          SMOOTH_FILES=""
+          SMOOTH_RISK=""
+          if [ "$SMOOTH_UPDATED" = true ]; then
+            SMOOTH_LOG="$(git -C third_party/smooth log --oneline -n 40 "${SMOOTH_OLD}..${SMOOTH_NEW}" || true)"
+            SMOOTH_FILES="$(git -C third_party/smooth diff --name-only "${SMOOTH_OLD}..${SMOOTH_NEW}" || true)"
+            if printf '%s\n' "$SMOOTH_FILES" | grep -Eq '^(crates/platform/src/taskbar\.rs|crates/shell/src/(guard|install|main|update|search)\.rs|crates/core/src/(config|release|search)\.rs)$'; then
+              SMOOTH_RISK="$(printf '%s\n' "$SMOOTH_FILES" | grep -E '^(crates/platform/src/taskbar\.rs|crates/shell/src/(guard|install|main|update|search)\.rs|crates/core/src/(config|release|search)\.rs)$' | sort -u || true)"
+            fi
+            if git -C third_party/smooth diff "${SMOOTH_OLD}..${SMOOTH_NEW}" | grep -Eiq '^\+.*(WSearch|SearchIndexer|SystemIndex|ChangeServiceConfig|StartService)'; then
+              SMOOTH_RISK="${SMOOTH_RISK}"$'\n'"(diff mentions Windows Search / service control APIs)"
+            fi
+          fi
+
+          WINRUST_LOG=""
+          WINRUST_FILES=""
+          WINRUST_RISK=""
+          if [ "$WINRUST_UPDATED" = true ]; then
+            BASE="$(git merge-base HEAD upstream-winrust/main)"
+            WINRUST_LOG="$(git log --oneline -n 40 HEAD..upstream-winrust/main || true)"
+            WINRUST_FILES="$(git diff --name-only "${BASE}..upstream-winrust/main" || true)"
+            PATTERN='^(plugins/(topbar|rs-shell|rust-search)/|ReShell/|src/(install/(topbar|smooth|smooth_cfg|trial|search|explorer)|update/|ui/(paint|actions|wintools_panel)\.rs|main\.rs)|common/src/install/updates\.rs|update-key\.pub|payload\.txt|build\.rs|scripts/(build-plugins\.ps1|laptop-updater\.ps1)|\.github/workflows/(release|upstream-sync)\.yml|LICENSE|LICENSE-GPL-3\.0|PRIORITIES\.md|\.gitmodules)'
+            WINRUST_RISK="$(printf '%s\n' "$WINRUST_FILES" | grep -E "$PATTERN" | sort -u || true)"
+          fi
+
+          SMOOTH_SHORT="${SMOOTH_NEW:0:7}"
+          WINRUST_SHORT="${WINRUST_NEW:0:7}"
+          DATE_TAG="$(date -u +%Y%m%d)"
+          BRANCH="sync/upstream-${DATE_TAG}-${GITHUB_RUN_ID}"
+          git checkout -b "$BRANCH"
+
+          if [ "$SMOOTH_UPDATED" = true ]; then
+            git -C third_party/smooth checkout --detach "$SMOOTH_NEW"
+            git add third_party/smooth
+            git commit -m "chore(deps): bump third_party/smooth to ${SMOOTH_SHORT}"
+          fi
+
+          CONFLICT_FILES=""
+          MERGE_FAILED=false
+          if [ "$WINRUST_UPDATED" = true ]; then
+            if ! git merge --no-ff --no-commit upstream-winrust/main; then
+              CONFLICT_FILES="$(git diff --name-only --diff-filter=U | sort -u || true)"
+              git merge --abort || true
+              MERGE_FAILED=true
+            else
+              git commit -m "chore(sync): merge HuhDept/WinRust main (${WINRUST_SHORT})"
+            fi
+          fi
+
+          NEEDS_DECISION=false
+          if [ "$MERGE_FAILED" = true ] || [ -n "${SMOOTH_RISK// }" ] || [ -n "${WINRUST_RISK// }" ]; then
+            NEEDS_DECISION=true
+          fi
+
+          BODY_FILE="$WORKDIR/body.md"
+          {
+            echo "$MARKER"
+            echo ""
+            echo "Automated daily upstream check against [\`PRIORITIES.md\`](PRIORITIES.md)."
+            echo ""
+            if [ "$SMOOTH_UPDATED" = true ]; then
+              echo "## \`fursonek/smooth\` (\`${SMOOTH_OLD:0:7}\` -> \`${SMOOTH_SHORT}\`)"
+              echo '```text'
+              echo "${SMOOTH_LOG:-No commit summary available}"
+              echo '```'
+              echo ""
+            else
+              echo "## \`fursonek/smooth\`"
+              echo "No new commits (pinned at \`${SMOOTH_OLD:0:7}\`)."
+              echo ""
+            fi
+            if [ "$WINRUST_UPDATED" = true ]; then
+              echo "## \`HuhDept/WinRust\` (\`${WINRUST_BEHIND}\` new commit(s), up to \`${WINRUST_SHORT}\`)"
+              echo '```text'
+              echo "${WINRUST_LOG:-No commit summary available}"
+              echo '```'
+              echo ""
+            else
+              echo "## \`HuhDept/WinRust\`"
+              echo "No new commits."
+              echo ""
+            fi
+            if [ "$MERGE_FAILED" = true ]; then
+              echo "## Git Merge Conflicts"
+              echo "Merge was **aborted** cleanly without overwriting any custom files or force-pushing."
+              echo "Conflicted files:"
+              while IFS= read -r f; do
+                [ -n "$f" ] && echo "- \`$f\`"
+              done <<< "$CONFLICT_FILES"
+              echo ""
+            fi
+            if [ -n "${SMOOTH_RISK// }" ] || [ -n "${WINRUST_RISK// }" ]; then
+              echo "## \`PRIORITIES.md\` Areas Touched"
+              if [ -n "${SMOOTH_RISK// }" ]; then
+                echo "**fursonek/smooth:**"
+                while IFS= read -r f; do
+                  [ -n "$f" ] && echo "- \`$f\`"
+                done <<< "$SMOOTH_RISK"
+                echo ""
+              fi
+              if [ -n "${WINRUST_RISK// }" ]; then
+                echo "**HuhDept/WinRust:**"
+                while IFS= read -r f; do
+                  [ -n "$f" ] && echo "- \`$f\`"
+                done <<< "$WINRUST_RISK"
+                echo ""
+              fi
+            fi
+            if [ "$NEEDS_DECISION" = true ]; then
+              echo "---"
+              echo "${MAINTAINER}: priority/conflict decision needed before merging (see \`PRIORITIES.md\`)."
+            fi
+          } > "$BODY_FILE"
+
+          if [ "$MERGE_FAILED" = true ]; then
+            TITLE="Upstream sync conflict: HuhDept/WinRust (${WINRUST_SHORT})"
+            if [ "$SMOOTH_UPDATED" = true ]; then
+              TITLE="Upstream sync conflict: smooth (${SMOOTH_SHORT}) + WinRust (${WINRUST_SHORT})"
+            fi
+            gh issue create -R "$REPO" --title "$TITLE" --body-file "$BODY_FILE"
+            echo "Opened conflict issue."
+            exit 0
+          fi
+
+          git push origin "$BRANCH"
+          TITLE_PARTS=()
+          [ "$SMOOTH_UPDATED" = true ] && TITLE_PARTS+=("smooth ${SMOOTH_SHORT}")
+          [ "$WINRUST_UPDATED" = true ] && TITLE_PARTS+=("WinRust ${WINRUST_SHORT}")
+          TITLE="chore(sync): update $(IFS=' + '; echo "${TITLE_PARTS[*]}")"
+
+          PR_ARGS=(-R "$REPO" --base main --head "$BRANCH" --title "$TITLE" --body-file "$BODY_FILE")
+          if [ "$NEEDS_DECISION" = true ]; then
+            PR_ARGS+=(--draft)
+          fi
+          gh pr create "${PR_ARGS[@]}"
+          echo "Opened sync PR on branch $BRANCH."
