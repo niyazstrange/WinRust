@@ -71,6 +71,8 @@ pub(crate) unsafe fn click_settings_panel(hwnd: HWND, i: usize, id: usize) {
         }
     } else if id == ID_SWITCH && PLUGINS[i].name == "rust-search" {
         switch_windows_search(hwnd);
+    } else if id == ID_SWITCH && smooth_bundled() {
+        switch_bar_mode(hwnd);
     } else if id == ID_SWITCH {
         if let Err(e) = set_od_hidden(!od_hidden()) {
             *MSG.lock().unwrap() = (tf!("Ошибка: {e}", "Error: {e}", ja: "エラー: {e}", pt: "Erro: {e}", zh: "错误：{e}", es: "Error: {e}", de: "Fehler: {e}", fr: "Erreur\u{00a0}: {e}", tr: "Hata: {e}", tw: "錯誤：{e}", uk: "Помилка: {e}"), false);

@@ -19,19 +19,33 @@ function Build([string]$dir, [string[]]$a) {
         if ($LASTEXITCODE) { throw "cargo build failed in $dir" }
     } finally { Pop-Location }
 }
+$isArm64 = $env:PROCESSOR_ARCHITECTURE -eq 'ARM64' -or [Runtime.InteropServices.RuntimeInformation]::OSArchitecture -eq 'Arm64'
 $built = @(Build $root '--workspace', '--exclude', 'plugin-launcher' # plugins before the launcher
     Build "$root\plugins\rust-search" @()) # separate workspace (panic = unwind)
+$smoothDir = Join-Path $root 'third_party\smooth'
+if (-not $isArm64 -and (Test-Path -LiteralPath (Join-Path $smoothDir 'Cargo.toml') -PathType Leaf)) {
+    $built += @(Build $smoothDir @('-p', 'smooth-shell')) # GPL-3.0 shell (separate workspace, panic = unwind)
+}
 # Validate every expected executable against this build before changing the payload.
 $payload = foreach ($l in Get-Content "$root\payload.txt") {
     if ($l -match '^\s*(#|$)') { continue }
     $name, $src = $l -split '=', 2
-    $source = [IO.Path]::GetFullPath((Join-Path $root $src.Trim()))
+    $src = $src.Trim()
+    $x64Only = $src -match '\s+\[x64\]$'
+    if ($x64Only) {
+        $src = ($src -replace '\s+\[x64\]$', '').Trim()
+        if ($isArm64) { continue }
+    }
+    $source = [IO.Path]::GetFullPath((Join-Path $root $src))
     if ($built -notcontains $source -or -not (Test-Path -LiteralPath $source -PathType Leaf)) {
         throw "Expected build output not found: $source"
     }
     @{ name = $name.Trim(); source = $source }
 }
 New-Item -ItemType Directory -Force "$root\payload" | Out-Null
+if ($isArm64) {
+    Remove-Item -LiteralPath (Join-Path "$root\payload" 'smooth.exe') -Force -ErrorAction SilentlyContinue
+}
 foreach ($file in $payload) {
     Copy-Item -LiteralPath $file.source -Destination (Join-Path "$root\payload" $file.name) -Force
 }

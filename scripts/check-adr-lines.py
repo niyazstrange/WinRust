@@ -152,7 +152,7 @@ def main():
     stale = []
     files = []
     for dirpath, dirnames, filenames in os.walk(ROOT):
-        dirnames[:] = [d for d in dirnames if d not in ('target', '.git', 'node_modules') and not (d == 'vendor' and Path(dirpath) == ROOT)]
+        dirnames[:] = [d for d in dirnames if d not in ('target', '.git', 'node_modules') and not (d in ('vendor', 'third_party') and Path(dirpath) == ROOT)]
         files += [Path(dirpath) / f for f in filenames if f.endswith('.rs')]
     for path in sorted(files):
         rel = path.relative_to(ROOT).as_posix()

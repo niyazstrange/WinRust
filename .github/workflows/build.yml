@@ -43,11 +43,14 @@ jobs:
       - name: Disable Windows Defender real-time scanning
         run: Set-MpPreference -DisableRealtimeMonitoring $true -ErrorAction SilentlyContinue
       - uses: actions/checkout@v4
+        with:
+          submodules: recursive
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: |
             .
             plugins/rust-search
+            third_party/smooth
           cache-all-crates: true
           # Save caches only from main so PR branches do not evict main against the 10 GB limit
           save-if: ${{ github.ref == 'refs/heads/main' }}

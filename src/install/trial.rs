@@ -9,16 +9,21 @@ fn title() -> &'static str {
 }
 
 pub(crate) fn trial(minutes: u64) -> Result<String, String> {
-    if bar_dir().join("topbar.exe").is_file() || !winrust_common::proc::pids("topbar.exe").is_empty() {
+    if bar_installed() || !winrust_common::proc::pids("topbar.exe").is_empty() || !winrust_common::proc::pids("smooth.exe").is_empty() {
         return Err(t!("topbar уже установлен: пробный режим не нужен", "topbar is already installed: no trial needed", ar: "topbar مثبّت بالفعل: لا حاجة إلى التجربة", ja: "topbar は既にインストール済みです: 試用は不要です", pt: "o topbar já está instalado: não precisa de teste", zh: "topbar 已安装：无需试用", es: "topbar ya está instalado: no hace falta la prueba", de: "topbar ist bereits installiert: Kein Test nötig", fr: "topbar est déjà installé : aucun essai n’est nécessaire", tr: "topbar zaten yüklü: denemeye gerek yok", tw: "topbar 已安裝：無須試用", uk: "topbar уже встановлено: пробний режим не потрібен").into());
     }
+    let smooth = use_smooth();
+    let exe_name = if smooth { "smooth.exe" } else { "topbar.exe" };
     // the folder of with_payload: under Program Files, so a user process cannot swap the exe while it runs
-    with_payload(&["topbar.exe"], |d| {
-        let bar = d.join("topbar.exe");
+    with_payload(&[exe_name], |d| {
+        let bar = d.join(exe_name);
+        if smooth {
+            disable_smooth_updates();
+        }
         if !winrust_common::launch::program(&bar.to_string_lossy()) {
             return Err(t!("не удалось запустить topbar", "could not start topbar", ar: "تعذر بدء topbar", ja: "topbar を起動できませんでした", pt: "não foi possível iniciar o topbar", zh: "无法启动 topbar", es: "no se pudo iniciar topbar", de: "topbar konnte nicht gestartet werden", fr: "impossible de démarrer topbar", tr: "topbar başlatılamadı", tw: "無法啟動 topbar", uk: "не вдалося запустити topbar").into());
         }
-        log(&format!("trial: {minutes} min"));
+        log(&format!("trial ({exe_name}): {minutes} min"));
         let text = tf!(
             "WinRust запущен на пробу на {minutes} мин: панель, «Пуск», быстрые настройки.\n\nНажмите ОК, чтобы закончить раньше. Потом панель закроется, а панель задач Windows вернётся.",
             "WinRust is running as a trial for {minutes} min: the bar, Start, quick settings.\n\nPress OK to end it sooner. Then the bar closes and the Windows taskbar comes back.", ar: "يعمل WinRust تجريبيًا لمدة {minutes} دقيقة: الشريط، وابدأ، والإعدادات السريعة.\n\nاضغط موافق لإنهائه مبكرًا. عندها يُغلق الشريط ويعود شريط مهام Windows.",
@@ -28,12 +33,16 @@ pub(crate) fn trial(minutes: u64) -> Result<String, String> {
         );
         wait_for_end(&text, minutes);
         // installed while the trial ran: that bar is the user's now, leave it and the taskbar alone
-        if bar_dir().join("topbar.exe").is_file() {
-            log("trial: ended, topbar was installed meanwhile");
+        if bar_installed() {
+            log("trial: ended, bar was installed meanwhile");
             return Ok(String::new());
         }
-        let _ = run("taskkill", &["/f", "/im", "topbar.exe"]);
-        run(&bar.to_string_lossy(), &["--restore"])?; // the killed bar cannot put the taskbar back itself
+        if smooth {
+            smooth_stop_exe(&bar);
+        } else {
+            let _ = run("taskkill", &["/f", "/im", "topbar.exe"]);
+            run(&bar.to_string_lossy(), &["--restore"])?; // the killed bar cannot put the taskbar back itself
+        }
         log("trial: ended");
         Ok(t!("Пробный режим закончен, всё как было", "Trial ended, everything is as it was", ar: "انتهت التجربة، وعاد كل شيء كما كان", ja: "試用を終了しました。すべて元どおりです", pt: "Teste encerrado, tudo está como antes", zh: "试用已结束，一切恢复原样", es: "Prueba terminada, todo está como antes", de: "Testmodus beendet, alles ist wieder wie vorher", fr: "L’essai est terminé, tout est revenu à l’état initial", tr: "Deneme bitti; her şey eski hâlinde", tw: "試用已結束，一切已還原", uk: "Пробний режим завершено, усе як було").into())
     })

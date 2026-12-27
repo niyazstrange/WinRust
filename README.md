@@ -15,7 +15,7 @@
   <img src="https://img.shields.io/badge/Windows-10%20%7C%2011%20x64-0078D4?style=flat-square" alt="Windows 10 | 11 x64">
   <img src="https://img.shields.io/badge/made%20with-Rust-B7410E?style=flat-square&logo=rust&logoColor=white" alt="Rust">
   <img src="https://img.shields.io/badge/no-.NET%20%C2%B7%20Electron-6E5494?style=flat-square" alt="No .NET, no Electron">
-  <img src="https://img.shields.io/badge/license-MIT%20%7C%20Apache--2.0-555?style=flat-square" alt="License">
+  <img src="https://img.shields.io/badge/license-GPL--3.0-555?style=flat-square" alt="License">
   <a href="https://github.com/HuhDept/WinRust/stargazers"><img src="https://img.shields.io/github/stars/HuhDept/WinRust?style=flat-square&logo=github&color=E3B341" alt="Stars"></a>
 </p>
 
@@ -516,12 +516,15 @@ WinRust keeps no project data: each project ships its own `winrust.toml`, media 
 
 ## Credits / Acknowledgments
 
-- **[HuhDept/WinRust](https://github.com/HuhDept/WinRust)** — the upstream WinRust project that this repository builds on.
-- **[fursonek/smooth](https://github.com/fursonek/smooth)** — design inspiration for the detached Taskbar Guard watchdog process and `--try` / `--restore` safety model (cleanly reimplemented in `plugins/topbar/src/guard.rs` under WinRust's MIT / Apache-2.0 license).
+- **[HuhDept/WinRust](https://github.com/HuhDept/WinRust)** — the upstream WinRust project that this repository builds on (native Rust File Explorer, NTFS Search, `rtaskmgr-win32`, Disk Cleaner, Photo Viewer, Settings, and installer; originally MIT OR Apache-2.0, Copyright (c) 2026 Lemxy).
+- **[fursonek/smooth](https://github.com/fursonek/smooth)** — bundled in `third_party/smooth` as the default taskbar/shell UI (`smooth.exe`) on Windows x64, with WinRust's `topbar.exe` kept as an optional / ARM64 fallback (Copyright (C) Smooth contributors, GPL-3.0-only).
 
 ## License
 
-Licensed under either of [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE) at your option.
+This combined distribution is licensed under the **[GNU General Public License v3.0 (GPL-3.0-only)](LICENSE-GPL-3.0)**. See [LICENSE](LICENSE) for full attribution details.
+
+- **WinRust** original source files (`src/`, `common/`, `plugins/`, `ReShell/`) remain dual-licensed under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE) (Copyright (c) 2026 Lemxy and WinRust contributors).
+- **Smooth** (`third_party/smooth`) is licensed under [GPL-3.0-only](LICENSE-GPL-3.0) (Copyright (C) Smooth contributors; its `motion`, `shapes`, and `compose` crates are additionally available under MIT or Apache-2.0).
 
 ---
 
