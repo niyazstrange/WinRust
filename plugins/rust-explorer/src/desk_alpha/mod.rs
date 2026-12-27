@@ -47,12 +47,12 @@ impl Surface {
 }
 
 #[derive(Hash, PartialEq, Eq, Clone)]
-struct LabelKey { text: String, max_w: i32, px10: i32, lines: u8 }
+struct LabelKey { text: String, max_w: i32, px10: i32, lines: u8, dpi: u32 }
 struct CachedLabel { gp: *mut GpBitmap, w: i32, h: i32, text_h: i32, pad: i32, used: u64, _buf: Box<[u32]> }
 impl Drop for CachedLabel { fn drop(&mut self) { if !self.gp.is_null() { unsafe { GdipDisposeImage(self.gp as *mut GpImage); } } } }
 
 #[derive(Clone)]
-struct ItemLayout { idx: usize, name: String, sys_idx: i32, link: bool, thumb_path: Option<PathBuf>, cx: i32, iy: i32, lbl_top: i32, max_lbl_w: i32, tile: RECT, sel: bool, drop_lit: bool, clip: u8 }
+struct ItemLayout { idx: usize, name: String, sys_idx: i32, link: bool, thumb_path: Option<PathBuf>, cx: i32, iy: i32, lbl_top: i32, max_lbl_w: i32, tile: RECT, sel: bool, drop_lit: bool, clip: u8, dpi: u32 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct DragGhostIcon {
@@ -65,6 +65,7 @@ pub struct DragGhostIcon {
 #[derive(Clone, PartialEq, Eq)]
 pub struct DragGhost {
     pub icons: Vec<DragGhostIcon>,
+    pub insert: Option<[i32; 4]>,
 }
 
 #[derive(Default)]
@@ -81,6 +82,7 @@ struct DeskState {
     font_px: f32,
     cw: i32,
     ch: i32,
+    dpi_gen: u32,
 }
 impl DeskState {
     /// The items for editing: copied only while a render still holds its snapshot of them.
@@ -98,7 +100,7 @@ thread_local! {
     static SURFACE: RefCell<Surface> = RefCell::new(Surface::default());
     static LABELS: RefCell<HashMap<LabelKey, CachedLabel>> = RefCell::new(HashMap::new());
     static LABEL_TICK: Cell<u64> = const { Cell::new(0) };
-    static SYS_FONT: RefCell<Option<(String, i32, LOGFONTW)>> = const { RefCell::new(None) };
+    static SYS_FONT: RefCell<Option<(u32, String, LOGFONTW)>> = const { RefCell::new(None) };
 }
 
 // ---------- Geometry & Gaussian Shadow Helpers ----------
@@ -196,7 +198,7 @@ mod label;
 mod rename;
 mod render;
 pub use label::{clear_label_cache, set_live, invalidate_wallpaper, request_render, set_drag_ghost, attach};
-pub(crate) use font::{label_font_px, label_max_width, wrap_label};
+pub(crate) use font::{label_font_px, label_max_width, wrap_label, desktop_logfont_for_dpi};
 pub(crate) use rename::{begin_rename, reset_blink};
 #[cfg(test)]
 use font::font_family_candidates;
@@ -248,11 +250,13 @@ mod tests {
         let ghost = DragGhost { icons: vec![
             DragGhostIcon { sys_idx: 1, link: false, x: 100, y: 100 },
             DragGhostIcon { sys_idx: 2, link: false, x: 300, y: 50 },
-        ] };
+        ], insert: None };
         let r = drag_ghost_bounds(&ghost, 48).unwrap();
         assert!(r.left <= 98 && r.top <= 48);
         assert!(r.right >= 350 && r.bottom >= 150);
-        assert!(drag_ghost_bounds(&DragGhost { icons: vec![] }, 48).is_none());
+        assert!(drag_ghost_bounds(&DragGhost { icons: vec![], insert: None }, 48).is_none());
+        let b = drag_ghost_bounds(&DragGhost { icons: vec![], insert: Some([1, 2, 30, 8]) }, 48).unwrap();
+        assert!(b.left <= 1 && b.top <= 2 && b.right >= 30 && b.bottom >= 8);
     }
 
     #[test]
@@ -344,7 +348,7 @@ mod tests {
     fn render_snapshot_shares_items_until_they_are_edited() {
         let item = |idx: usize| ItemLayout {
             idx, name: format!("Item {idx}"), sys_idx: 0, link: false, thumb_path: Some(PathBuf::from(format!(r"C:\Users\Public\Desktop\Item {idx}.png"))),
-            cx: 0, iy: 0, lbl_top: 0, max_lbl_w: 0, tile: RECT { left: 0, top: 0, right: 10, bottom: 10 }, sel: false, drop_lit: false, clip: 0,
+            cx: 0, iy: 0, lbl_top: 0, max_lbl_w: 0, tile: RECT { left: 0, top: 0, right: 10, bottom: 10 }, sel: false, drop_lit: false, clip: 0, dpi: 96,
         };
         let mut s = DeskState { items: Rc::new(vec![item(0), item(1)]), ..Default::default() };
         // a render snapshot is the same list, not a copy of every name and path
@@ -441,6 +445,10 @@ mod tests {
 
     #[test]
     fn tile_edge_double_click_with_mousemove_activates_without_spurious_drag() {
+        for moved in [false, true] { check_tile_edge_double_click(moved); }
+    }
+
+    fn check_tile_edge_double_click(moved: bool) {
         use std::sync::atomic::{AtomicI32, AtomicUsize, Ordering::Relaxed};
         static BEGINS: AtomicUsize = AtomicUsize::new(0);
         static ACTIVATED: AtomicI32 = AtomicI32::new(-1);
@@ -495,13 +503,7 @@ mod tests {
                 subclassed: false, _suppress: None,
             };
 
-            // Place the unshown host so `edge_pt` aligns with the current cursor screen position:
-            // posted WM_MOUSEMOVE stamps msg.pt = GetCursorPos(), so real DragDetect sees 0 px delta
-            // from edge_pt while a forged icon-center DragDetect would see ~30 px and false-fire.
-            let mut cur = POINT { x: 0, y: 0 };
-            GetCursorPos(&mut cur);
-            let edge = POINT { x: 8, y: 66 };
-            guard.host = CreateWindowExW(WS_EX_TOOLWINDOW, guard.cls.as_ptr(), ptr::null(), WS_POPUP, cur.x - edge.x, cur.y - edge.y, 240, 240, ptr::null_mut(), ptr::null_mut(), inst, ptr::null());
+            guard.host = CreateWindowExW(WS_EX_TOOLWINDOW, guard.cls.as_ptr(), ptr::null(), WS_POPUP, 0, 0, 240, 240, ptr::null_mut(), ptr::null_mut(), inst, ptr::null());
             assert!(!guard.host.is_null());
             guard.lv = CreateWindowExW(0, w("SysListView32").as_ptr(), ptr::null(), WS_CHILD | WS_VISIBLE | LVS_ICON | LVS_EDITLABELS | LVS_SHOWSELALWAYS | LVS_SHAREIMAGELISTS, 0, 0, 240, 240, guard.host, ptr::null_mut(), inst, ptr::null());
             assert!(!guard.lv.is_null());
@@ -515,20 +517,42 @@ mod tests {
             it.pszText = label.as_mut_ptr();
             it.iImage = 0;
             put(guard.lv, LVM_INSERTITEMW, 0, &it as *const _ as isize);
+            // A different native icon position makes the old fixed edge hit the item on some layouts.
+            if moved { assert_ne!(put(guard.lv, LVM_SETITEMPOSITION, 0, 40 << 16), 0); }
 
             let mut ri = RECT { left: LVIR_ICON as i32, ..std::mem::zeroed() };
             assert_ne!(SendMessageW(guard.lv, LVM_GETITEMRECT, 0, &mut ri as *mut _ as isize), 0);
             let cx = (ri.left + ri.right) / 2;
             let iy = (ri.top + ri.bottom - 48) / 2;
-            // Confirm `edge` lies outside SysListView32's native hit rect (triggers tile-area path).
-            assert!(native_hit(guard.lv, edge) < 0, "expected edge point to miss native LVM_HITTEST");
+            // Keep the same synthetic tile size relative to the measured native icon. Choose a real
+            // native-miss point on its perimeter, far enough from the icon center to catch a false drag.
+            let tile = RECT { left: (cx - 37).max(0), top: (iy - 6).max(0), right: (cx + 37).min(240), bottom: (iy + 74).min(240) };
+            let edge = (tile.top..tile.bottom).flat_map(|y| [POINT { x: tile.left, y }, POINT { x: tile.right - 1, y }])
+                .chain((tile.left..tile.right).flat_map(|x| [POINT { x, y: tile.top }, POINT { x, y: tile.bottom - 1 }]))
+                .filter(|&pt| native_hit(guard.lv, pt) < 0)
+                .max_by_key(|pt| (pt.x - cx).abs().max((pt.y - iy - 24).abs()))
+                .expect("expected a tile edge outside native LVM_HITTEST");
+            assert!((edge.x - cx).abs() > GetSystemMetrics(SM_CXDRAG) || (edge.y - iy - 24).abs() > GetSystemMetrics(SM_CYDRAG));
+
+            // Align the unshown host with the current cursor, not the other way around. Posted
+            // WM_MOUSEMOVE stamps msg.pt = GetCursorPos(), so real DragDetect sees zero delta.
+            let mut cur = POINT { x: 0, y: 0 };
+            assert_ne!(GetCursorPos(&mut cur), 0);
+            let mut screen = edge;
+            assert_ne!(ClientToScreen(guard.lv, &mut screen), 0);
+            let mut hr: RECT = std::mem::zeroed();
+            assert_ne!(GetWindowRect(guard.host, &mut hr), 0);
+            assert_ne!(SetWindowPos(guard.host, ptr::null_mut(), hr.left + cur.x - screen.x, hr.top + cur.y - screen.y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE), 0);
+            let mut aligned = edge;
+            assert_ne!(ClientToScreen(guard.lv, &mut aligned), 0);
+            assert_eq!((aligned.x, aligned.y), (cur.x, cur.y));
 
             // Populate cached Win11 tile covering `edge`, attach subclass, and suppress render posts.
             STATE.with_borrow_mut(|s| {
                 s.icon_px = 48;
                 s.items = Rc::new(vec![ItemLayout {
                     idx: 0, name: "App".into(), sys_idx: 0, link: false, thumb_path: None, cx, iy, lbl_top: iy + 53, max_lbl_w: 68,
-                    tile: RECT { left: 1, top: 1, right: 75, bottom: 80 }, sel: false, drop_lit: false, clip: 0,
+                    tile, sel: false, drop_lit: false, clip: 0, dpi: 96,
                 }]);
             });
             guard._suppress = Some(SuppressPostGuard::new());

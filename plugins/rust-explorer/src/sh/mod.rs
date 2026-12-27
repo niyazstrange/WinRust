@@ -7,6 +7,7 @@ use windows::{core::*, Win32::{Foundation::*, System::{Com::*, Ole::*}, UI::Shel
 mod portable;
 #[allow(clippy::duplicate_mod)]
 mod fileop;
+mod copy_sink;
 mod rename_sink;
 mod clip;
 mod later;
@@ -14,19 +15,22 @@ mod later;
 mod menu_util;
 #[allow(clippy::duplicate_mod)]
 mod menu;
+mod ole_pump;
 mod bg_menu;
+mod drop_async;
 mod drop_util;
 mod drop;
 mod tab_drop;
 
-pub use portable::{PORTABLE, is_portable, paste_target, portable_devices, portable_rows, open_portable};
+pub use portable::{PORTABLE, is_portable, paste_target, portable_devices, portable_rows, open_portable, PortablePidl, marshal_portable, enter_portable};
 use portable::name_of;
 
-pub use fileop::{paste_items, fileop, move_as, copy_as, delete_recycle, rename};
+pub(crate) use fileop::{tracked_fileop, tracked_copy_as};
+pub use fileop::{paste_items, move_as, copy_as, delete_recycle, delete_permanent, rename};
 #[cfg(test)]
-pub use fileop::test_provider_conflicts;
+pub use fileop::{fileop, test_provider_conflicts};
 
-pub use later::picture_path;
+pub use later::{image_so_far, picture_path};
 pub use clip::{start_thumbs, image, pad_group, clip_set, has_files, can_paste, can_paste_link, clip_get, clip_clear, clip_text, clip_text_get, data_object_for, when_free};
 
 pub use menu_util::{menu_msg, MenuChoice};
@@ -40,11 +44,13 @@ pub use bg_menu::show_folder_bg;
 pub use menu::menu_dump;
 
 pub use drop_util::{drag, takes_files, open_with_files, create_shortcut, write_shortcut};
+pub use drop_async::end_async_drop;
+pub(crate) use drop_async::dispatch_drop;
 pub use drop::register_drop;
 pub use tab_drop::register_tab_drop;
 
 #[derive(Clone, Copy)]
-pub enum Op { Copy, Move, Erase } // Erase: for good, the shell asks first
+pub enum Op { Copy, Move, #[cfg_attr(not(test), allow(dead_code))] Erase } // Erase: for good, the shell asks first
 
 /// The three outcomes a Shell file operation can have. Cancelling one of its confirmation boxes can still
 /// return S_OK from PerformOperations; GetAnyOperationsAborted is the authoritative cancellation flag.

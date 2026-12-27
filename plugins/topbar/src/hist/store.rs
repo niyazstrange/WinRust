@@ -51,7 +51,10 @@ pub(super) fn dib_complete(dib: &[u8]) -> bool {
 
 /// Microsoft's `CanIncludeInClipboardHistory` format carries a DWORD: 0 forbids saving, non-zero allows it.
 pub(super) fn allows_history(dword_bytes: Option<&[u8]>) -> bool {
-    classify::privacy_allows(false, dword_bytes)
+    match dword_bytes {
+        Some(b) if b.len() >= 4 => u32::from_le_bytes([b[0], b[1], b[2], b[3]]) != 0,
+        _ => true,
+    }
 }
 
 pub(super) fn trim(v: &mut Vec<Entry>) {
@@ -82,25 +85,14 @@ pub fn push(v: &mut Vec<Entry>, content: Content) {
         Content::Image { dib, w, h, .. } if dib.size() == 0 || dib.size() > MAX_IMAGE_BYTES || *w <= 0 || *h <= 0 => return,
         _ => {}
     }
-    let thumb_hash = match &content {
-        Content::Image { thumb, .. } if !thumb.is_empty() => disk::content_hash(thumb),
-        _ => 0,
-    };
     let next_order = v.iter().map(|e| e.order).max().unwrap_or_default() + 1;
     let (pinned, protected, order) = v.iter().position(|e| e.content == content).map(|i| {
         let old = v.remove(i);
         (old.pinned, old.protected, if old.pinned { old.order } else { next_order })
     }).unwrap_or((false, false, next_order));
-    v.push(Entry { content, pinned, protected, order, thumb_hash });
+    v.push(Entry { content, pinned, protected, order });
     by_recency(v);
     trim(v);
-}
-
-pub(super) fn prune_disk_thumbs(v: &[Entry]) {
-    if let Some(dir) = disk::cache_dir() {
-        let keep: Vec<u64> = v.iter().filter(|e| e.thumb_hash != 0).map(|e| e.thumb_hash).collect();
-        let _ = disk::prune_unreferenced_thumbs(&dir, &keep);
-    }
 }
 
 fn by_recency(v: &mut [Entry]) {
