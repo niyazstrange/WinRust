@@ -79,6 +79,35 @@ fn stop_classic_bar() {
     }
 }
 
+/// Writes `[general]\nupdates = false` in the signed-in user's `%LOCALAPPDATA%\Smooth\config.toml`
+/// so all updates come exclusively from `niyazstrange/WinRust` Releases.
+pub(crate) fn disable_smooth_updates() {
+    let Some(local_appdata) = user_local_appdata() else { return };
+    let dir = local_appdata.join("Smooth");
+    let cfg = dir.join("config.toml");
+    let res = winrust_common::launch::as_user(|| -> Result<(), String> {
+        fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        let current = match fs::read_to_string(&cfg) {
+            Ok(s) => s,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+            Err(e) => return Err(format!("{}: {e}", cfg.display())),
+        };
+        let next = disable_updates_toml(&current);
+        if next != current {
+            let tmp = dir.join("config.toml.winrust-tmp");
+            fs::write(&tmp, next.as_bytes()).map_err(|e| format!("{}: {e}", tmp.display()))?;
+            if let Err(e) = fs::rename(&tmp, &cfg) {
+                let _ = fs::remove_file(&tmp);
+                fs::write(&cfg, next.as_bytes()).map_err(|e2| format!("{}: {e} / {e2}", cfg.display()))?;
+            }
+        }
+        Ok(())
+    });
+    if let Some(r) = res {
+        soft("smooth config.toml", r);
+    }
+}
+
 /// Installs `smooth.exe` (unelevated logon task; Run key fallback) alongside dormant `topbar.exe` fallback.
 pub(crate) fn smooth_install() -> Result<(), String> {
     with_payload(&["smooth.exe", "topbar.exe", "rs-du.exe"], |d| {
@@ -92,6 +121,7 @@ pub(crate) fn smooth_install() -> Result<(), String> {
         fs::create_dir_all(tm_dir()).map_err(|e| e.to_string())?;
         put(&d.join("rs-du.exe"), &tm_dir().join("rs-du.exe"))?;
         soft("use-topbar.txt", set_classic_topbar(false));
+        disable_smooth_updates();
         // Smooth is designed to run unelevated (no admin rights needed, drag-and-drop works across normal apps).
         if user_task("smooth", &dst, "", false, crate::task::When::Logon).is_ok() && crate::task::run("smooth").is_ok() {
             let _ = run("reg", &["delete", RUN_KEY, "/v", "smooth", "/f"]);

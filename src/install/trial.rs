@@ -17,6 +17,9 @@ pub(crate) fn trial(minutes: u64) -> Result<String, String> {
     // the folder of with_payload: under Program Files, so a user process cannot swap the exe while it runs
     with_payload(&[exe_name], |d| {
         let bar = d.join(exe_name);
+        if smooth {
+            disable_smooth_updates();
+        }
         if !winrust_common::launch::program(&bar.to_string_lossy()) {
             return Err(t!("не удалось запустить topbar", "could not start topbar", ar: "تعذر بدء topbar", ja: "topbar を起動できませんでした", pt: "não foi possível iniciar o topbar", zh: "无法启动 topbar", es: "no se pudo iniciar topbar", de: "topbar konnte nicht gestartet werden", fr: "impossible de démarrer topbar", tr: "topbar başlatılamadı", tw: "無法啟動 topbar", uk: "не вдалося запустити topbar").into());
         }
