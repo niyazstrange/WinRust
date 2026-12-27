@@ -195,10 +195,5 @@ thread_local! {
 
 
 mod arrow;
-mod shelf;
-mod shelf_capture;
-mod shelf_draw;
-mod shelf_store;
 
 pub(crate) use arrow::{win_arrow, min_windows};
-pub(crate) use shelf::{handle_cli as shelf_cli, init_log as shelf_init_log, show_capture as shelf_capture};

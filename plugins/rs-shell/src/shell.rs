@@ -1,4 +1,4 @@
-use crate::autostart::{autostart, launch};
+use crate::autostart::{autostart, claim_autostart, launch};
 use crate::overlay::{start_app_runtime, start_shell_explorer};
 use crate::restarts::Restarts;
 use crate::{NO_WINDOW, quiet};
@@ -137,14 +137,16 @@ pub(crate) fn run_shell() {
     let desktop_up = || unsafe { !FindWindowW(wide("Progman").as_ptr(), wide("rs-desktop").as_ptr()).is_null() };
     log(&format!("desktop exe {} exists={} up={}", desktop.display(), desktop.exists(), desktop_up()));
     if desktop.exists() && !desktop_up() { let ok = winrust_common::launch::executable_args(&desktop, &["--desktop"]); log(&format!("desktop spawn (user token) -> {ok}")); }
-    let list = autostart();
-    log(&format!("autostart: {} entries", list.len()));
-    for c in list { launch(&c); }
+    if !claim_autostart().handled {
+        let list = autostart();
+        log(&format!("autostart: {} entries", list.len()));
+        for entry in list { launch(entry); }
+    }
     crate::runonce::start_hkcu_run_once(true);
     thread::sleep(Duration::from_secs(4)); // topbar may already have been started by its own Run entry
     set_wallpaper();
-    let bar = crate::overlay_boot::active_bar_exe();
-    if !bar_up() { log(&format!("{bar} spawn -> {:?}", quiet(find_exe(bar)).spawn().map(|_| ()))); }
+    // Prefer the installed task, just like overlay mode. User-mode installs fall back to a direct launch.
+    crate::overlay_boot::start_topbar_fast();
     if !crate::overlay_boot::smooth_mode() {
         let hotkeys = find_exe("reshell.exe"); // lives in topbar's folder, not ours
         if hotkeys.exists() { log(&format!("reshell spawn -> {:?}", quiet(&hotkeys).spawn().map(|_| ()))); }
@@ -241,7 +243,7 @@ pub(crate) fn supervise() {
                 start_shell_explorer(); // ends ShellAppRuntime first, or Explorer never takes the desktop
                 std::process::exit(0);
             }
-            log(&format!("{bar_exe} respawn -> {:?}", quiet(find_exe(bar_exe)).spawn().map(|_| ())));
+            crate::overlay_boot::start_topbar_fast();
             misses = 0;
         }
         thread::sleep(Duration::from_secs(1));

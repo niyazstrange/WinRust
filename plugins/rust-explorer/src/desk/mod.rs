@@ -6,10 +6,13 @@ use std::{cell::{Cell, RefCell}, collections::{HashMap, HashSet}};
 
 pub const SPAWN_WORKERW: u32 = 0x052C; // what wallpaper apps send to "Progman" to get a window behind the icons
 
+/// The desktop window clips its children so `WM_ERASEBKGND` never paints bare wallpaper over the icon list (#3771).
+pub const DESKTOP_STYLE: u32 = WS_POPUP | WS_CLIPCHILDREN;
+
 /// The view style of the desktop's icon list. It must not scroll: a list smaller than its icons (it is filled at 0x0, and a
 /// monitor can be unplugged) would scroll to the first of them and stay there when it grows, so every icon would be drawn
 /// that far up and left of its cell.
-pub const LIST_VIEW: u32 = LVS_ICON | LVS_NOSCROLL | WS_CLIPCHILDREN;
+pub const LIST_VIEW: u32 = LVS_ICON | LVS_NOSCROLL | WS_CLIPCHILDREN | WS_CLIPSIBLINGS;
 
 struct DragItem {
     cell: (i32, i32),
@@ -276,11 +279,13 @@ fn layout_grid(list: HWND, persist_new: bool) {
 
 // ---------- moving icons ----------
 
+pub(crate) mod autosort;
 mod drag;
 mod place;
 mod wallpaper;
 mod wallpaper_we;
 pub use drag::{drag_end, drag_icon, drag_preview_begin, drag_start, dragging, dropped_here, forget_if_cancelled};
+pub(crate) use drag::inserting;
 pub(super) use drag::{drag_update_preview_at, hide_preview_ghost};
 pub(crate) use place::expect_new_at;
 pub use wallpaper::{check_live, check_work_area, context_key, context_menu, defview_proc, erase, list_offset, place_list, spawn_workerw, work_area_changed, workerw_proc};
@@ -439,5 +444,13 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn desktop_window_and_list_clip_children_and_siblings() {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{WS_CLIPCHILDREN, WS_CLIPSIBLINGS};
+        assert_ne!(super::DESKTOP_STYLE & WS_CLIPCHILDREN, 0);
+        assert_ne!(super::LIST_VIEW & WS_CLIPCHILDREN, 0);
+        assert_ne!(super::LIST_VIEW & WS_CLIPSIBLINGS, 0);
     }
 }

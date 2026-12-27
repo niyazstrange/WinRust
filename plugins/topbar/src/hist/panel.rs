@@ -34,21 +34,10 @@ unsafe fn cursor_origin(pw: i32, ph: i32) -> (i32, i32) {
 
 pub(super) unsafe fn close_panel() {
     PANEL_HW.store(0, Ordering::SeqCst);
-    crate::anim::hist_cancel_close();
     if let Some(st) = PANEL.take() {
         if !st.hwnd.is_null() {
             KillTimer(st.hwnd, CLOSE_TIMER);
             DestroyWindow(st.hwnd);
-        }
-    }
-}
-
-pub(super) unsafe fn close_panel_animated() {
-    PANEL_HW.store(0, Ordering::SeqCst);
-    if let Some(st) = PANEL.take() {
-        if !st.hwnd.is_null() {
-            KillTimer(st.hwnd, CLOSE_TIMER);
-            crate::anim::hist_request_close(st.hwnd);
         }
     }
 }
@@ -73,29 +62,19 @@ unsafe fn apply_window_style(hw: HWND, pw_px: i32, ph_px: i32) {
     let _ = DwmSetWindowAttribute(hw, 34, &border as *const u32 as _, 4);
 }
 
-pub(super) fn view_query_cat() -> (String, classify::Category) {
-    PANEL.with_borrow(|p| p.as_ref().map_or((String::new(), classify::Category::All), |s| (s.query.clone(), s.cat)))
-}
-
-pub(super) fn filtered_real_indices(v: &[Entry]) -> Vec<usize> {
-    let (q, cat) = view_query_cat();
-    classify::filtered_indices(v, &q, cat)
-}
-
-/// Resizes the panel in place, preserving any position the user dragged it to (only clamping if growth overflows).
+/// Looks again which cards are on show, and resizes the panel in place, preserving any position the user dragged it to (only clamping if growth overflows).
 pub(super) unsafe fn resize_and_repaint(hw: HWND) {
-    let ph = HIST.with_borrow(|v| {
-        let idxs = filtered_real_indices(v);
-        let refs: Vec<&Entry> = idxs.iter().map(|&i| &v[i]).collect();
-        let (_, ph) = content_and_panel_h(&refs);
+    search::refilter(); // the history or the search changed: the cards on show may have
+    let ph = search::with_view(|v| {
+        let (_, ph) = content_and_panel_h(v);
         PANEL.with_borrow_mut(|p| {
             let Some(st) = p.as_mut() else { return };
-            let ms = max_scroll(&refs, ph);
+            let ms = max_scroll(v, ph);
             st.scroll = st.scroll.clamp(0, ms);
-            if refs.is_empty() {
+            if v.is_empty() {
                 st.sel = 0;
             } else {
-                st.sel = st.sel.min(refs.len() - 1);
+                st.sel = st.sel.min(v.len() - 1);
             }
         });
         ph
@@ -125,14 +104,12 @@ pub(super) unsafe fn resize_and_repaint(hw: HWND) {
 }
 
 pub(super) unsafe fn ensure_visible(sel: usize) {
-    HIST.with_borrow(|v| {
-        let idxs = filtered_real_indices(v);
-        let refs: Vec<&Entry> = idxs.iter().map(|&i| &v[i]).collect();
-        let spans = card_spans(&refs);
+    search::with_view(|v| {
+        let spans = card_spans(v);
         let Some(&(top, bottom)) = spans.get(sel) else { return };
-        let (_, ph) = content_and_panel_h(&refs);
-        let view_h = ph - HEAD_H - FOOT_H;
-        let ms = max_scroll(&refs, ph);
+        let (_, ph) = content_and_panel_h(v);
+        let view_h = ph - HEAD_H;
+        let ms = max_scroll(v, ph);
         PANEL.with_borrow_mut(|p| {
             let Some(st) = p.as_mut() else { return };
             if top < st.scroll {
@@ -144,36 +121,27 @@ pub(super) unsafe fn ensure_visible(sel: usize) {
     });
 }
 
-pub(super) unsafe fn paste_index(real_idx: usize) {
-    let picked = HIST.with_borrow(|v| v.get(real_idx).cloned());
+pub(super) unsafe fn paste_index(idx: usize) {
+    let picked = HIST.with_borrow(|v| v.get(idx).cloned());
     let ctx = PANEL.with_borrow(|p| p.as_ref().map(|s| (s.bar, s.target)));
     close_panel();
     if let (Some(entry), Some((bar, target))) = (picked, ctx) {
-        if set_entry(bar, &entry) && !target.is_null() {
-            crate::force_fg(target);
-            crate::keys(&[VK_CONTROL, b'V' as u16]);
+        if set_entry(bar, &entry) {
+            if !target.is_null() {
+                crate::force_fg(target);
+                crate::keys(&[VK_CONTROL, b'V' as u16]);
+            }
+            HIST.with_borrow_mut(|v| store::push(v, entry.content)); // the newest again: `on_update` leaves our own copy alone
         }
     }
 }
 
-/// Copies the entry back to the clipboard without simulating Ctrl+V (`Ctrl+Enter`).
-pub(super) unsafe fn copy_only_index(real_idx: usize) {
-    let picked = HIST.with_borrow(|v| v.get(real_idx).cloned());
-    let bar = PANEL.with_borrow(|p| p.as_ref().map(|s| s.bar));
-    close_panel();
-    if let (Some(entry), Some(bar)) = (picked, bar) {
-        let _ = set_entry(bar, &entry);
-    }
-}
-
-/// Win+V: opens (or toggles closed) the visual clipboard history panel near the mouse cursor.
+/// Win+V: opens (or toggles closed) the Windows 11-style clipboard history panel near the mouse cursor.
 pub unsafe fn show(bar: HWND, _cx: i32) {
     if PANEL.with_borrow(|p| p.is_some()) {
-        disk::debug_log("hist::show toggle=close");
-        close_panel_animated();
+        close_panel();
         return;
     }
-    crate::anim::hist_cancel_close();
     let target = GetForegroundWindow();
     let hi = GetModuleHandleW(null());
     let cls = crate::wide("WinRustClipboard");
@@ -185,18 +153,14 @@ pub unsafe fn show(bar: HWND, _cx: i32) {
             lpszClassName: cls.as_ptr(),
             ..zeroed()
         };
-        if RegisterClassW(&wc) == 0 {
-            disk::debug_log(&format!("hist::show RegisterClassW err={}", GetLastError()));
-        }
+        RegisterClassW(&wc);
     }
-    let (entries, ph) = HIST.with_borrow(|v| {
-        let refs: Vec<&Entry> = v.iter().collect();
-        (refs.len(), content_and_panel_h(&refs).1)
-    });
+    let shown = HIST.with_borrow(|v| search::visible(v, ""));
+    let (_, ph) = HIST.with_borrow(|v| content_and_panel_h(v));
     let (pw_px, ph_px) = (crate::sc(PANEL_W), crate::sc(ph));
     let (x, y) = cursor_origin(pw_px, ph_px);
     let hw = CreateWindowExW(
-        WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED,
+        WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
         cls.as_ptr(),
         null(),
         WS_POPUP | WS_CLIPCHILDREN,
@@ -210,29 +174,15 @@ pub unsafe fn show(bar: HWND, _cx: i32) {
         null(),
     );
     if hw.is_null() {
-        disk::debug_log(&format!("hist::show CreateWindowExW failed err={}", GetLastError()));
         return;
     }
     apply_window_style(hw, pw_px, ph_px);
 
-    PANEL.set(Some(PanelState {
-        hwnd: hw,
-        bar,
-        target,
-        scroll: 0,
-        sel: 0,
-        query: String::new(),
-        cat: classify::Category::All,
-        hover: None,
-        tracking: false,
-        dragging: false,
-    }));
+    PANEL.set(Some(PanelState { hwnd: hw, bar, target, scroll: 0, sel: 0, hover: None, tracking: false, dragging: false, query: String::new(), shown }));
     PANEL_HW.store(hw as isize, Ordering::SeqCst);
-    crate::anim::hist_on_open(hw, x, y);
     ShowWindow(hw, SW_SHOWNOACTIVATE); // never take the foreground: Start (or any input window) stays active
-    RedrawWindow(hw, null(), null_mut(), RDW_INVALIDATE | RDW_UPDATENOW);
     clicked(); // forget the clicks before
     SetTimer(hw, CLOSE_TIMER, 30, None); // a no-activate panel gets no WA_INACTIVE: watch outside clicks instead
-    disk::debug_log(&format!("hist::show toggle=open entries={entries} x={x} y={y} w={pw_px} h={ph_px}"));
+    InvalidateRect(hw, null(), 0);
 }
 

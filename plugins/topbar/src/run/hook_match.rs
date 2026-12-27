@@ -140,6 +140,11 @@ pub(super) fn matches_win_q_fallback(table: &i18n::shortcuts::Table, cur: u32, v
         && !sc::ALL.iter().any(|&a| a.global() && table[a as usize].matches(sc::MOD_WIN, 0x51))
 }
 
+/// The app button (`WIN_NUM`'s wParam) that Win and a digit alone stand for; None leaves the key to other programs.
+pub(super) fn win_digit(mods: u32, vk: u32, disabled: bool) -> Option<usize> {
+    (!disabled && mods == sc::MOD_WIN && (0x31..=0x39).contains(&vk)).then(|| vk as usize - 0x31)
+}
+
 /// The volume step (`VOLKEY`'s wParam) of a key the bar takes for itself without Explorer; None leaves the key to other programs.
 pub(super) fn volume_key(vk: u32, disabled: bool) -> Option<usize> {
     if disabled { return None; }
@@ -167,29 +172,11 @@ pub(super) fn matches_bar_toggle(table: &i18n::shortcuts::Table, cur: u32, vk: u
     table[Action::BarToggle as usize].matches(cur, vk)
 }
 
-/// Guarded secondary fallback (`Ctrl+Alt+V`) that opens clipboard history even while
-/// Explorer is running (and without conflicting with `Ctrl+Shift+V` paste-plain-text or
-/// `ExplorerPasteShortcut`), unless a global shortcut in `shortcuts.txt` already claims it.
-pub(super) fn matches_clip_fallback(table: &i18n::shortcuts::Table, cur: u32, vk: u32) -> bool {
-    use i18n::shortcuts as sc;
-    let mods = sc::MOD_CONTROL | sc::MOD_ALT;
-    cur == mods && vk == 0x56 && !sc::ALL.iter().any(|&a| a.global() && table[a as usize].matches(mods, 0x56))
-}
-
-/// Guarded fallback (`Ctrl+Alt+S`) for the floating Screenshot Shelf: works alongside
-/// Explorer, yields to any global shortcut in `shortcuts.txt`, and does not clash with `Ctrl+Alt+V`.
-pub(super) fn matches_snap_fallback(table: &i18n::shortcuts::Table, cur: u32, vk: u32) -> bool {
-    use i18n::shortcuts as sc;
-    let mods = sc::MOD_CONTROL | sc::MOD_ALT;
-    cur == mods && vk == 0x53 && !sc::ALL.iter().any(|&a| a.global() && table[a as usize].matches(mods, 0x53))
-}
-
-/// Guarded fallback (`Ctrl+Alt+A`) that toggles Always-on-Top Pin even while Explorer runs,
-/// yielding cleanly to any global action in `shortcuts.txt` that claims `Ctrl+Alt+A`.
-pub(super) fn matches_ontop_fallback(table: &i18n::shortcuts::Table, cur: u32, vk: u32) -> bool {
-    use i18n::shortcuts as sc;
-    let mods = sc::MOD_CONTROL | sc::MOD_ALT;
-    cur == mods && vk == 0x41 && !sc::ALL.iter().any(|&a| a.global() && table[a as usize].matches(mods, 0x41))
+/// Win+A / Win+G / Win+N / Win+P when Explorer is absent (or Win was swallowed over a protected game).
+/// Leaves Explorer's own bindings and any explicit global remap alone.
+pub(super) fn panel_key(table: &sc::Table, mods: u32, vk: u32, shell_sees_win: bool) -> bool {
+    !shell_sees_win && mods == sc::MOD_WIN && matches!(vk, 0x41 | 0x47 | 0x4E | 0x50)
+        && !sc::ALL.iter().any(|a| a.global() && table[*a as usize].matches(mods, vk))
 }
 
 /// Whether this event is a new press of a Win+key shortcut, not the auto-repeat of the key in `held`.
@@ -215,11 +202,47 @@ pub(super) fn alt_down_after(seen: u8, vk: u32, down: bool) -> u8 {
     if down { seen | bit } else { seen & !bit }
 }
 
+/// Stuck Win keys to release on a non-Win key-down or foreground switch, skipping remote desktop sessions.
+pub(super) fn win_recovery_mask(seen: u8, system: u8, remote_fg: bool) -> u8 {
+    if remote_fg { return 0; }
+    super::synth::stuck_win(seen, system)
+}
+
 /// Stuck Alt keys to release on a non-Alt key-down, skipping AltGr (`Ctrl+RAlt`), remote desktop, and active Alt+Tab.
 pub(super) fn alt_recovery_mask(seen: u8, system: u8, ctrl_down: bool, remote_fg: bool, switching: bool) -> u8 {
     if remote_fg || switching { return 0; }
     let stuck = stuck_alt(seen, system);
     if ctrl_down { stuck & !2 } else { stuck }
+}
+
+/// Only swallow a key-down during stuck-modifier recovery when a synthetic release was actually queued and the key
+/// itself is not another modifier (eating a modifier desyncs its own tracked state; eating when blocked freezes input).
+pub(super) fn should_swallow_on_recovery(queued: bool, is_modifier: bool) -> bool {
+    queued && !is_modifier
+}
+
+/// Swallow a fresh `Win` down when `SendInput` is blocked, unless Windows already considers that `Win` key stuck down
+/// (then the hardware press+release must pass through so Windows clears its stuck state).
+pub(super) fn should_swallow_win_down(blocked: bool, sys_down: bool) -> bool {
+    blocked && !sys_down
+}
+
+/// True when a `Win+<key>` chord requested `0xE8` masking during this `Win` hold and `kb-synth` has not confirmed it yet.
+pub(super) fn chord_needs_masked_release(chord_needs_e8: bool, session: u64, masked_session: u64) -> bool {
+    chord_needs_e8 && session != 0 && masked_session != session
+}
+
+/// Tracks consecutive `RecoverRelease` attempts where `SendInput` returned success yet the key stayed logically down
+/// (UIPI or kernel anti-cheat silent drop): two consecutive drops trip `SENDINPUT_BLOCKED` so recovery never loops.
+pub(super) fn drop_streak_blocks(still_stuck: bool, streak: u8) -> (u8, bool) {
+    if !still_stuck { return (0, false); }
+    let next = streak.saturating_add(1);
+    (next, next >= 2)
+}
+
+/// Windows UIPI blocks `SendInput` to higher-integrity targets and to UIAccess targets at the same integrity level.
+pub(super) fn uipi_blocks_send_input(my_il: u32, my_uiaccess: bool, fg_il: u32, fg_uiaccess: bool) -> bool {
+    fg_il > my_il || (fg_il == my_il && fg_uiaccess && !my_uiaccess)
 }
 
 #[test]
@@ -238,46 +261,4 @@ fn a_held_win_shortcut_acts_once_per_press() {
     assert_eq!(presses(&[win, one, two, two]), 2, "another key");
     // UAC or the lock screen took the releases: the next Win press starts over
     assert_eq!(presses(&[win, one, win, one]), 2, "a lost release");
-}
-
-#[test]
-fn clip_fallback_matches_ctrl_alt_v_and_yields_to_remaps() {
-    use i18n::shortcuts as sc;
-    let mut table = sc::ALL.map(|a| a.default());
-    let ca = sc::MOD_CONTROL | sc::MOD_ALT;
-    assert!(matches_clip_fallback(&table, ca, 0x56));
-    assert!(!matches_clip_fallback(&table, sc::MOD_CONTROL | sc::MOD_SHIFT, 0x56));
-    assert!(!matches_clip_fallback(&table, sc::MOD_WIN, 0x56));
-    assert!(!matches_clip_fallback(&table, ca, 0x43));
-    table[Action::BarClip as usize] = sc::Shortcut::new(ca, 0x56);
-    assert!(!matches_clip_fallback(&table, ca, 0x56));
-}
-
-#[test]
-fn snap_fallback_matches_ctrl_alt_s_without_clip_conflict() {
-    use i18n::shortcuts as sc;
-    let mut table = sc::ALL.map(|a| a.default());
-    let ca = sc::MOD_CONTROL | sc::MOD_ALT;
-    assert!(matches_snap_fallback(&table, ca, 0x53));
-    assert!(!matches_snap_fallback(&table, ca, 0x56));
-    assert!(!matches_snap_fallback(&table, sc::MOD_WIN | sc::MOD_SHIFT, 0x53));
-    table[Action::BarScreenshot as usize] = sc::Shortcut::new(ca, 0x53);
-    assert!(!matches_snap_fallback(&table, ca, 0x53));
-}
-
-#[test]
-fn ontop_fallback_matches_ctrl_alt_a_and_yields_to_remaps() {
-    use i18n::shortcuts as sc;
-    let mut table = sc::ALL.map(|a| a.default());
-    let ca = sc::MOD_CONTROL | sc::MOD_ALT;
-    assert!(matches_ontop_fallback(&table, ca, 0x41));
-    assert!(!matches_ontop_fallback(&table, ca, 0x54)); // Ctrl+Alt+T stays free for rtaskmgr-win32
-    assert!(!matches_ontop_fallback(&table, sc::MOD_WIN | sc::MOD_ALT, 0x41));
-    assert!(!matches_ontop_fallback(&table, ca, 0x56));
-    assert!(!matches_ontop_fallback(&table, ca, 0x53));
-    table[Action::TaskmgrToggle as usize] = sc::Shortcut::new(ca, 0x41);
-    assert!(!matches_ontop_fallback(&table, ca, 0x41));
-    table[Action::TaskmgrToggle as usize] = Action::TaskmgrToggle.default();
-    table[Action::BarTile as usize] = sc::Shortcut::new(ca, 0x41);
-    assert!(!matches_ontop_fallback(&table, ca, 0x41));
 }
