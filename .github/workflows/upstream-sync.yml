@@ -207,8 +207,18 @@ jobs:
             if [ "$SMOOTH_UPDATED" = true ]; then
               TITLE="Upstream sync conflict: smooth (${SMOOTH_SHORT}) + WinRust (${WINRUST_SHORT})"
             fi
-            gh issue create -R "$REPO" --title "$TITLE" --body-file "$BODY_FILE"
-            echo "Opened conflict issue."
+            if [ "$(gh api "repos/$REPO" --jq '.has_issues')" = "true" ]; then
+              gh issue create -R "$REPO" --title "$TITLE" --body-file "$BODY_FILE"
+              echo "Opened conflict issue."
+            else
+              echo "::warning::Repository issues are disabled; reporting the upstream conflict in the job summary."
+              {
+                echo "## Upstream sync conflict"
+                echo
+                cat "$BODY_FILE"
+              } >> "$GITHUB_STEP_SUMMARY"
+              echo "Recorded conflict details in the job summary."
+            fi
             exit 0
           fi
 
