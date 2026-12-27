@@ -59,12 +59,14 @@ pub(crate) fn files_install() -> Result<(), String> {
         fs::create_dir_all(files_dir()).map_err(|e| e.to_string())?;
         put(&d.join("rust-explorer.exe"), &dst)?;
         soft("WinRust Explorer", shortcut(&start_lnk("WinRust Explorer"), &dst, ""));
+        sync_smooth_explorer_pin(true);
         Ok(())
     })
 }
 
 pub(crate) fn files_uninstall() -> Result<(), String> {
     tool_remove(FILES_EXE, &files_dir(), Some("WinRust Explorer"));
+    sync_smooth_explorer_pin(true);
     Ok(())
 }
 
