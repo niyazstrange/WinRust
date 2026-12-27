@@ -12,6 +12,7 @@ use windows_sys::Win32::{
     },
 };
 
+mod border;
 mod logic;
 mod overlay;
 
