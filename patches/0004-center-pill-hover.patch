@@ -1,0 +1,191 @@
+diff --git a/crates/shell/src/app.rs b/crates/shell/src/app.rs
+index 915ab0a..37b3cb9 100644
+--- a/crates/shell/src/app.rs
++++ b/crates/shell/src/app.rs
+@@ -513,7 +513,7 @@ impl App {
+             self.cancel(Tick::Stats);
+         }
+         // The second hand: a running timer, or a song that is being looked at.
+-        let home = self.shown.panel.as_ref().is_some_and(|p| p.what == What::Home);
++        let home = matches!(self.panel(), Some(What::Home | What::MediaPreview));
+         let playing = self.st.track.as_ref().is_some_and(|t| t.playing);
+         let running = self.st.timer.as_ref().filter(|t| t.paused.is_none()).map(|t| t.left());
+         if let Some(left) = running {
+@@ -559,7 +559,7 @@ impl App {
+                 if self.st.timer.as_ref().is_some_and(|t| t.paused.is_none() && t.left().is_zero()) {
+                     self.timer_done();
+                 }
+-                self.dirty |= topic::TIMER | if self.shown.panel.as_ref().is_some_and(|p| p.what == What::Home) { topic::MEDIA } else { 0 };
++                self.dirty |= topic::TIMER | if matches!(self.panel(), Some(What::Home | What::MediaPreview)) { topic::MEDIA } else { 0 };
+             }
+             Tick::Stats => {
+                 let widget = match self.shown.panel.as_ref().map(|p| &p.what) {
+@@ -940,8 +940,12 @@ impl App {
+                     }
+                     None => st.cover = None,
+                 }
++                let ended = t.is_none();
+                 st.track = t;
+                 self.dirty |= topic::MEDIA;
++                if ended && self.panel() == Some(&What::MediaPreview) {
++                    self.close(false);
++                }
+             }
+             Msg::Levels(v) => {
+                 let playing = st.track.as_ref().is_some_and(|t| t.playing);
+diff --git a/crates/shell/src/input.rs b/crates/shell/src/input.rs
+index a794209..0a40e8e 100644
+--- a/crates/shell/src/input.rs
++++ b/crates/shell/src/input.rs
+@@ -270,12 +270,30 @@ impl App {
+         self.previews(hit, spot.map(|s| (s.act, s.tip)));
+     }
+ 
++    fn media_hover(&self, slot: Slot) -> bool {
++        slot == Slot::Bar(Island::Pill) && self.st.cfg.home.media && self.st.track.is_some()
++            && matches!(self.st.pill(), Pill::Media | Pill::Idle)
++    }
++
+     /// Tooltips, and pictures of an app's windows when pointing at it.
+     fn previews(&mut self, hit: Option<(isize, Slot, Option<Place>)>, spot: Option<(Act, Option<String>)>) {
+         self.hide_tip();
+         // Whoever has just called the bar is still looking for something, not pointing at it.
+         let calling = self.revealed.is_some() && self.screens.iter().any(|s| self.at_edge(s));
+         let rest = if calling { 1000 } else { 450 };
++        // A soft preview belongs to both its button and Slot::Pop. The normal
++        // unhover delay bridges the gap between them, including a top-edge bar.
++        if let Some((win, _, _)) = hit.filter(|(_, slot, _)| self.media_hover(*slot)) {
++            if self.soft && self.index(win).is_some_and(|n| self.is_open(&What::MediaPreview, self.screens[n].m.id)) {
++                self.cancel(Tick::Unhover);
++                return;
++            }
++            if self.shown.panel.is_none() || self.soft {
++                self.cancel(Tick::Unhover);
++                self.after(Tick::Tip, if self.soft { 60 } else { rest });
++                return;
++            }
++        }
+         let windows = match &spot {
+             Some((Act::App(id), _)) if matches!(hit, Some((_, Slot::Bar(_), _))) => self.st.tasks.iter().find(|t| t.id == *id).filter(|t| !t.windows.is_empty()).map(|t| t.id.clone()),
+             _ => None,
+@@ -285,7 +303,7 @@ impl App {
+             match (&windows, self.panel()) {
+                 (Some(a), Some(What::Windows(b))) if a == b => self.cancel(Tick::Unhover),
+                 // From one app to the next without waiting.
+-                (Some(_), Some(What::Windows(_))) => {
++                (Some(_), Some(What::Windows(_) | What::MediaPreview)) => {
+                     self.cancel(Tick::Unhover);
+                     self.after(Tick::Tip, 60);
+                 }
+@@ -317,6 +335,10 @@ impl App {
+         }
+         let Some((s, r)) = self.screens[n].spot(slot, place).map(|(s, r)| (s.clone(), r)) else { return };
+         let mon = self.screens[n].m.id;
++        if self.media_hover(slot) && matches!(s.act, Act::Toggle(What::Home)) && (self.soft || self.shown.panel.is_none()) {
++            self.cancel(Tick::Unhover);
++            return self.open_soft(What::MediaPreview, mon, r);
++        }
+         if let (Act::App(id), Slot::Bar(_)) = (&s.act, slot) {
+             if self.st.tasks.iter().any(|t| t.id == *id && !t.windows.is_empty()) {
+                 if self.soft || self.shown.panel.is_none() {
+diff --git a/crates/shell/src/overlay.rs b/crates/shell/src/overlay.rs
+index af5b852..33a9788 100644
+--- a/crates/shell/src/overlay.rs
++++ b/crates/shell/src/overlay.rs
+@@ -46,7 +46,7 @@ pub struct Cargo {
+ 
+ /// Which island a panel grows out of, if it does.
+ pub fn grows_from(st: &State, w: &What) -> Option<Island> {
+-    if st.cfg.bar.floating_panels {
++    if st.cfg.bar.floating_panels || *w == What::MediaPreview {
+         None
+     } else {
+         panel_owner(w)
+@@ -56,7 +56,7 @@ pub fn grows_from(st: &State, w: &What) -> Option<Island> {
+ /// The island that normally expands, even when the panel is set to float.
+ pub fn panel_owner(w: &What) -> Option<Island> {
+     match w {
+-        What::Home | What::Start | What::Code | What::Clips | What::Shot | What::Update => Some(Island::Pill),
++        What::MediaPreview | What::Home | What::Start | What::Code | What::Clips | What::Shot | What::Update => Some(Island::Pill),
+         What::Quick(_) => Some(Island::Status),
+         _ => None,
+     }
+@@ -996,6 +996,8 @@ mod tests {
+             }
+             assert_eq!(grows_from(&st, &What::Quick(Quick::Main)), (!floating).then_some(Island::Status));
+             assert_eq!(grows_from(&st, &What::Widget(Island::Github)), None);
++            assert_eq!(grows_from(&st, &What::MediaPreview), None);
++            assert_eq!(panel_owner(&What::MediaPreview), Some(Island::Pill));
+         }
+     }
+     #[test]
+diff --git a/crates/shell/src/state.rs b/crates/shell/src/state.rs
+index 8011288..893990d 100644
+--- a/crates/shell/src/state.rs
++++ b/crates/shell/src/state.rs
+@@ -25,6 +25,7 @@ use std::time::{Duration, Instant};
+ pub enum What {
+     Island(Island),
+     Home,
++    MediaPreview,
+     Start,
+     Code,
+     /// What was copied, to choose from.
+diff --git a/crates/shell/src/views/home.rs b/crates/shell/src/views/home.rs
+index a5a2f0a..a7beca8 100644
+--- a/crates/shell/src/views/home.rs
++++ b/crates/shell/src/views/home.rs
+@@ -141,7 +141,7 @@ fn player_target(st: &State, source: &str) -> Option<Act> {
+     Some(Act::Launch(st.apps[idx].id.clone()))
+ }
+ 
+-fn media(ui: &mut Ui, r: Rect) {
++pub(super) fn media(ui: &mut Ui, r: Rect) {
+     let (st, c) = (ui.st, ui.c);
+     let Some(t) = &st.track else { return };
+     let tint = music_color(st);
+diff --git a/crates/shell/src/views/mod.rs b/crates/shell/src/views/mod.rs
+index d71bb3c..fe876fd 100644
+--- a/crates/shell/src/views/mod.rs
++++ b/crates/shell/src/views/mod.rs
+@@ -50,6 +50,7 @@ pub fn title(st: &State, w: &What) -> String {
+     use smooth_core::i18n::tr;
+     match w {
+         What::Home => tr("Home").into(),
++        What::MediaPreview => tr("Music").into(),
+         What::Start => tr("Start").into(),
+         What::Code => tr("Login code").into(),
+         What::Clips => tr("Clipboard").into(),
+@@ -85,6 +86,7 @@ pub fn topics(w: &What) -> u32 {
+         What::Island(I::ScreenTime) | What::Widget(I::ScreenTime) => SCREEN | ICONS | VIEW,
+         What::Island(I::Wallpaper) | What::Widget(I::Wallpaper) => WALL | ICONS,
+         What::Widget(_) => VIEW,
++        What::MediaPreview => MEDIA | ICONS,
+         What::Home => MEDIA | TIMER | NOTES | ICONS | AGENDA | CLOCK | LISTS | EDIT | VIEW | UPDATE,
+         What::Start => SEARCH | ICONS | APPS | EDIT | VIEW,
+         What::Code => PILL | VIEW,
+@@ -159,6 +161,7 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
+     match w {
+         What::Island(i) => bar::size(st, sh, ctx, *i),
+         What::Home => home::size(st, ctx),
++        What::MediaPreview => (360.0_f32.min(ctx.w - 24.0), 116.0),
+         What::Start => start::size(st, ctx),
+         What::Code => bar::CODE_SIZE,
+         What::Clips => clips::size(ctx),
+@@ -188,7 +191,7 @@ fn swatch(t: &str) -> Option<smooth_core::color::Color> {
+ pub fn radius(w: &What, h: f32) -> f32 {
+     match w {
+         What::Island(_) => (h / 2.0).min(24.0),
+-        What::Menu(_) => 18.0,
++        What::Menu(_) | What::MediaPreview => 18.0,
+         What::Carried(_) => 15.0,
+         What::Tip(_) => 11.0,
+         What::Widget(_) | What::Weather | What::Windows(_) => 24.0,
+@@ -200,6 +203,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
+     match w {
+         What::Island(i) => bar::draw(ui, *i),
+         What::Home => home::draw(ui),
++        What::MediaPreview => home::media(ui, ui.p.area()),
+         What::Start => start::draw(ui),
+         What::Code => bar::code(ui),
+         What::Clips => clips::draw(ui),
