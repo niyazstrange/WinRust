@@ -83,11 +83,11 @@ pub(crate) fn configure_search_toml(text: &str, ntfs_installed: bool) -> String 
 pub(crate) fn smooth_defaults(text: &str, ntfs_installed: bool) -> String {
     let mut next = configure_search_toml(&disable_updates_toml(text), ntfs_installed);
     for (section, key, value) in [
-        ("general", "size", r#""small""#),
+        ("general", "size", r#""normal""#),
         ("look", "theme", r#""auto""#),
         ("look", "glass", r#""live""#),
         ("look", "tint", "0.68"),
-        ("bar", "icon_size", "22.0"),
+        ("bar", "icon_size", "26.0"),
         ("bar", "magnify", "true"),
         ("bar", "labels", "false"),
     ] {
@@ -130,11 +130,21 @@ mod tests {
     #[test]
     fn fresh_adaptive_glass_preset() {
         let got = smooth_defaults("", true);
-        assert!(got.contains("[general]\nupdates = false\nsize = \"small\""));
+        assert!(got.contains("[general]\nupdates = false\nsize = \"normal\""));
         assert!(got.contains("[look]\ntheme = \"auto\"\nglass = \"live\"\ntint = 0.68\nlight_tint = 0.24"));
-        assert!(got.contains("[bar]\nicon_size = 22.0\nmagnify = true\nlabels = false"));
+        assert!(got.contains("[bar]\nicon_size = 26.0\nmagnify = true\nlabels = false"));
         assert!(got.contains("[search]\nfiles = true"));
         assert_eq!(smooth_defaults(&got, true), got);
+    }
+
+    #[test]
+    fn compact_install_keeps_its_sizing() {
+        let old = "[general]\nsize = 'small'\nupdates = true\n[bar]\nicon_size = 22.0\nsplit_chip = false\n";
+        let got = smooth_defaults(old, true);
+        assert!(got.contains("size = 'small'\nupdates = false"));
+        assert!(got.contains("icon_size = 22.0\nsplit_chip = false"));
+        assert!(got.contains("[search]\nfiles = true"));
+        assert_eq!(got, smooth_defaults(&got, true));
     }
 
     #[test]
