@@ -155,26 +155,10 @@ pub(super) fn desktop_size_step(size: u32, bigger: bool) -> u32 {
 /// Saves the desktop size and resizes icons, labels and grid; a reload after it maps the saved positions to the new grid.
 pub(super) fn set_desktop_scale(size: u32) { save_cached_size(desktop_scale_file(), &DESKTOP_SCALE_CACHE, size); }
 
-/// Distribute available horizontal work-area width evenly across the columns that fit so the right margin
-/// matches the left without shrinking cells or changing icon size (#2634).
-pub(super) fn desktop_col_spacing(width: i32, desired: i32) -> i32 {
-    if width <= 0 || desired <= 0 { return desired; }
-    let cols = width / desired;
-    if cols <= 1 { return desired; }
-    (width / cols).min(desired * 5 / 4)
-}
-
-/// Fit one more usable row when the remaining desktop height is nearly a full icon cell;
-/// otherwise distribute the slack evenly across the rows that fit so the bottom margin stays balanced.
-pub(super) fn desktop_row_spacing(height: i32, desired: i32) -> i32 {
-    if height <= 0 || desired <= 0 { return desired; }
-    let rows = (height + desired - 1) / desired;
-    let fitted = height / rows;
-    if fitted * 5 >= desired * 4 {
-        return fitted;
-    }
-    desktop_col_spacing(height, desired)
-}
+mod spacing;
+#[cfg(test)]
+pub(super) use spacing::desktop_row_spacing;
+pub(super) use spacing::{desktop_col_spacing, desktop_row_minimum, readable_row_spacing};
 
 pub(super) fn set_desktop_spacing(list: HWND) -> bool {
     if list.is_null() { return false; }
@@ -184,7 +168,8 @@ pub(super) fn set_desktop_spacing(list: HWND) -> bool {
     let width = (unsafe { GetSystemMetrics(SM_CXSCREEN) }) - left - right;
     let height = (unsafe { GetSystemMetrics(SM_CYSCREEN) }) - desk_top() - desk_bottom();
     let cx = desktop_col_spacing(width, ui::sc(desired_cx));
-    let cy = desktop_row_spacing(height, ui::sc(desired_cy + desk_metrics::label_cell_extra(desktop_label_size())));
+    let desired = ui::sc(desired_cy + desk_metrics::label_cell_extra(desktop_label_size()));
+    let cy = readable_row_spacing(height, desired, desktop_row_minimum());
     let want = ((cy as isize & 0xFFFF) << 16) | (cx as isize & 0xFFFF);
     if put(list, LVM_GETITEMSPACING, 0, 0) == want { return false; }
     put(list, LVM_SETICONSPACING, 0, want);
@@ -381,6 +366,36 @@ mod tests {
                 assert!(rows * cy <= height && height - rows * cy < rows, "{sw}x{sh}@{dpi} scale={scale}: cy={cy} rows={rows}");
             }
         }
+    }
+
+    #[test]
+    fn last_desktop_row_fits_the_icon_and_two_lines_across_modes() {
+        let modes = [(1280, 720), (1366, 768), (1920, 1080), (2560, 1440), (2880, 1800),
+                     (3840, 2160), (3440, 1440), (1080, 1920), (1920, 1200)];
+        for (w, h) in modes {
+            for dpi in [96, 120, 144, 168, 192, 216, 240] {
+                let px = |d| sc_dpi(d, dpi);
+                for size in DESKTOP_SIZES {
+                    let (icon, _, wanted) = desk_metrics::desktop_metrics(size);
+                    for label in [85, 100, 125] {
+                        let line = desk_metrics::scaled_label_px(px(16), label);
+                        let desired = px(wanted + desk_metrics::label_cell_extra(label));
+                        let content = px(icon) + px(5) + 2 * line;
+                        for reserved in [0, px(48), px(72)] {
+                            let height = h - reserved - px(8) - px(4);
+                            let pitch = super::readable_row_spacing(height, desired, content + px(2));
+                            let rows = height / pitch;
+                            assert!(rows > 0 && pitch >= content, "{w}x{h} at {dpi} DPI");
+                            let bottom = px(8) + (rows - 1) * pitch + content;
+                            assert!(bottom <= h - reserved, "{w}x{h} at {dpi} DPI, bottom {bottom}");
+                        }
+                    }
+                }
+            }
+        }
+        assert_eq!(super::readable_row_spacing(1020, 98, 87), 92);
+        assert_eq!(super::readable_row_spacing(1680, 196, 174), 186);
+        assert!(super::readable_row_spacing(688, 98, 89) >= 89);
     }
 
     #[test]

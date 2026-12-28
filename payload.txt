@@ -21,3 +21,4 @@ debloat.exe = target/release/debloat.exe
 purge.exe = target/release/purge.exe
 # Built from third_party/smooth on x64 only (skipped on ARM64, where the installer falls back to topbar.exe).
 smooth.exe = third_party/smooth/target/release/smooth.exe [x64]
+winrust-dev-dl.exe = target/release/winrust-dev-dl.exe

@@ -60,9 +60,14 @@ jobs:
 
           git remote add upstream-winrust "$WINRUST_URL" 2>/dev/null || git remote set-url upstream-winrust "$WINRUST_URL"
           git fetch --no-tags upstream-winrust main
-          WINRUST_OLD="$(git rev-parse HEAD)"
+          # A squash sync preserves the upstream tree changes without importing commit trailers.
+          WINRUST_OLD="$(cat .github/winrust-base)"
+          git merge-base --is-ancestor "$WINRUST_OLD" upstream-winrust/main || {
+            echo "::error::Recorded WinRust base is missing from upstream history. Review before syncing."
+            exit 1
+          }
           WINRUST_NEW="$(git rev-parse upstream-winrust/main)"
-          WINRUST_BEHIND="$(git rev-list --count HEAD..upstream-winrust/main)"
+          WINRUST_BEHIND="$(git rev-list --count "$WINRUST_OLD..upstream-winrust/main")"
           WINRUST_UPDATED=false
           if [ "$WINRUST_BEHIND" -gt 0 ]; then
             WINRUST_UPDATED=true
@@ -109,9 +114,8 @@ jobs:
           WINRUST_FILES=""
           WINRUST_RISK=""
           if [ "$WINRUST_UPDATED" = true ]; then
-            BASE="$(git merge-base HEAD upstream-winrust/main)"
-            WINRUST_LOG="$(git log --oneline -n 40 HEAD..upstream-winrust/main || true)"
-            WINRUST_FILES="$(git diff --name-only "${BASE}..upstream-winrust/main" || true)"
+            WINRUST_LOG="$(git log --oneline -n 40 "$WINRUST_OLD..upstream-winrust/main" || true)"
+            WINRUST_FILES="$(git diff --name-only "$WINRUST_OLD..upstream-winrust/main" || true)"
             PATTERN='^(plugins/(topbar|rs-shell|rust-search)/|ReShell/|src/(install/(topbar|smooth|smooth_cfg|smooth_pins|trial|search|explorer)|update/|ui/(paint|actions|wintools_panel)\.rs|main\.rs)|common/src/install/updates\.rs|update-key\.pub|payload\.txt|build\.rs|scripts/(build-plugins\.ps1|laptop-updater\.ps1)|\.github/workflows/(release|upstream-sync)\.yml|LICENSE|LICENSE-GPL-3\.0|PRIORITIES\.md|\.gitmodules)'
             WINRUST_RISK="$(printf '%s\n' "$WINRUST_FILES" | grep -E "$PATTERN" | sort -u || true)"
           fi
@@ -131,12 +135,17 @@ jobs:
           CONFLICT_FILES=""
           MERGE_FAILED=false
           if [ "$WINRUST_UPDATED" = true ]; then
-            if ! git merge --no-ff --no-commit upstream-winrust/main; then
-              CONFLICT_FILES="$(git diff --name-only --diff-filter=U | sort -u || true)"
-              git merge --abort || true
-              MERGE_FAILED=true
-            else
+            # Use the recorded base even after GitHub squash merges. Conflicts never touch the checkout.
+            if git merge-tree --write-tree --name-only --merge-base="$WINRUST_OLD" HEAD "$WINRUST_NEW" > "$WORKDIR/merge"; then
+              git read-tree -m -u HEAD "$(head -n1 "$WORKDIR/merge")"
+              echo "$WINRUST_NEW" > .github/winrust-base
+              git add .github/winrust-base
               git commit -m "chore(sync): merge HuhDept/WinRust main (${WINRUST_SHORT})"
+            else
+              status=$?
+              if [ "$status" -ne 1 ]; then exit "$status"; fi
+              CONFLICT_FILES="$(sed '1d; /^$/q' "$WORKDIR/merge")"
+              MERGE_FAILED=true
             fi
           fi
 
