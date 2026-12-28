@@ -5,8 +5,8 @@
 <p align="center"><b>Your Windows, minus the bloat.</b><br>The taskbar, File Explorer, file search and Task Manager rebuilt in Rust: native, tiny and fast.</p>
 
 <p align="center">
-  <a href="https://github.com/HuhDept/WinRust/releases/latest"><img src="https://img.shields.io/github/v/release/HuhDept/WinRust?style=for-the-badge&logo=github&label=release&color=B7410E" alt="Latest release"></a>
-  <a href="https://github.com/HuhDept/WinRust/releases"><img src="https://img.shields.io/github/downloads/HuhDept/WinRust/total?style=for-the-badge&label=downloads&color=0078D4" alt="Downloads"></a>
+  <a href="https://github.com/niyazstrange/WinRust-Smooth/releases/latest"><img src="https://img.shields.io/github/v/release/niyazstrange/WinRust-Smooth?style=for-the-badge&logo=github&label=release&color=B7410E" alt="Latest release"></a>
+  <a href="https://github.com/niyazstrange/WinRust-Smooth/releases"><img src="https://img.shields.io/github/downloads/niyazstrange/WinRust-Smooth/total?style=for-the-badge&label=downloads&color=0078D4" alt="Downloads"></a>
   <a href="https://trendshift.io/repositories/364300?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-364300"><picture><source media="(prefers-color-scheme: dark)" srcset="https://trendshift.io/api/badge/trendshift/repositories/364300/daily?language=Rust&amp;theme=dark"><img src="https://trendshift.io/api/badge/trendshift/repositories/364300/daily?language=Rust" alt="WinRust | Trendshift" width="127" height="28"></picture></a>
   <a href="https://github.com/HuhDept/WinRust/actions/workflows/build.yml"><img src="https://img.shields.io/github/actions/workflow/status/HuhDept/WinRust/build.yml?branch=main&style=for-the-badge&logo=githubactions&logoColor=white&label=build" alt="Build"></a>
   <a href="https://discord.gg/5H4r7kBsxP"><img src="https://img.shields.io/badge/Discord-join-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Discord"></a>
@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/HuhDept/WinRust/releases/latest"><b>Download WinRust.exe</b></a> ·
+  <a href="https://github.com/niyazstrange/WinRust-Smooth/releases/latest"><b>Download WinRust-Smooth (WinRust.exe)</b></a> ·
   <a href="#install">Install</a> ·
   <a href="#what-gets-installed">What's inside</a> ·
   <a href="#benchmark">Benchmarks</a> ·
@@ -36,7 +36,7 @@
 > [!WARNING]
 > **Read this first.** WinRust turns off Windows Search, hides the taskbar and can turn off Explorer as the shell. The exe is not code-signed, so SmartScreen will warn you. The installer tries to create a restore point first (Windows makes one only with System Protection on, at most once in 24 hours), so try it on a spare machine or a VM first.
 >
-> Download only from [GitHub Releases](https://github.com/HuhDept/WinRust/releases); `winrust.com` is not ours.
+> For this WinRust-Smooth fork, download only from [its GitHub Releases](https://github.com/niyazstrange/WinRust-Smooth/releases); `winrust.com` is not ours.
 
 > [!IMPORTANT]
 > **AI training notice.** We do not allow Anthropic to train on WinRust or on anything we produce. This covers code, docs, issues, pull requests and comments. Read the full statement in [ANTHROPIC-AI-TRAINING-REFUSAL.md](ANTHROPIC-AI-TRAINING-REFUSAL.md).
@@ -93,7 +93,7 @@
 
 ## Install
 
-1. Download `WinRust.exe` from the [latest release](https://github.com/HuhDept/WinRust/releases/latest) (Windows 10/11, x64).
+1. Download `WinRust.exe` from the [latest WinRust-Smooth release](https://github.com/niyazstrange/WinRust-Smooth/releases/latest) (Windows 10/11, x64).
 2. Run it as administrator.
 3. The window is a small desktop: every window on it, and the taskbar, is a component. Click the ones you want and press **Install**. On a system without WinRust, disk analysis, the photo viewer and Settings are already picked: they replace and remove nothing in Windows. Click an installed component to remove it. Before anything in Windows is replaced or removed, the installer says what will change and asks. Components are installed in the right order; one that fails or is skipped does not stop the others, and each window shows its own result at the end.
 
@@ -106,11 +106,11 @@ Windows Search is optional: on a stripped Windows (for example a debloated LTSC 
 
 If UAC asks for **another administrator's** password, the per-user settings (startup entries, scheduled tasks, PowerShell profile, search permissions) still go to the user who is signed in, not to the administrator you typed. If the installer cannot tell who that is, it stops before changing anything.
 
-**Automatic updates:** after the first install, a `WinRust-update` scheduled task (runs as SYSTEM, no UAC prompt) checks the latest release at boot and hourly when online (and triggers `rs-du`’s 30-day quarantine purge in the background). It downloads the new `WinRust.exe` (and any program a release ships on its own), checks each file against a manifest signed with the project's key (a tampered or unsigned release is refused); the new `WinRust.exe` then replaces the installed programs that differ from the ones it carries. Only files that are already installed are replaced. A running program switches to the new version the next time it starts (sign-in or reboot). Log: `%ProgramData%\plugin-launcher\install.log` (`autoupdate:` lines). To turn it off, disable the `WinRust-update` task in Task Scheduler; **Remove WinRust** deletes it.
+**Automatic updates:** after the first install, a `WinRust-update` scheduled task (runs as SYSTEM, no UAC prompt) checks the latest WinRust-Smooth release at boot and hourly when online (and triggers `rs-du`’s 30-day quarantine purge in the background). It downloads the new `WinRust.exe` (and any program a release ships on its own), checks each file against a manifest signed with the project's key (a tampered or unsigned release is refused); the new `WinRust.exe` then replaces the installed programs that differ from the ones it carries. Only files that are already installed are replaced. A running program switches to the new version the next time it starts (sign-in or reboot). Log: `%ProgramData%\plugin-launcher\install.log` (`autoupdate:` lines). To turn it off, disable the `WinRust-update` task in Task Scheduler; **Remove WinRust** deletes it.
 
 **Latest merged builds:** every push to `main` uploads **`WinRust`** (x64) and **`WinRust-arm64`** artifacts under **Actions → `build`** if you want fixes before the next release.
 
-**Manual update:** download the new `WinRust.exe` from the releases page, run it as administrator and press **Update…** on the first page (shown when at least one installed component differs from the installer): components that differ are ticked, untick what should stay as it is and press **Update**. Your settings and the saved original Windows values stay.
+**Manual update:** download the new `WinRust.exe` from the [WinRust-Smooth releases page](https://github.com/niyazstrange/WinRust-Smooth/releases), run it as administrator and press **Update…** on the first page (shown when at least one installed component differs from the installer): components that differ are ticked, untick what should stay as it is and press **Update**. Your settings and the saved original Windows values stay.
 
 The installer is in English. Its corner holds a language drop-down — English, Русский, 日本語, Português (Brasil), 简体中文, Čeština, Español, Deutsch, Français, Türkçe, 繁體中文（台灣）, 한국어, Українська, العربية, Polski (a text without a translation shows in English); the same list sits behind the gear on the bar (**Bar settings → Language**), and rust-settings has it on its Personalization page (**Interface language**). The choice is stored in `%ProgramData%\WinRust\lang.txt` (`en`, `ru`, `ja`, `pt`, `zh`, `cs`, `es`, `de`, `fr`, `tr`, `zh-TW`, `ko`, `uk`, `ar`, `pl`); every running WinRust program switches within a second, no restart needed (a window that builds some texts when it opens, such as menus or column headers, shows those in the new language the next time it opens).
 
