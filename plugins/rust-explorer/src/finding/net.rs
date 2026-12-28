@@ -25,6 +25,7 @@ fn net_error(code: u32) -> std::io::Error { std::io::Error::from_raw_os_error(co
 
 /// Shares of `server` as rows of `\\server` (hidden and admin shares left out).
 pub(crate) fn shares_of(server: &str) -> std::io::Result<Vec<String>> {
+    if server.eq_ignore_ascii_case("tsclient") { return Ok(ui::rdp::shares()); }
     use windows_sys::Win32::Foundation::ERROR_MORE_DATA;
     use windows_sys::Win32::NetworkManagement::NetManagement::{MAX_PREFERRED_LENGTH, NetApiBufferFree};
     use windows_sys::Win32::Storage::FileSystem::{NetShareEnum, SHARE_INFO_1, STYPE_DISKTREE, STYPE_MASK, STYPE_SPECIAL};
@@ -63,6 +64,7 @@ pub(crate) fn clear_shares() {
 
 /// Cached `shares_of`: the worker has just enumerated the server when the folder is loaded.
 pub(crate) fn shares_of_cached(server: &str) -> Option<Vec<String>> {
+    if server.eq_ignore_ascii_case("tsclient") { return Some(ui::rdp::shares()); }
     if let Ok(g) = SHARES.lock() {
         if let Some((s, v)) = g.as_ref() {
             if s.eq_ignore_ascii_case(server) { return Some(v.clone()); }
@@ -76,6 +78,7 @@ pub(crate) fn shares_of_cached(server: &str) -> Option<Vec<String>> {
 /// Connects to `\\server` (IPC$, which asks for a login when the server wants one) and lists its shares.
 /// Blocks while the server answers and the login box is open: call it on a thread of its own.
 pub(crate) fn net_list_shares(h: HWND, server: &str) -> std::io::Result<()> {
+    if server.eq_ignore_ascii_case("tsclient") { return Ok(()); }
     use windows_sys::Win32::NetworkManagement::WNet::{CONNECT_INTERACTIVE, CONNECT_TEMPORARY, NETRESOURCEW, RESOURCETYPE_ANY, WNetAddConnection3W};
     let mut name = w(&format!(r"\\{server}\IPC$"));
     let mut rn: NETRESOURCEW = unsafe { std::mem::zeroed() };
@@ -107,6 +110,7 @@ pub(crate) fn unc_share(p: &Path) -> Option<PathBuf> {
 /// Opens the share of `unc` (`\\server\share`), asking for a login when needed. Blocks while the server answers and
 /// the login box is open: call it on a thread of its own.
 pub(crate) fn net_connect(h: HWND, unc: &Path, share: &Path) -> std::io::Result<()> {
+    if unc_root_server(share).is_some_and(|s| s.eq_ignore_ascii_case("tsclient")) { return connected_folder(unc, 0); }
     use windows_sys::Win32::NetworkManagement::WNet::{CONNECT_INTERACTIVE, CONNECT_TEMPORARY, NETRESOURCEW, RESOURCETYPE_DISK, WNetAddConnection3W};
     let mut name = w(&share.to_string_lossy());
     let mut rn: NETRESOURCEW = unsafe { std::mem::zeroed() };
