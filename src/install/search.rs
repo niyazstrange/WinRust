@@ -49,6 +49,13 @@ pub(crate) fn kept_text(plugin: &str) -> Option<&'static str> {
     (plugin == "rust-search" && keep_windows_search()).then(|| t!("Быстрый поиск файлов по NTFS (Alt+Space). Поиск Windows остаётся включённым рядом с ним: так выбрано в настройках компонента.", "Fast NTFS file search (Alt+Space). Windows' own search stays on next to it, as chosen in this component's settings.", ar: "بحث سريع عن ملفات NTFS (Alt+Space). يبقى بحث Windows نفسه يعمل بجانبه، كما اخترت في إعدادات هذا المكوّن.", ja: "NTFS の高速ファイル検索 (Alt+Space)。このコンポーネントの設定により、Windows 検索も有効のままになります。", pt: "Pesquisa rápida de arquivos em NTFS (Alt+Space). A pesquisa do Windows continua ativa ao lado dela, como escolhido nas configurações deste componente.", zh: "基于 NTFS 的快速文件搜索（Alt+Space）。按照此组件的设置，Windows 自带的搜索同时保持启用。", es: "Búsqueda rápida de archivos en NTFS (Alt+Espacio). La búsqueda de Windows sigue activa junto a ella, según la configuración de este componente.", de: "Schnelle NTFS-Dateisuche (Alt+Space). Die Windows-Suche bleibt daneben eingeschaltet, wie in den Einstellungen dieser Komponente gewählt.", fr: "Recherche rapide de fichiers NTFS (Alt+Espace). La recherche Windows reste active à côté, comme choisi dans les paramètres de ce composant.", tr: "Hızlı NTFS dosya araması (Alt+Space). Bu bileşenin ayarlarında seçildiği gibi Windows araması da açık kalır.", tw: "基於 NTFS 的快速檔案搜尋（Alt+Space）。依照此元件的設定，Windows 內建的搜尋會同時保持啟用。", ko: "빠른 NTFS 파일 검색(Alt+Space). 이 구성 요소의 설정에 따라 Windows 검색도 계속 켜져 있습니다.", uk: "Швидкий пошук файлів по NTFS (Alt+Space). Пошук Windows лишається ввімкненим поруч із ним: так вибрано в налаштуваннях компонента.", pl: "Szybkie wyszukiwanie plików NTFS (Alt+Spacja). Wyszukiwanie Windows pozostaje obok niego włączone, zgodnie z ustawieniami tego składnika."))
 }
 
+/// Smooth selects its provider by rs.exe presence, independently of the WSearch switch.
+fn sync_smooth_search() {
+    if smooth_exe().is_file() {
+        disable_smooth_updates();
+    }
+}
+
 /// Turns the switch. With the search installed Windows changes at once; else the next install reads it. The choice is stored
 /// last: after an error the switch stands where it was and the same click tries again.
 pub(crate) fn set_keep_windows_search(keep: bool) -> Result<(), String> {
@@ -65,9 +72,7 @@ pub(crate) fn set_keep_windows_search(keep: bool) -> Result<(), String> {
         r?;
     }
     reg_add_dword(KEEP_KEY, KEEP, u32::from(keep))?;
-    if smooth_exe().is_file() {
-        disable_smooth_updates();
-    }
+    sync_smooth_search();
     log(&format!("rust-search: {KEEP}={} {}", keep as u8, WARN.lock().unwrap().join(" | ")));
     Ok(())
 }
@@ -122,9 +127,7 @@ pub(crate) fn install() -> Result<(), String> {
         // without its guard, and Windows' search ran on until the next sign-in.
         let blocked = if keep { Ok(()) } else { block_windows_search(&j) };
         soft("WinRust Search", shortcut(&start_lnk("WinRust Search"), &dst, ""));
-        if smooth_exe().is_file() {
-            disable_smooth_updates();
-        }
+        sync_smooth_search();
         // with the desktop user's normal token (launch::program): started from here it would inherit admin rights, and
         // every file opened from search would run elevated too. Also after a failed block: an update keeps its launcher.
         let _ = winrust_common::launch::program(&dst.to_string_lossy());
@@ -149,9 +152,7 @@ pub(crate) fn uninstall() -> Result<(), String> {
     if let Some(local) = user_local_appdata() {
         winrust_common::launch::as_user(|| fs::remove_file(local.join(r"rs-search\content.bin")));
     }
-    if smooth_exe().is_file() {
-        disable_smooth_updates();
-    }
+    sync_smooth_search();
     j.finish_if(files.is_ok() && !prog_dir().join("rs.exe").is_file());
     files
 }

@@ -89,7 +89,7 @@ fn write_smooth_config_file(cfg: &Path, next: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Ensures `[general] updates = false` (plus `[search] files = false` when `rust-search` disables `WSearch`,
+/// Ensures `[general] updates = false` (plus `[search] files = true` with rust-search,
 /// and `[bar] pins` explorer retarget/restore) in the signed-in user's `%LOCALAPPDATA%\Smooth\config.toml`,
 /// with direct-write fallback, read-back verification, and `install.log` logging.
 pub(crate) fn sync_smooth_config(explorer_pin: Option<&Path>, restore_explorer_pin: bool) {
@@ -98,7 +98,7 @@ pub(crate) fn sync_smooth_config(explorer_pin: Option<&Path>, restore_explorer_p
         soft("smooth config.toml", Err("could not resolve user LOCALAPPDATA for Smooth config.toml".into()));
         return;
     }
-    let disable_wsearch_files = prog_dir().join("rs.exe").is_file() && !keep_windows_search();
+    let ntfs_installed = prog_dir().join("rs.exe").is_file();
     for cfg in targets {
         let apply = || -> Result<(), String> {
             let current = match fs::read_to_string(&cfg) {
@@ -106,10 +106,7 @@ pub(crate) fn sync_smooth_config(explorer_pin: Option<&Path>, restore_explorer_p
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
                 Err(e) => return Err(format!("{}: {e}", cfg.display())),
             };
-            let mut next = disable_updates_toml(&current);
-            if disable_wsearch_files {
-                next = set_toml_section_bool(&next, "search", "files", false);
-            }
+            let mut next = configure_search_toml(&disable_updates_toml(&current), ntfs_installed);
             if let Some(exe) = explorer_pin {
                 next = retarget_bar_pins_toml(&next, &exe.to_string_lossy());
             } else if restore_explorer_pin {
@@ -129,7 +126,7 @@ pub(crate) fn sync_smooth_config(explorer_pin: Option<&Path>, restore_explorer_p
             }
         };
         match res {
-            Ok(()) => log(&format!("smooth config.toml verified: {} (updates=false, search.files={})", cfg.display(), !disable_wsearch_files)),
+            Ok(()) => log(&format!("smooth config.toml verified: {} (updates=false, ntfs_installed={ntfs_installed})", cfg.display())),
             Err(e) => soft("smooth config.toml", Err(e)),
         }
     }

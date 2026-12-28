@@ -24,7 +24,17 @@ $built = @(Build $root '--workspace', '--exclude', 'plugin-launcher' # plugins b
     Build "$root\plugins\rust-search" @()) # separate workspace (panic = unwind)
 $smoothDir = Join-Path $root 'third_party\smooth'
 if (-not $isArm64 -and (Test-Path -LiteralPath (Join-Path $smoothDir 'Cargo.toml') -PathType Leaf)) {
-    $built += @(Build $smoothDir @('-p', 'smooth-shell')) # GPL-3.0 shell (separate workspace, panic = unwind)
+    $patch = Join-Path $root 'patches\smooth-ntfs-search.patch'
+    git -C $smoothDir apply --check -- $patch
+    if ($LASTEXITCODE) { throw "Cannot apply $patch. Check local edits or refresh the patch for the pinned Smooth revision." }
+    git -C $smoothDir apply -- $patch
+    if ($LASTEXITCODE) { throw "Failed to apply $patch" }
+    try {
+        $built += @(Build $smoothDir @('-p', 'smooth-shell'))
+    } finally {
+        git -C $smoothDir apply --reverse -- $patch
+        if ($LASTEXITCODE) { throw "Could not reverse $patch. Check third_party/smooth for local changes." }
+    }
 }
 # Validate every expected executable against this build before changing the payload.
 $payload = foreach ($l in Get-Content "$root\payload.txt") {
