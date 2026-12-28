@@ -58,12 +58,12 @@ jobs:
         run: python -X utf8 scripts/check-zh-tw.py
       - name: Check ADR-0001 300-line file ceiling
         run: python -X utf8 scripts/check-adr-lines.py
-      - name: Build all (build-plugins.ps1 patches Smooth for NTFS search on x64)
+      - name: Build all (build-plugins.ps1 applies patches/*.patch in name order on x64)
         run: |
           powershell -ExecutionPolicy Bypass -File scripts\build-all.ps1
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $changes = git -C third_party/smooth status --short
-          if ($LASTEXITCODE -or $changes) { throw "Smooth must be clean after building. Check patches/smooth-ntfs-search.patch. $changes" }
+          if ($LASTEXITCODE -or $changes) { throw "Smooth must be clean after building. Check patches/*.patch. $changes" }
       - name: Test localized WinTools shortcuts
         run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\test-wintools-links.ps1
       - name: Clippy and tests

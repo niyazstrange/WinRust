@@ -24,16 +24,23 @@ $built = @(Build $root '--workspace', '--exclude', 'plugin-launcher' # plugins b
     Build "$root\plugins\rust-search" @()) # separate workspace (panic = unwind)
 $smoothDir = Join-Path $root 'third_party\smooth'
 if (-not $isArm64 -and (Test-Path -LiteralPath (Join-Path $smoothDir 'Cargo.toml') -PathType Leaf)) {
-    $patch = Join-Path $root 'patches\smooth-ntfs-search.patch'
-    git -C $smoothDir apply --check -- $patch
-    if ($LASTEXITCODE) { throw "Cannot apply $patch. Check local edits or refresh the patch for the pinned Smooth revision." }
-    git -C $smoothDir apply -- $patch
-    if ($LASTEXITCODE) { throw "Failed to apply $patch" }
+    $patches = @(Get-ChildItem -LiteralPath (Join-Path $root 'patches') -Filter '*.patch' -File | Sort-Object Name)
+    if (!$patches.Count) { throw 'Missing Smooth patches in patches/' }
+    $applied = New-Object 'System.Collections.Generic.Stack[string]'
     try {
+        foreach ($patch in $patches) {
+            Write-Host "Applying Smooth patch $($patch.Name)"
+            git -C $smoothDir apply -- $patch.FullName
+            if ($LASTEXITCODE) { throw "Cannot apply $($patch.Name). Check local edits or refresh this patch against the pinned Smooth revision and earlier patches." }
+            $applied.Push($patch.FullName)
+        }
         $built += @(Build $smoothDir @('-p', 'smooth-shell'))
     } finally {
-        git -C $smoothDir apply --reverse -- $patch
-        if ($LASTEXITCODE) { throw "Could not reverse $patch. Check third_party/smooth for local changes." }
+        while ($applied.Count) {
+            $path = $applied.Pop()
+            git -C $smoothDir apply --reverse -- $path
+            if ($LASTEXITCODE) { throw "Could not reverse $path. Check third_party/smooth for local changes." }
+        }
     }
 }
 # Validate every expected executable against this build before changing the payload.
