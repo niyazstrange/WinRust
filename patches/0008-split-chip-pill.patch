@@ -1,0 +1,460 @@
+diff --git a/crates/core/src/config.rs b/crates/core/src/config.rs
+index dcbb014..18bc2d3 100644
+--- a/crates/core/src/config.rs
++++ b/crates/core/src/config.rs
+@@ -197,6 +197,8 @@ pub struct Bar {
+     pub reserve_space: bool,
+     /// App icon size in device-independent pixels.
+     pub icon_size: f32,
++    /// Put time and date next to the greeting or music instead of in Status.
++    pub split_chip: bool,
+     pub magnify: bool,
+     pub middle_click_closes: bool,
+     pub labels: bool,
+@@ -361,6 +363,7 @@ impl Default for Bar {
+             hide: Hide::Never,
+             reserve_space: true,
+             icon_size: 26.0,
++            split_chip: false,
+             magnify: true,
+             middle_click_closes: false,
+             labels: true,
+@@ -577,6 +580,16 @@ mod tests {
+         assert_eq!(std::fs::read_to_string(&copy).unwrap(), "[look\ntint = 0.5");
+         let _ = (std::fs::remove_file(p), std::fs::remove_file(copy));
+     }
++    #[test]
++    fn split_chip_is_opt_in_and_round_trips() {
++        assert!(!Config::parse("[bar]\nmagnify = true").bar.split_chip);
++        let mut config = Config::parse("[bar]\nsplit_chip = true\n[general]\nupdates = false\n[search]\nfiles = true");
++        assert!(config.bar.split_chip);
++        assert_eq!(Config::parse(&toml::to_string(&config).unwrap()), config);
++        config.bar.split_chip = false;
++        assert_eq!(Config::parse(&toml::to_string(&config).unwrap()), config);
++    }
++
+     #[test]
+     fn bar_scale_and_icons_stay_in_bounds() {
+         let c = Config::parse("[general]\nsize = 'normal'\n[bar]\nicon_size = 26.0");
+diff --git a/crates/core/src/lang/cs.txt b/crates/core/src/lang/cs.txt
+index 5ed7829..ae5de30 100644
+--- a/crates/core/src/lang/cs.txt
++++ b/crates/core/src/lang/cs.txt
+@@ -556,3 +556,5 @@ Incoming call = Příchozí hovor
+ Active call = Probíhající hovor
+ Accept = Přijmout
+ Decline = Odmítnout
++Split Chip = Rozdělená pilulka
++Move the date and time to the pill = Přesunout datum a čas do pilulky
+diff --git a/crates/core/src/lang/de.txt b/crates/core/src/lang/de.txt
+index 0a7e273..3bccfe9 100644
+--- a/crates/core/src/lang/de.txt
++++ b/crates/core/src/lang/de.txt
+@@ -556,3 +556,5 @@ Incoming call = Eingehender Anruf
+ Active call = Aktiver Anruf
+ Accept = Annehmen
+ Decline = Ablehnen
++Split Chip = Geteilte Pille
++Move the date and time to the pill = Datum und Uhrzeit in die Pille verschieben
+diff --git a/crates/core/src/lang/es.txt b/crates/core/src/lang/es.txt
+index 324662f..f618908 100644
+--- a/crates/core/src/lang/es.txt
++++ b/crates/core/src/lang/es.txt
+@@ -558,3 +558,5 @@ Incoming call = Llamada entrante
+ Active call = Llamada en curso
+ Accept = Aceptar
+ Decline = Rechazar
++Split Chip = Píldora dividida
++Move the date and time to the pill = Mover la fecha y la hora a la píldora
+diff --git a/crates/core/src/lang/fr.txt b/crates/core/src/lang/fr.txt
+index 3c9746a..4283247 100644
+--- a/crates/core/src/lang/fr.txt
++++ b/crates/core/src/lang/fr.txt
+@@ -556,3 +556,5 @@ Incoming call = Appel entrant
+ Active call = Appel en cours
+ Accept = Accepter
+ Decline = Refuser
++Split Chip = Pilule divisée
++Move the date and time to the pill = Déplacer la date et l’heure dans la pilule
+diff --git a/crates/core/src/lang/hu.txt b/crates/core/src/lang/hu.txt
+index 3c3e537..ae74d02 100644
+--- a/crates/core/src/lang/hu.txt
++++ b/crates/core/src/lang/hu.txt
+@@ -556,3 +556,5 @@ Incoming call = Bejövő hívás
+ Active call = Folyamatban lévő hívás
+ Accept = Fogadás
+ Decline = Elutasítás
++Split Chip = Osztott pirula
++Move the date and time to the pill = Dátum és idő áthelyezése a pirulába
+diff --git a/crates/core/src/lang/it.txt b/crates/core/src/lang/it.txt
+index 6e3b4b6..9eb673f 100644
+--- a/crates/core/src/lang/it.txt
++++ b/crates/core/src/lang/it.txt
+@@ -555,3 +555,5 @@ Incoming call = Chiamata in arrivo
+ Active call = Chiamata in corso
+ Accept = Accetta
+ Decline = Rifiuta
++Split Chip = Pillola divisa
++Move the date and time to the pill = Sposta data e ora nella pillola
+diff --git a/crates/core/src/lang/ja.txt b/crates/core/src/lang/ja.txt
+index 1f278bf..6ac686b 100644
+--- a/crates/core/src/lang/ja.txt
++++ b/crates/core/src/lang/ja.txt
+@@ -558,3 +558,5 @@ Incoming call = 着信
+ Active call = 通話中
+ Accept = 応答
+ Decline = 拒否
++Split Chip = ピルを分割
++Move the date and time to the pill = 日付と時刻をピルに移動
+diff --git a/crates/core/src/lang/ko.txt b/crates/core/src/lang/ko.txt
+index 9f828fc..f4f7bff 100644
+--- a/crates/core/src/lang/ko.txt
++++ b/crates/core/src/lang/ko.txt
+@@ -557,3 +557,5 @@ Incoming call = 수신 전화
+ Active call = 통화 중
+ Accept = 수락
+ Decline = 거절
++Split Chip = 캡슐 분할
++Move the date and time to the pill = 날짜와 시간을 캡슐로 이동
+diff --git a/crates/core/src/lang/pl.txt b/crates/core/src/lang/pl.txt
+index 837965e..e5ada2a 100644
+--- a/crates/core/src/lang/pl.txt
++++ b/crates/core/src/lang/pl.txt
+@@ -555,3 +555,5 @@ Incoming call = Połączenie przychodzące
+ Active call = Trwa połączenie
+ Accept = Odbierz
+ Decline = Odrzuć
++Split Chip = Podzielona pigułka
++Move the date and time to the pill = Przenieś datę i godzinę do pigułki
+diff --git a/crates/core/src/lang/pt.txt b/crates/core/src/lang/pt.txt
+index 4f12e3b..bdc5543 100644
+--- a/crates/core/src/lang/pt.txt
++++ b/crates/core/src/lang/pt.txt
+@@ -559,3 +559,5 @@ Incoming call = Chamada recebida
+ Active call = Chamada em curso
+ Accept = Aceitar
+ Decline = Recusar
++Split Chip = Pílula dividida
++Move the date and time to the pill = Mover a data e a hora para a pílula
+diff --git a/crates/core/src/lang/ru.txt b/crates/core/src/lang/ru.txt
+index 3cc7767..65a3b95 100644
+--- a/crates/core/src/lang/ru.txt
++++ b/crates/core/src/lang/ru.txt
+@@ -555,3 +555,5 @@ Incoming call = Входящий звонок
+ Active call = Текущий звонок
+ Accept = Принять
+ Decline = Отклонить
++Split Chip = Разделённая капсула
++Move the date and time to the pill = Перенести дату и время в капсулу
+diff --git a/crates/core/src/lang/tr.txt b/crates/core/src/lang/tr.txt
+index 27b708d..8538ff8 100644
+--- a/crates/core/src/lang/tr.txt
++++ b/crates/core/src/lang/tr.txt
+@@ -558,3 +558,5 @@ Incoming call = Gelen arama
+ Active call = Devam eden arama
+ Accept = Kabul et
+ Decline = Reddet
++Split Chip = Bölünmüş kapsül
++Move the date and time to the pill = Tarih ve saati kapsüle taşı
+diff --git a/crates/core/src/lang/vi.txt b/crates/core/src/lang/vi.txt
+index 05a0214..c0322fa 100644
+--- a/crates/core/src/lang/vi.txt
++++ b/crates/core/src/lang/vi.txt
+@@ -559,3 +559,5 @@ Incoming call = Cuộc gọi đến
+ Active call = Đang gọi
+ Accept = Chấp nhận
+ Decline = Từ chối
++Split Chip = Chia đôi nút trung tâm
++Move the date and time to the pill = Chuyển ngày và giờ vào nút trung tâm
+diff --git a/crates/core/src/lang/zh-cn.txt b/crates/core/src/lang/zh-cn.txt
+index 6c57ceb..2b070aa 100644
+--- a/crates/core/src/lang/zh-cn.txt
++++ b/crates/core/src/lang/zh-cn.txt
+@@ -558,3 +558,5 @@ Incoming call = 来电
+ Active call = 通话中
+ Accept = 接听
+ Decline = 拒绝
++Split Chip = 分栏胶囊
++Move the date and time to the pill = 将日期和时间移至胶囊
+diff --git a/crates/core/src/lang/zh-tw.txt b/crates/core/src/lang/zh-tw.txt
+index 4c75de7..87b34d2 100644
+--- a/crates/core/src/lang/zh-tw.txt
++++ b/crates/core/src/lang/zh-tw.txt
+@@ -558,3 +558,5 @@ Incoming call = 來電
+ Active call = 通話中
+ Accept = 接聽
+ Decline = 拒絕
++Split Chip = 分割膠囊列
++Move the date and time to the pill = 將日期和時間移至膠囊列
+diff --git a/crates/shell/src/input.rs b/crates/shell/src/input.rs
+index dee63cb..5ed8e11 100644
+--- a/crates/shell/src/input.rs
++++ b/crates/shell/src/input.rs
+@@ -266,6 +266,9 @@ impl App {
+                 }
+             }
+         }
++        if was.map(|h| h.1) != hit.map(|h| h.1) {
++            self.turned = 0;
++        }
+         self.app_wheel = Default::default();
+         self.previews(hit, spot.map(|s| (s.act, s.tip)));
+     }
+@@ -652,10 +655,8 @@ impl App {
+         let bar = matches!(self.screens[n].surface(slot).map(|s| &s.what), Some(What::Island(Island::Pill | Island::Status)));
+         if bar {
+             // Fine wheels send many small steps.
+-            self.turned += delta;
+-            let steps = self.turned / 60;
++            let steps = volume_steps(&mut self.turned, delta, slot == Slot::Bar(Island::Pill));
+             if steps != 0 {
+-                self.turned -= steps * 60;
+                 self.volume(steps);
+                 self.st.volume_until = Some(Instant::now() + Duration::from_millis(800));
+             }
+@@ -1365,10 +1366,28 @@ fn pointer_moved(origin: &mut Option<(i32, i32)>, at: (i32, i32)) -> bool {
+     }
+ }
+ 
++// Accumulate precision-wheel deltas. Status keeps its original two points per notch.
++fn volume_steps(pending: &mut i32, delta: i32, pill: bool) -> i32 {
++    let (unit, points) = if pill { (120, 5) } else { (60, 1) };
++    *pending += delta;
++    let steps = *pending / unit;
++    *pending %= unit;
++    steps * points
++}
++
+ #[cfg(test)]
+ mod tests {
+     use super::*;
+ 
++    #[test]
++    fn wheel_notches_and_remainders() {
++        let mut pending = 0;
++        assert_eq!(volume_steps(&mut pending, 80, true), 0);
++        assert_eq!(volume_steps(&mut pending, 40, true), 5);
++        assert_eq!(volume_steps(&mut pending, -240, true), -10);
++        assert_eq!(volume_steps(&mut pending, 120, false), 2);
++    }
++
+     #[test]
+     fn win_b_skips_controls_and_hidden_icons() {
+         let controls = [(Place::Chrome(0), &Act::Wifi(true))];
+diff --git a/crates/shell/src/layout.rs b/crates/shell/src/layout.rs
+index 4fb5aad..c63ea80 100644
+--- a/crates/shell/src/layout.rs
++++ b/crates/shell/src/layout.rs
+@@ -118,6 +118,24 @@ mod tests {
+     fn shared() -> Shared {
+         Gfx::fonts().unwrap()
+     }
++    #[test]
++    fn split_chip_moves_the_clock_and_keeps_its_width_during_volume_feedback() {
++        let sh = shared();
++        for w in [640.0, 1024.0, 1920.0] {
++            let (mut ctx, mut st) = screen(w, 720.0);
++            let status = bar::size(&st, &sh, ctx, Island::Status);
++            st.cfg.bar.split_chip = true;
++            assert!(bar::size(&st, &sh, ctx, Island::Status).0 < status.0);
++            let before = islands(&st, &sh, &mut ctx, None);
++            assert!(before.iter().all(|(_, r)| r.x >= 0.0 && r.right() <= w));
++            assert!(before.windows(2).all(|a| a[0].1.right() <= a[1].1.x));
++            st.volume_until = Some(std::time::Instant::now() + std::time::Duration::from_secs(2));
++            assert_eq!(islands(&st, &sh, &mut ctx, None), before);
++            st.cfg.bar.split_chip = false;
++            assert_eq!(bar::size(&st, &sh, ctx, Island::Status), status);
++        }
++    }
++
+     #[test]
+     fn tray_only_takes_space_for_visible_pins() {
+         let sh = shared();
+diff --git a/crates/shell/src/state.rs b/crates/shell/src/state.rs
+index 893990d..2eecfa9 100644
+--- a/crates/shell/src/state.rs
++++ b/crates/shell/src/state.rs
+@@ -616,7 +616,7 @@ impl State {
+             Pill::Next(start, title.into())
+         } else if !self.busy_agents().is_empty() {
+             Pill::Agents
+-        } else if self.track.is_some() {
++        } else if !self.cfg.bar.split_chip && self.track.is_some() {
+             Pill::Media
+         } else {
+             Pill::Idle
+diff --git a/crates/shell/src/views/bar.rs b/crates/shell/src/views/bar.rs
+index 428ec70..9bfabab 100644
+--- a/crates/shell/src/views/bar.rs
++++ b/crates/shell/src/views/bar.rs
+@@ -12,6 +12,7 @@ use smooth_core::i18n::{plural, span, tr, weekday_short};
+ use smooth_core::{rect, Rect};
+ 
+ mod comms;
++mod split;
+ 
+ pub const H: f32 = 40.0;
+ pub const PILL_H: f32 = 46.0;
+@@ -58,6 +59,9 @@ impl<'a, 'p> Flow<'_, 'a, 'p> {
+ 
+ pub fn size(st: &State, sh: &Shared, ctx: Ctx, i: Island) -> (f32, f32) {
+     let h = if i == Island::Pill { pill_height(st) } else { H };
++    if i == Island::Pill && split::visible(st) {
++        return (split::width(ctx.w), h);
++    }
+     let mut f = Flow { ui: None, sh, c: st.pal, x: 0.0, h };
+     island(&mut f, st, ctx, i);
+     (f.x.ceil(), h)
+@@ -71,6 +75,9 @@ pub fn pill_height(st: &State) -> f32 {
+ pub fn draw(ui: &mut Ui, i: Island) {
+     let (st, ctx, c, h) = (ui.st, ui.ctx, ui.c, ui.p.area().h);
+     let sh = ui.p.shared();
++    if i == Island::Pill && split::visible(st) {
++        return split::draw(ui);
++    }
+     if let Some(whole) = whole(st, i) {
+         let a = ui.p.area();
+         let s = ui.spot(a, &whole.0, a.h / 2.0, whole.1);
+@@ -313,12 +320,14 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
+                     f.sized(&smooth_core::i18n::percent(b.percent), "88%", 12.5, 400, c.dim);
+                 }
+             });
+-            let now = smooth_core::i18n::long_date(day) + ", " + &st.clock(minutes(st.now));
+-            chunk(f, tr("Home"), now, Act::Toggle(What::Home), &mut |f| {
+-                f.text(&format!("{} {}", weekday_short(day.weekday()), day.d), 13.0, 400, c.dim);
+-                f.gap(7.0);
+-                f.sized(&st.clock(minutes(st.now)), &st.clock(20 * 60), 13.5, 600, c.text);
+-            });
++            if !st.cfg.bar.split_chip {
++                let now = smooth_core::i18n::long_date(day) + ", " + &st.clock(minutes(st.now));
++                chunk(f, tr("Home"), now, Act::Toggle(What::Home), &mut |f| {
++                    f.text(&format!("{} {}", weekday_short(day.weekday()), day.d), 13.0, 400, c.dim);
++                    f.gap(7.0);
++                    f.sized(&st.clock(minutes(st.now)), &st.clock(20 * 60), 13.5, 600, c.text);
++                });
++            }
+             f.gap(6.0);
+             return;
+         }
+@@ -535,14 +544,19 @@ pub fn doing(p: Phase) -> &'static str {
+         Phase::Working | Phase::Idle => tr("At work"),
+     }
+ }
+-pub fn greeting(st: &State) -> String {
+-    let hello = match minutes(st.now) / 60 {
++fn salutation(st: &State) -> &'static str {
++    match minutes(st.now) / 60 {
+         5..=11 => tr("Good morning"),
+         12..=17 => tr("Good afternoon"),
+         18..=22 => tr("Good evening"),
+         _ => tr("Good night"),
+-    };
+-    let name = if st.cfg.general.name.is_empty() { st.user.split(' ').next().unwrap_or("") } else { &st.cfg.general.name };
++    }
++}
++fn first_name(st: &State) -> &str {
++    if st.cfg.general.name.is_empty() { st.user.split(' ').next().unwrap_or("") } else { &st.cfg.general.name }
++}
++pub fn greeting(st: &State) -> String {
++    let (hello, name) = (salutation(st), first_name(st));
+     if name.is_empty() {
+         hello.into()
+     } else {
+diff --git a/crates/shell/src/views/bar/split.rs b/crates/shell/src/views/bar/split.rs
+new file mode 100644
+index 0000000..050973e
+--- /dev/null
++++ b/crates/shell/src/views/bar/split.rs
+@@ -0,0 +1,79 @@
++//! Two independent hit regions inside the existing pill surface.
++use super::*;
++
++pub(super) fn visible(st: &State) -> bool {
++    // Calls, messages, timers and other priority content keep the whole pill.
++    st.cfg.bar.split_chip && matches!(st.pill(), Pill::Idle | Pill::Media | Pill::Volume)
++}
++
++pub(super) fn width(screen: f32) -> f32 {
++    // Stable even when the track or clock changes. Use logical units after DPI scaling.
++    2.0 * (screen * 0.15).round().clamp(108.0, 160.0)
++}
++
++fn lines(r: Rect) -> (Rect, Rect) {
++    (rect(r.x, r.cy() - 18.0, r.w, 19.0), rect(r.x, r.cy() + 1.0, r.w, 17.0))
++}
++
++fn left(ui: &mut Ui, mut r: Rect) -> String {
++    let (st, c) = (ui.st, ui.c);
++    if st.pill() == Pill::Volume {
++        let level = percent(if st.sound.muted { 0.0 } else { st.sound.volume });
++        let mut readout = r.center(78.0, 28.0);
++        ui.p.icon(volume_glyph(st), readout.cut_left(22.0), 16.0, c.text);
++        ui.center(&level, readout, 14.0, 600, c.text);
++        return level;
++    }
++    if let Some(t) = st.track.as_ref().filter(|t| t.playing) {
++        r.cut_left(8.0);
++        let cover = r.cut_left(30.0).center(30.0, 30.0);
++        if let Some(k) = &st.cover {
++            ui.p.image(&k.1, cover, 9.0, 1.0);
++        } else {
++            ui.picture(&IconRef::App(t.app.clone()), cover);
++        }
++        // Keep both lines inside the left half. DirectWrite elides long titles.
++        let (title, artist) = lines(r.inset(8.0, 0.0));
++        let name = if t.title.is_empty() { &t.app } else { &t.title };
++        if t.artist.is_empty() {
++            ui.text(name, r.inset(8.0, 0.0), 13.0, 600, c.text);
++            return name.clone();
++        }
++        ui.text(name, title, 13.0, 600, c.text);
++        ui.text(&t.artist, artist, 11.5, 400, c.dim);
++        return format!("{name} – {}", t.artist);
++    }
++    let r = r.inset(9.0, 0.0);
++    let name = first_name(st);
++    if name.is_empty() {
++        ui.center(salutation(st), r, 13.0, 600, c.text);
++    } else {
++        let (top, bottom) = lines(r);
++        ui.center(salutation(st), top, 12.5, 600, c.text);
++        ui.center(name, bottom, 12.0, 400, c.dim);
++    }
++    greeting(st)
++}
++
++pub(super) fn draw(ui: &mut Ui) {
++    let (st, c) = (ui.st, ui.c);
++    let mut clock = ui.p.area();
++    let main = clock.cut_left(clock.w / 2.0);
++    let detail = left(ui, main);
++    let day = st.today();
++    let time = st.clock(minutes(st.now));
++    let date = format!("{} {}", weekday_short(day.weekday()), day.d);
++    let (top, bottom) = lines(clock.inset(8.0, 0.0));
++    ui.center(&time, top, 14.0, 600, c.text);
++    ui.center(&date, bottom, 12.0, 500, c.dim);
++    ui.p.fill(rect(clock.x, clock.cy() - 12.0, 1.0, 24.0), 0.5, c.text.alpha(0.32));
++
++    // Calendar is a section of Home, not a selectable tab. Both targets use
++    // Home's toggle so they also replace a soft media preview on click.
++    let when = format!("{}, {time}", smooth_core::i18n::long_date(day));
++    for (r, label, info) in [(main, tr("Home"), detail), (clock, tr("Date and time"), when)] {
++        let spot = ui.spot(r, label, 16.0, Act::Toggle(What::Home));
++        spot.alt = Act::Open(What::Menu(Menu::Bar));
++        spot.detail = info;
++    }
++}
+diff --git a/crates/shell/src/views/settings.rs b/crates/shell/src/views/settings.rs
+index 072c8b2..aacbeed 100644
+--- a/crates/shell/src/views/settings.rs
++++ b/crates/shell/src/views/settings.rs
+@@ -261,6 +261,8 @@ fn rows(l: &mut List, p: Page) {
+                 l.ui.right(&format!("{} px", size as u32), rect(q.right() - 58.0, q.y, 58.0, q.h), 12.5, 400, color);
+             }
+             l.toggle(tr("Magnify icons"), "", cfg.bar.magnify, |c| c.bar.magnify ^= true);
++            l.section(tr("Pill"));
++            l.toggle(tr("Split Chip"), tr("Move the date and time to the pill"), cfg.bar.split_chip, |c| c.bar.split_chip ^= true);
+             l.section(tr("Position"));
+             l.pick(tr("Place on the screen"), "", picks!(cfg.bar.edge, bar.edge; tr("Bottom") => Edge::Bottom, tr("Top") => Edge::Top));
+             l.toggle(tr("On every screen"), "", cfg.bar.all_screens, |c| c.bar.all_screens ^= true);

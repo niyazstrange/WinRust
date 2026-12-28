@@ -1,0 +1,83 @@
+diff --git a/crates/core/src/config.rs b/crates/core/src/config.rs
+index c40b14a..dcbb014 100644
+--- a/crates/core/src/config.rs
++++ b/crates/core/src/config.rs
+@@ -577,6 +577,16 @@ mod tests {
+         assert_eq!(std::fs::read_to_string(&copy).unwrap(), "[look\ntint = 0.5");
+         let _ = (std::fs::remove_file(p), std::fs::remove_file(copy));
+     }
++    #[test]
++    fn bar_scale_and_icons_stay_in_bounds() {
++        let c = Config::parse("[general]\nsize = 'normal'\n[bar]\nicon_size = 26.0");
++        assert_eq!((c.general.size.factor(), c.bar.icon_size), (1.0, 26.0));
++        for (input, expected) in [("0.0", 16.0), ("25.8", 26.0), ("100.0", 32.0), ("nan", 26.0)] {
++            assert_eq!(Config::parse(&format!("[bar]\nicon_size = {input}")).bar.icon_size, expected);
++        }
++        assert!(Size::ALL.iter().all(|s| (0.88..=1.3).contains(&s.factor())));
++    }
++
+     #[test]
+     fn values_are_clamped() {
+         let c = Config::parse("[look]\ntint = 9.0\naccent = \"red\"\n[alerts]\nseconds = 0\n");
+diff --git a/crates/shell/src/views/settings.rs b/crates/shell/src/views/settings.rs
+index 41b0696..072c8b2 100644
+--- a/crates/shell/src/views/settings.rs
++++ b/crates/shell/src/views/settings.rs
+@@ -177,6 +177,14 @@ macro_rules! picks {
+     };
+ }
+ 
++// Bar height, text, hit regions and floating panels share Smooth's DPI-aware scale.
++fn scale_picker(l: &mut List, size: Size, label: &str) {
++    let scale = smooth_core::i18n::percent((size.factor() * 100.0).round() as u32);
++    l.pick(label, &scale, picks!(size, general.size;
++        tr("Small") => Size::Small, tr("Normal") => Size::Normal,
++        tr("Large") => Size::Large, tr("Larger") => Size::Larger));
++}
++
+ pub fn island_name(i: Island) -> &'static str {
+     match i {
+         Island::Status => tr("Clock and status"),
+@@ -206,7 +214,7 @@ fn rows(l: &mut List, p: Page) {
+             let widest = all.iter().map(|l| l.name()).chain([tr("Auto")]).map(|n| l.ui.p.measure(n, 13.0, 600)).fold(0.0, f32::max);
+             l.select(tr("Language"), "", label, widest, Menu::Language);
+             l.field(tr("What to call you"), "", Field::Name, st.user.split(' ').next().unwrap_or(""));
+-            l.pick(tr("Size"), "", picks!(cfg.general.size, general.size; tr("Small") => Size::Small, tr("Normal") => Size::Normal, tr("Large") => Size::Large, tr("Larger") => Size::Larger));
++            scale_picker(l, cfg.general.size, tr("Size"));
+             l.pick(tr("Clock"), "", picks!(cfg.general.clock, general.clock; tr("Automatic") => Clock::Auto, tr("24 h") => Clock::H24, tr("12 h") => Clock::H12));
+             l.toggle(tr("Week starts on Monday"), "", cfg.general.week_starts_monday, |c| c.general.week_starts_monday ^= true);
+             l.section("Windows");
+@@ -242,6 +250,17 @@ fn rows(l: &mut List, p: Page) {
+             }
+         }
+         Page::Bar => {
++            l.section(tr("Size"));
++            scale_picker(l, cfg.general.size, tr("Bar"));
++            if let Some(q) = l.row(tr("App icon size"), "", 250.0) {
++                let size = cfg.bar.icon_size;
++                let slider = rect(q.right() - 198.0, q.cy() - 14.0, 132.0, 28.0);
++                let range = Bar::ICON_SIZE_MAX - Bar::ICON_SIZE_MIN;
++                l.ui.slider(slider, (size - Bar::ICON_SIZE_MIN) / range, None, tr("App icon size"), Slide::IconSize);
++                let color = l.ui.c.text;
++                l.ui.right(&format!("{} px", size as u32), rect(q.right() - 58.0, q.y, 58.0, q.h), 12.5, 400, color);
++            }
++            l.toggle(tr("Magnify icons"), "", cfg.bar.magnify, |c| c.bar.magnify ^= true);
+             l.section(tr("Position"));
+             l.pick(tr("Place on the screen"), "", picks!(cfg.bar.edge, bar.edge; tr("Bottom") => Edge::Bottom, tr("Top") => Edge::Top));
+             l.toggle(tr("On every screen"), "", cfg.bar.all_screens, |c| c.bar.all_screens ^= true);
+@@ -275,15 +294,6 @@ fn rows(l: &mut List, p: Page) {
+             }
+             l.section(tr("Apps"));
+             l.toggle(tr("Middle-click to close an app"), tr("Closes all its windows instead of opening a new one"), cfg.bar.middle_click_closes, |c| c.bar.middle_click_closes ^= true);
+-            if let Some(q) = l.row(tr("App icon size"), "", 250.0) {
+-                let size = cfg.bar.icon_size;
+-                let slider = rect(q.right() - 198.0, q.cy() - 14.0, 132.0, 28.0);
+-                let range = Bar::ICON_SIZE_MAX - Bar::ICON_SIZE_MIN;
+-                l.ui.slider(slider, (size - Bar::ICON_SIZE_MIN) / range, None, tr("App icon size"), Slide::IconSize);
+-                let color = l.ui.c.text;
+-                l.ui.right(&format!("{} px", size as u32), rect(q.right() - 58.0, q.y, 58.0, q.h), 12.5, 400, color);
+-            }
+-            l.toggle(tr("Magnify icons"), "", cfg.bar.magnify, |c| c.bar.magnify ^= true);
+             l.toggle(tr("Show names while pointing"), "", cfg.bar.labels, |c| c.bar.labels ^= true);
+             for id in &cfg.bar.hidden_apps {
+                 let k = id.clone();
