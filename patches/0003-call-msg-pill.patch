@@ -1,0 +1,704 @@
+diff --git a/crates/core/src/lang/cs.txt b/crates/core/src/lang/cs.txt
+index dbdec1d..5ed7829 100644
+--- a/crates/core/src/lang/cs.txt
++++ b/crates/core/src/lang/cs.txt
+@@ -552,3 +552,7 @@ km/h = km/h
+ 10 s = 10 s
+ 20 s = 20 s
+ Auto = Auto
++Incoming call = Příchozí hovor
++Active call = Probíhající hovor
++Accept = Přijmout
++Decline = Odmítnout
+diff --git a/crates/core/src/lang/de.txt b/crates/core/src/lang/de.txt
+index bf964f3..0a7e273 100644
+--- a/crates/core/src/lang/de.txt
++++ b/crates/core/src/lang/de.txt
+@@ -552,3 +552,7 @@ km/h = km/h
+ 10 s = 10 s
+ 20 s = 20 s
+ Auto = Auto
++Incoming call = Eingehender Anruf
++Active call = Aktiver Anruf
++Accept = Annehmen
++Decline = Ablehnen
+diff --git a/crates/core/src/lang/es.txt b/crates/core/src/lang/es.txt
+index db0d6ff..324662f 100644
+--- a/crates/core/src/lang/es.txt
++++ b/crates/core/src/lang/es.txt
+@@ -554,3 +554,7 @@ km/h = km/h
+ 10 s = 10 s
+ 20 s = 20 s
+ Auto = Auto
++Incoming call = Llamada entrante
++Active call = Llamada en curso
++Accept = Aceptar
++Decline = Rechazar
+diff --git a/crates/core/src/lang/fr.txt b/crates/core/src/lang/fr.txt
+index d7524bc..3c9746a 100644
+--- a/crates/core/src/lang/fr.txt
++++ b/crates/core/src/lang/fr.txt
+@@ -552,3 +552,7 @@ km/h = km/h
+ 10 s = 10 s
+ 20 s = 20 s
+ Auto = Auto
++Incoming call = Appel entrant
++Active call = Appel en cours
++Accept = Accepter
++Decline = Refuser
+diff --git a/crates/core/src/lang/hu.txt b/crates/core/src/lang/hu.txt
+index fa76242..3c3e537 100644
+--- a/crates/core/src/lang/hu.txt
++++ b/crates/core/src/lang/hu.txt
+@@ -552,3 +552,7 @@ km/h = km/h
+ 10 s = 10 mp
+ 20 s = 20 mp
+ Auto = Auto
++Incoming call = Bejövő hívás
++Active call = Folyamatban lévő hívás
++Accept = Fogadás
++Decline = Elutasítás
+diff --git a/crates/core/src/lang/it.txt b/crates/core/src/lang/it.txt
+index 6d78569..6e3b4b6 100644
+--- a/crates/core/src/lang/it.txt
++++ b/crates/core/src/lang/it.txt
+@@ -551,3 +551,7 @@ km/h = km/h
+ 10 s = 10 s
+ 20 s = 20 s
+ Auto = Auto
++Incoming call = Chiamata in arrivo
++Active call = Chiamata in corso
++Accept = Accetta
++Decline = Rifiuta
+diff --git a/crates/core/src/lang/ja.txt b/crates/core/src/lang/ja.txt
+index bc5945a..1f278bf 100644
+--- a/crates/core/src/lang/ja.txt
++++ b/crates/core/src/lang/ja.txt
+@@ -554,3 +554,7 @@ km/h = km/h
+ 10 s = 10 秒
+ 20 s = 20 秒
+ Auto = 自動
++Incoming call = 着信
++Active call = 通話中
++Accept = 応答
++Decline = 拒否
+diff --git a/crates/core/src/lang/ko.txt b/crates/core/src/lang/ko.txt
+index fc2a1a8..9f828fc 100644
+--- a/crates/core/src/lang/ko.txt
++++ b/crates/core/src/lang/ko.txt
+@@ -553,3 +553,7 @@ km/h = km/h
+ 10 s = 10초
+ 20 s = 20초
+ Auto = 자동
++Incoming call = 수신 전화
++Active call = 통화 중
++Accept = 수락
++Decline = 거절
+diff --git a/crates/core/src/lang/pl.txt b/crates/core/src/lang/pl.txt
+index d1d7a64..837965e 100644
+--- a/crates/core/src/lang/pl.txt
++++ b/crates/core/src/lang/pl.txt
+@@ -551,3 +551,7 @@ km/h = km/h
+ 10 s = 10 s
+ 20 s = 20 s
+ Auto = Auto
++Incoming call = Połączenie przychodzące
++Active call = Trwa połączenie
++Accept = Odbierz
++Decline = Odrzuć
+diff --git a/crates/core/src/lang/pt.txt b/crates/core/src/lang/pt.txt
+index 6ce1aa2..4f12e3b 100644
+--- a/crates/core/src/lang/pt.txt
++++ b/crates/core/src/lang/pt.txt
+@@ -555,3 +555,7 @@ km/h = km/h
+ 10 s = 10 s
+ 20 s = 20 s
+ Auto = Auto
++Incoming call = Chamada recebida
++Active call = Chamada em curso
++Accept = Aceitar
++Decline = Recusar
+diff --git a/crates/core/src/lang/ru.txt b/crates/core/src/lang/ru.txt
+index f7f3710..3cc7767 100644
+--- a/crates/core/src/lang/ru.txt
++++ b/crates/core/src/lang/ru.txt
+@@ -551,3 +551,7 @@ km/h = км/ч
+ 10 s = 10 с
+ 20 s = 20 с
+ Auto = Авто
++Incoming call = Входящий звонок
++Active call = Текущий звонок
++Accept = Принять
++Decline = Отклонить
+diff --git a/crates/core/src/lang/tr.txt b/crates/core/src/lang/tr.txt
+index e5f1460..27b708d 100644
+--- a/crates/core/src/lang/tr.txt
++++ b/crates/core/src/lang/tr.txt
+@@ -554,3 +554,7 @@ km/h = km/h
+ 10 s = 10 sn
+ 20 s = 20 sn
+ Auto = Otomatik
++Incoming call = Gelen arama
++Active call = Devam eden arama
++Accept = Kabul et
++Decline = Reddet
+diff --git a/crates/core/src/lang/vi.txt b/crates/core/src/lang/vi.txt
+index 223ae6d..05a0214 100644
+--- a/crates/core/src/lang/vi.txt
++++ b/crates/core/src/lang/vi.txt
+@@ -555,3 +555,7 @@ km/h = km/h
+ 10 s = 10 giây
+ 20 s = 20 giây
+ Auto = Tự động
++Incoming call = Cuộc gọi đến
++Active call = Đang gọi
++Accept = Chấp nhận
++Decline = Từ chối
+diff --git a/crates/core/src/lang/zh-cn.txt b/crates/core/src/lang/zh-cn.txt
+index a1386a5..6c57ceb 100644
+--- a/crates/core/src/lang/zh-cn.txt
++++ b/crates/core/src/lang/zh-cn.txt
+@@ -554,3 +554,7 @@ km/h = km/h
+ 10 s = 10 秒
+ 20 s = 20 秒
+ Auto = 自动
++Incoming call = 来电
++Active call = 通话中
++Accept = 接听
++Decline = 拒绝
+diff --git a/crates/core/src/lang/zh-tw.txt b/crates/core/src/lang/zh-tw.txt
+index b97f6bd..4c75de7 100644
+--- a/crates/core/src/lang/zh-tw.txt
++++ b/crates/core/src/lang/zh-tw.txt
+@@ -554,3 +554,7 @@ km/h = km/h
+ 10 s = 10 秒
+ 20 s = 20 秒
+ Auto = 自動
++Incoming call = 來電
++Active call = 通話中
++Accept = 接聽
++Decline = 拒絕
+diff --git a/crates/core/src/toast.rs b/crates/core/src/toast.rs
+index e05eb59..888bd0e 100644
+--- a/crates/core/src/toast.rs
++++ b/crates/core/src/toast.rs
+@@ -1,5 +1,7 @@
+ //! What a notification says and shows, taken from its original text (XML).
+ 
++pub mod comms;
++
+ /// The words in it, one entry for each piece of text that is not empty.
+ pub fn lines(xml: &str) -> Vec<String> {
+     let mut out = vec![];
+diff --git a/crates/core/src/toast/comms.rs b/crates/core/src/toast/comms.rs
+new file mode 100644
+index 0000000..2adb4a6
+--- /dev/null
++++ b/crates/core/src/toast/comms.rs
+@@ -0,0 +1,144 @@
++//! Local notification metadata only. Never extrapolate a command from message text.
++use super::{attr, end_of_tag};
++
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub enum Kind {
++    Incoming,
++    Active,
++    Message,
++}
++
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub enum Action {
++    Open,
++    Accept,
++    Decline,
++    ReplyOk,
++}
++
++#[derive(Clone, Debug, PartialEq)]
++pub struct Card {
++    pub kind: Kind,
++    actions: Vec<(Action, String)>,
++}
++
++impl Card {
++    pub fn link(&self, action: Action) -> Option<&str> {
++        self.actions.iter().find(|a| a.0 == action).map(|a| a.1.as_str())
++    }
++}
++
++fn service(id: &str, app: &str) -> Option<&'static str> {
++    let id = id.to_ascii_lowercase();
++    let app = app.to_ascii_lowercase();
++    [
++        ("yourphone", "phone link", "ms-phone"),
++        ("phoneexperiencehost", "phone link", "ms-phone"),
++        ("whatsapp", "whatsapp", "whatsapp"),
++        ("discord", "discord", "discord"),
++        ("telegram", "telegram", "tg"),
++        ("msteams", "microsoft teams", "msteams"),
++        ("microsoft.teams", "teams", "msteams"),
++        ("skype", "skype", "skype"),
++        ("zoom", "zoom", "zoommtg"),
++    ].into_iter().find(|(key, name, _)| id.contains(key) || app == *name).map(|s| s.2)
++}
++
++// UserNotificationListener cannot submit another app's background callbacks or textbox.
++// Only an explicit, self-contained protocol button can be delegated to its registered app.
++fn buttons(xml: &str, scheme: &str) -> Vec<(Action, String)> {
++    let mut out = vec![];
++    let Some((_, rest)) = xml.split_once("</visual>") else { return out };
++    let Some((_, rest)) = rest.split_once("<actions") else { return out };
++    let Some((mut rest, _)) = rest.split_once("</actions>") else { return out };
++    while let Some((_, tag)) = rest.split_once("<action") {
++        let Some(end) = end_of_tag(tag) else { break };
++        rest = &tag[end + 1..];
++        let tag = &tag[..end];
++        if !tag.starts_with(char::is_whitespace) || attr(tag, "hint-inputId").is_some()
++            || !attr(tag, "activationType").is_some_and(|t| t.eq_ignore_ascii_case("protocol")) {
++            continue;
++        }
++        let Some(link) = attr(tag, "arguments") else { continue };
++        let Some((prefix, target)) = link.split_once(':') else { continue };
++        if !scheme.eq_ignore_ascii_case(prefix) || target.is_empty() || link.contains(['"', '\\', '{', '}'])
++            || link.chars().any(|c| c.is_control() || c.is_whitespace()) {
++            continue;
++        }
++        let action = match attr(tag, "content").unwrap_or_default().trim().to_ascii_lowercase().as_str() {
++            "answer" | "accept" | "answer call" | "accept call" => Action::Accept,
++            "decline" | "reject" | "decline call" | "reject call" => Action::Decline,
++            "reply ok" | "reply: ok" | "send ok" => Action::ReplyOk,
++            "ok" if target.to_ascii_lowercase().contains("reply") => Action::ReplyOk,
++            _ => continue,
++        };
++        out.push((action, link));
++    }
++    out
++}
++
++pub fn inspect(id: &str, app: &str, title: &str, body: &str, xml: &str) -> Option<Card> {
++    if id.is_empty() {
++        return None;
++    }
++    let scheme = service(id, app)?;
++    let scenario = xml.split_once("<toast").and_then(|(_, t)| attr(&t[..end_of_tag(t)?], "scenario"));
++    let text = format!("{title}\n{body}").to_lowercase();
++    let has = |phrases: &[&str]| phrases.iter().any(|p| text.contains(p));
++    let actions = buttons(xml, scheme);
++    let kind = if has(&["missed call", "call ended", "missed video call", "declined call"]) {
++        Kind::Message
++    } else if has(&["ongoing call", "active call", "call in progress", "in a call", "return to call"]) {
++        Kind::Active
++    } else if scenario.is_some_and(|s| s.eq_ignore_ascii_case("incomingCall"))
++        || actions.iter().any(|a| a.0 == Action::Accept)
++        || has(&["incoming audio call", "incoming call", "incoming voice call", "incoming video call", "is calling", "calling you", "voice call from", "video call from"]) {
++        Kind::Incoming
++    } else {
++        Kind::Message
++    };
++    Some(Card { kind, actions })
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn only_delegate_explicit_sender_protocols() {
++        let xml = r#"<toast scenario="incomingCall"><visual></visual><actions>
++          <action content="Accept" activationType="protocol" arguments="discord://answer/12"/>
++          <action content="Decline" activationType="protocol" arguments="file:///tmp/bad"/>
++          <action content="Reply OK" activationType="background" arguments="private"/>
++        </actions></toast>"#;
++        let card = inspect("com.squirrel.Discord.Discord", "", "Alice", "", xml).unwrap();
++        assert_eq!(card.kind, Kind::Incoming);
++        assert_eq!(card.link(Action::Accept), Some("discord://answer/12"));
++        assert_eq!(card.link(Action::Decline), None);
++        assert_eq!(card.link(Action::ReplyOk), None);
++        assert!(inspect("Calendar", "Calendar", "", "", xml).is_none());
++    }
++
++    #[test]
++    fn private_callbacks_and_inline_inputs_stay_in_the_app() {
++        let xml = r#"<toast><visual></visual><actions>
++            <action content="Reply OK" activationType="protocol" hint-inputId="box" arguments="tg://reply"/>
++            <action content="Accept" activationType="foreground" arguments="tg://answer"/>
++            <action content="Decline" activationType="protocol" arguments="https://example.com"/>
++        </actions></toast>"#;
++        assert!(inspect("Telegram", "", "", "test", xml).unwrap().actions.is_empty());
++        assert!(inspect("", "Discord", "", "incoming call", xml).is_none());
++    }
++
++    #[test]
++    fn local_fallback_and_active_calls() {
++        let kind = |body| inspect("Microsoft.YourPhone_123!App", "", "Alice", body, "").unwrap().kind;
++        assert_eq!(kind("Incoming video call"), Kind::Incoming);
++        assert_eq!(kind("Call in progress"), Kind::Active);
++        assert_eq!(kind("Missed call"), Kind::Message);
++        let xml = r#"<toast><visual></visual><actions><action content="Reply OK" activationType="protocol" arguments="tg://reply?id=1&amp;text=OK"/></actions></toast>"#;
++        let msg = inspect("Telegram", "", "", "hello", xml).unwrap();
++        assert_eq!(msg.link(Action::ReplyOk), Some("tg://reply?id=1&text=OK"));
++        assert!(inspect("WhatsApp", "", "", "hello", xml).unwrap().link(Action::ReplyOk).is_none());
++    }
++}
+diff --git a/crates/platform/src/notify.rs b/crates/platform/src/notify.rs
+index 0560815..abe487c 100644
+--- a/crates/platform/src/notify.rs
++++ b/crates/platform/src/notify.rs
+@@ -2,6 +2,7 @@
+ use crate::sqlite::Db;
+ use crate::Post;
+ use smooth_core::looks::Looks;
++use smooth_core::toast::comms::{inspect, Card};
+ use smooth_core::toast::{face, lines, link, Face};
+ use std::collections::HashSet;
+ use std::ffi::CStr;
+@@ -25,6 +26,7 @@ pub struct Note {
+     pub face: Option<Face>,
+     /// Where a click leads, when the notification says so itself.
+     pub link: Option<String>,
++    pub card: Option<Card>,
+ }
+ #[derive(Clone, Debug, PartialEq)]
+ pub enum Event {
+@@ -69,12 +71,15 @@ fn read(ids: &[u32], known: &[Note]) -> Option<Vec<Note>> {
+         let Some([xml, sender, at]) = db.rows(ONE, *id as i64)?.pop().and_then(|r| <[String; 3]>::try_from(r).ok()) else { continue };
+         let mut lines = lines(&xml);
+         let title = if lines.is_empty() { String::new() } else { lines.remove(0) };
++        let app = known.iter().find(|n| n.aumid == sender).map_or_else(|| crate::apps::sender_name(&sender), |n| n.app.clone());
++        let body = lines.join("\n");
+         out.push(Note {
+             id: *id,
+-            app: known.iter().find(|n| n.aumid == sender).map_or_else(|| crate::apps::sender_name(&sender), |n| n.app.clone()),
++            card: inspect(&sender, &app, &title, &body, &xml),
++            app,
+             aumid: sender,
+             title,
+-            body: lines.join("\n"),
++            body,
+             at: at.parse::<i64>().unwrap_or(0) / 10_000_000 - 11_644_473_600,
+             face: face(&xml),
+             link: link(&xml),
+@@ -96,7 +101,8 @@ fn ask(n: &UserNotification) -> Result<Note> {
+         }
+     }
+     let title = if lines.is_empty() { String::new() } else { lines.remove(0) };
+-    Ok(Note {
++    let mut note = Note {
++        card: None,
+         id: n.Id()?,
+         app: info.as_ref().and_then(|i| i.DisplayInfo().ok()?.DisplayName().ok()).map(|s| s.to_string()).unwrap_or_default(),
+         aumid: info.and_then(|i| i.AppUserModelId().ok()).map(|s| s.to_string()).unwrap_or_default(),
+@@ -105,7 +111,9 @@ fn ask(n: &UserNotification) -> Result<Note> {
+         at: n.CreationTime()?.UniversalTime / 10_000_000 - 11_644_473_600,
+         face: None,
+         link: None,
+-    })
++    };
++    note.card = inspect(&note.aumid, &note.app, &note.title, &note.body, "");
++    Ok(note)
+ }
+ 
+ /// Removing or clearing a notification through the listener does not always take: Windows keeps handing
+@@ -125,7 +133,8 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
+     crate::util::thread("notifications", move || {
+         let Ok(l) = UserNotificationListener::Current() else { return post(Event::Denied) };
+         let allowed = |s: Result<UserNotificationListenerAccessStatus>| s.is_ok_and(|s| s == UserNotificationListenerAccessStatus::Allowed);
+-        if !allowed(l.GetAccessStatus()) && !allowed(l.RequestAccessAsync().and_then(|a| a.join())) {
++        let mut denied = !allowed(l.GetAccessStatus()) && !allowed(l.RequestAccessAsync().and_then(|a| a.join()));
++        if denied {
+             post(Event::Denied);
+         }
+         let mut last: Vec<Note> = vec![];
+@@ -161,9 +170,19 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
+                 continue;
+             }
+             if !allowed(l.GetAccessStatus()) {
++                if !denied {
++                    denied = true;
++                    last.clear();
++                    seen = None;
++                    post(Event::Denied);
++                }
+                 looks.again();
+                 continue;
+             }
++            if denied {
++                denied = false;
++                post(Event::All(vec![], vec![]));
++            }
+             let Ok(list) = l.GetNotificationsAsync(NotificationKinds::Toast).and_then(|a| a.join()) else {
+                 looks.again();
+                 continue;
+@@ -171,7 +190,9 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
+             let ids: Vec<u32> = (&list).into_iter().filter_map(|n| n.Id().ok()).collect();
+             still_gone(&mut gone, &ids, cleared);
+             cleared = false;
+-            if !forced && seen.is_some() && ids.len() == looked.len() && ids.iter().all(|i| looked.contains(i)) {
++            // Some providers update a ringing call in place without changing its id.
++            let has_call = last.iter().any(|n| n.card.as_ref().is_some_and(|c| c.kind != smooth_core::toast::comms::Kind::Message));
++            if !forced && !has_call && seen.is_some() && ids.len() == looked.len() && ids.iter().all(|i| looked.contains(i)) {
+                 continue;
+             }
+             let mut now = match read(&ids, &last) {
+@@ -198,7 +219,15 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
+             now.sort_by_key(|n| std::cmp::Reverse(n.at));
+             let ids: HashSet<u32> = now.iter().map(|n| n.id).collect();
+             // What was there before we started is not news.
+-            let new = seen.as_ref().map_or(vec![], |s| ids.difference(s).copied().collect());
++            let mut new: Vec<_> = seen.as_ref().map_or(vec![], |s| ids.difference(s).copied().collect());
++            for n in &now {
++                use smooth_core::toast::comms::Kind;
++                if n.card.as_ref().is_some_and(|c| c.kind == Kind::Active) && last.iter().any(|old|
++                    old.id == n.id && old.aumid == n.aumid && old.card.as_ref().is_some_and(|c| c.kind == Kind::Incoming)
++                ) {
++                    new.push(n.id);
++                }
++            }
+             seen = Some(ids);
+             if now != last {
+                 last = now.clone();
+diff --git a/crates/shell/src/acts.rs b/crates/shell/src/acts.rs
+index c413777..4612f6d 100644
+--- a/crates/shell/src/acts.rs
++++ b/crates/shell/src/acts.rs
+@@ -211,6 +211,7 @@ impl App {
+                     self.act(Act::Url(link), at);
+                 }
+             }
++            Act::Communicate(id, action) => self.communicate(id, action),
+             Act::NoteOpen(id) => {
+                 let note = self.st.notes.iter().find(|n| n.id == id).or(self.st.toast.as_ref().map(|t| &t.note)).cloned();
+                 self.dismiss(id);
+@@ -483,6 +484,34 @@ impl App {
+             self.close(true);
+         }
+     }
++    fn communicate(&mut self, id: u32, action: smooth_core::toast::comms::Action) {
++        let Some(t) = self.st.toast.as_ref().filter(|t| t.note.id == id && t.until > Instant::now()) else { return };
++        let Some(card) = &t.note.card else { return };
++        let target = card.link(action).map(String::from);
++        let sender = self.st.sender(&t.note);
++        let window = self.st.wins.iter().find(|w| self.st.owner.get(&w.hwnd) == Some(&sender)
++            || (!w.aumid.is_empty() && w.aumid == t.note.aumid)).map(|w| w.hwnd);
++        self.dismiss(id);
++        self.close(false);
++        // Private callbacks and inline reply inputs belong to the sender. Hand off
++        // to its window without simulating keystrokes or assuming the call changed.
++        if target.is_none() {
++            if let Some(w) = window {
++                return wins::activate(w);
++            }
++        }
++        util::thread("notification-action", move || {
++            if target.as_deref().is_some_and(util::open) {
++                return;
++            }
++            if let Some(w) = window {
++                wins::activate(w);
++            } else if !sender.is_empty() {
++                apps::launch(&sender, false);
++            }
++        });
++    }
++
+     fn dismiss(&mut self, id: u32) {
+         if id != 0 {
+             self.to.notes(notify::Cmd::Remove(id));
+diff --git a/crates/shell/src/app.rs b/crates/shell/src/app.rs
+index 3dd9ac7..cb928e5 100644
+--- a/crates/shell/src/app.rs
++++ b/crates/shell/src/app.rs
+@@ -1825,9 +1825,23 @@ impl App {
+             return;
+         }
+         match e {
+-            notify::Event::Denied => self.st.notes_denied = true,
++            notify::Event::Denied => {
++                self.st.notes_denied = true;
++                self.st.notes.clear();
++                if self.st.toast.as_ref().is_some_and(|t| t.note.id != 0) {
++                    self.st.toast = None;
++                }
++            }
+             notify::Event::All(v, new) => {
+                 self.st.notes_denied = false;
++                // A call can end elsewhere before the pill timer runs out.
++                if let Some(t) = self.st.toast.as_mut().filter(|t| t.note.card.is_some()) {
++                    if let Some(n) = v.iter().find(|n| n.id == t.note.id && n.aumid == t.note.aumid) {
++                        t.note = n.clone();
++                    } else {
++                        self.st.toast = None;
++                    }
++                }
+                 self.st.notes = v;
+                 // Pictures of people go when their messages do.
+                 let notes = &self.st.notes;
+@@ -1858,7 +1872,8 @@ impl App {
+             return;
+         }
+         let secs = Duration::from_secs(self.st.cfg.alerts.seconds as u64);
+-        if self.st.cfg.alerts.codes {
++        let call = n.card.as_ref().is_some_and(|c| c.kind != smooth_core::toast::comms::Kind::Message);
++        if self.st.cfg.alerts.codes && !call {
+             if let Some(d) = smooth_core::codes::find(&format!("{}\n{}", n.title, n.body)) {
+                 let from = if n.title.is_empty() { n.app.clone() } else { n.title.clone() };
+                 self.keep(StashKind::Code { code: d.clone(), from: from.clone() });
+@@ -1874,7 +1889,7 @@ impl App {
+     }
+     /// A message of our own.
+     pub fn say(&mut self, title: &str, body: &str) {
+-        let n = notify::Note { id: 0, app: smooth_core::APP.into(), aumid: String::new(), title: title.into(), body: body.into(), at: util::now(), face: None, link: None };
++        let n = notify::Note { id: 0, app: smooth_core::APP.into(), aumid: String::new(), title: title.into(), body: body.into(), at: util::now(), face: None, link: None, card: None };
+         self.st.toast = Some(Toast { note: n, until: Instant::now() + Duration::from_secs(self.st.cfg.alerts.seconds as u64), to: To::Sender });
+         crate::uia::announce(self, &format!("{title} {body}"));
+         self.dirty |= topic::NOTES;
+@@ -1960,7 +1975,7 @@ impl App {
+                 let id = self.st.apps.iter().find(|a| a.target.eq_ignore_ascii_case(&exe)).map_or(exe, |a| a.id.clone());
+                 if !self.st.cfg.alerts.muted.contains(&id) {
+                     let app = self.st.app_name(&id);
+-                    self.toast(notify::Note { id: 0, app, aumid: id, title, body, at: util::now(), face: None, link: None });
++                    self.toast(notify::Note { id: 0, app, aumid: id, title, body, at: util::now(), face: None, link: None, card: None });
+                 }
+             }
+         }
+@@ -2162,6 +2177,10 @@ impl App {
+             self.st.notes.clear();
+             self.st.notes_denied = false;
+         }
++        if !now.alerts.in_pill && self.st.toast.as_ref().is_some_and(|t| t.note.card.is_some()) {
++            self.st.toast = None;
++            self.dirty |= topic::NOTES;
++        }
+         if was.alerts.agents != now.alerts.agents {
+             self.after(Tick::Agents, 0);
+         }
+diff --git a/crates/shell/src/render.rs b/crates/shell/src/render.rs
+index 9e1c238..bf90f9b 100644
+--- a/crates/shell/src/render.rs
++++ b/crates/shell/src/render.rs
+@@ -630,6 +630,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
+         at: utc - ago,
+         face: None,
+         link: None,
++        card: None,
+     };
+     st.notes = vec![
+         note(1, "Mail", "MSEdge", "Olek Kowal", "Are we still on for tomorrow? I can bring the prints.", 240),
+diff --git a/crates/shell/src/state.rs b/crates/shell/src/state.rs
+index 4514b94..a0b9773 100644
+--- a/crates/shell/src/state.rs
++++ b/crates/shell/src/state.rs
+@@ -191,6 +191,7 @@ pub enum Act {
+     TodoDone(usize),
+     TodoDelete(usize),
+     NoteOpen(u32),
++    Communicate(u32, smooth_core::toast::comms::Action),
+     /// Show a thread of T3 Code.
+     Agent(String),
+     NoteDismiss(u32),
+diff --git a/crates/shell/src/views/bar.rs b/crates/shell/src/views/bar.rs
+index 0e6b1a1..bc5177f 100644
+--- a/crates/shell/src/views/bar.rs
++++ b/crates/shell/src/views/bar.rs
+@@ -11,6 +11,8 @@ use smooth_core::feeds::Sky;
+ use smooth_core::i18n::{plural, span, tr, weekday_short};
+ use smooth_core::{rect, Rect};
+ 
++mod comms;
++
+ pub const H: f32 = 40.0;
+ pub const PILL_H: f32 = 46.0;
+ pub const SLOT: f32 = 42.0;
+@@ -116,6 +118,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
+                 (
+                     format!("{}: {}. {}", t.note.app, t.note.title, t.note.body),
+                     match &t.to {
++                        To::Sender if t.note.card.is_some() => Act::Communicate(t.note.id, smooth_core::toast::comms::Action::Open),
+                         To::Sender => Act::NoteOpen(t.note.id),
+                         To::Thread(id) => Act::Agent(id.clone()),
+                         To::Update => Act::Open(What::Update),
+@@ -651,6 +654,9 @@ fn pill(f: &mut Flow, st: &State) {
+         }
+         Pill::Toast => {
+             let Some(Toast { note: n, .. }) = &st.toast else { return };
++            if let Some(card) = &n.card {
++                return comms::draw(f, n, card);
++            }
+             f.gap(16.0);
+             f.add(32.0, |ui, r| match smooth_core::color::Color::parse(&n.body) {
+                 _ if !n.aumid.is_empty() || n.face.is_some() => ui.sender(n, r.center(34.0, 34.0)),
+diff --git a/crates/shell/src/views/bar/comms.rs b/crates/shell/src/views/bar/comms.rs
+new file mode 100644
+index 0000000..c2a807c
+--- /dev/null
++++ b/crates/shell/src/views/bar/comms.rs
+@@ -0,0 +1,69 @@
++use super::Flow;
++use crate::state::Act;
++use crate::ui::g;
++use smooth_core::i18n::tr;
++use smooth_core::rect;
++use smooth_core::toast::comms::{Action, Card, Kind};
++use smooth_platform::notify::Note;
++
++pub(super) fn draw(f: &mut Flow, n: &Note, card: &Card) {
++    let c = f.c;
++    let app = if n.app.is_empty() { &n.aumid } else { &n.app };
++    let title = n.title.to_ascii_lowercase();
++    let name = if card.kind != Kind::Message && matches!(title.as_str(), "incoming call" | "incoming video call" | "active call" | "ongoing call") {
++        n.body.lines().next().filter(|line| !line.is_empty()).unwrap_or(app)
++    } else if n.title.is_empty() {
++        app
++    } else {
++        &n.title
++    };
++    let preview = match card.kind {
++        Kind::Incoming => format!("{} · {app}", tr("Incoming call")),
++        Kind::Active => format!("{} · {app}", tr("Active call")),
++        Kind::Message => n.body.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(64).collect(),
++    };
++    let sub = if preview.is_empty() { app } else { &preview };
++    f.gap(12.0);
++    f.add(34.0, |ui, r| ui.sender(n, r.center(32.0, 32.0)));
++    f.gap(10.0);
++    let w = f.sh.measure(name, 13.5, 600, None).0.max(f.sh.measure(sub, 12.5, 400, None).0).ceil().clamp(118.0, 226.0);
++    f.add(w, |ui, r| {
++        ui.text(name, rect(r.x, 10.0, r.w, 20.0), 13.5, 600, c.text);
++        ui.text(sub, rect(r.x, 31.0, r.w, 18.0), 12.5, 400, c.dim);
++    });
++    f.gap(8.0);
++    let mut button = |glyph, label: &str, color: smooth_core::color::Color, action: Action| {
++        let tip = if card.link(action).is_some() {
++            label.to_string()
++        } else {
++            format!("{} {app} · {label}", tr("Open"))
++        };
++        f.add(36.0, |ui, r| {
++            let b = r.center(32.0, 32.0);
++            ui.p.fill(b, 16.0, color.alpha(0.18));
++            ui.p.icon(glyph, b, 15.0, color);
++            let spot = ui.spot(b, &tip, 16.0, Act::Communicate(n.id, action));
++            spot.tip = Some(tip);
++        });
++    };
++    if card.kind == Kind::Incoming {
++        button('\u{E717}', tr("Accept"), c.good, Action::Accept);
++        button('\u{E778}', tr("Decline"), c.bad, Action::Decline);
++    } else {
++        if card.kind == Kind::Message && card.link(Action::ReplyOk).is_some() {
++            f.add(42.0, |ui, r| {
++                ui.button(r.center(40.0, 30.0), None, "OK", crate::ui::Kind::Primary, Act::Communicate(n.id, Action::ReplyOk));
++            });
++        }
++        // The listener can remove a toast, not mark a conversation read.
++        f.add(36.0, |ui, r| {
++            let tip = format!("{} {app}", tr("Open"));
++            let spot = ui.icon_button(r.center(32.0, 32.0), g::WINDOW, &tip, Act::Communicate(n.id, Action::Open));
++            spot.tip = Some(tip);
++        });
++    }
++    f.add(32.0, |ui, r| {
++        ui.icon_button(r.center(28.0, 28.0), g::CLOSE, tr("Dismiss"), Act::NoteDismiss(n.id)).tip = Some(tr("Dismiss").into());
++    });
++    f.gap(8.0);
++}

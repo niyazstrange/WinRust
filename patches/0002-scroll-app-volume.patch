@@ -1,0 +1,270 @@
+diff --git a/crates/platform/src/audio.rs b/crates/platform/src/audio.rs
+index 679b5a9..3341043 100644
+--- a/crates/platform/src/audio.rs
++++ b/crates/platform/src/audio.rs
+@@ -45,6 +45,7 @@ pub enum Cmd {
+     Device(String),
+     Session(String, f32),
+     SessionMute(String, bool),
++    AppStep(String, Vec<(u32, String)>, i32),
+     /// Keep the per-app list fresh; only while someone is looking at it.
+     Watch(bool),
+ }
+@@ -221,7 +222,13 @@ impl Ears {
+ }
+ 
+ /// Runs until the sender is dropped.
++mod app_step;
++
+ pub fn start(post: Post<Sound>) -> Sender<Cmd> {
++    start_with_badge(post, std::sync::Arc::new(|_| {}))
++}
++
++pub fn start_with_badge(post: Post<Sound>, badge: Post<(String, u8)>) -> Sender<Cmd> {
+     let (tx, rx) = channel();
+     let own = tx.clone();
+     crate::util::thread("sound", move || unsafe {
+@@ -292,6 +299,11 @@ pub fn start(post: Post<Sound>) -> Sender<Cmd> {
+                         }
+                     }
+                 }
++                Cmd::AppStep(id, owners, steps) => {
++                    if let Some(level) = app_step::adjust(&e, owners, *steps) {
++                        badge((id.clone(), level));
++                    }
++                }
+                 Cmd::Watch(w) => watch = *w,
+                 _ => {}
+             }
+diff --git a/crates/platform/src/audio/app_step.rs b/crates/platform/src/audio/app_step.rs
+new file mode 100644
+index 0000000..de1a935
+--- /dev/null
++++ b/crates/platform/src/audio/app_step.rs
+@@ -0,0 +1,93 @@
++//! Runs on the existing MTA audio worker. Never use a process basename as an app identity.
++use super::*;
++use std::collections::HashMap;
++use std::path::Path;
++use windows::Win32::Foundation::CloseHandle;
++use windows::Win32::System::Diagnostics::ToolHelp::*;
++
++fn parents() -> HashMap<u32, u32> {
++    let mut map = HashMap::new();
++    unsafe {
++        let Ok(snapshot) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else { return map };
++        let mut entry = PROCESSENTRY32W { dwSize: size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
++        let mut more = Process32FirstW(snapshot, &mut entry).is_ok();
++        while more {
++            map.insert(entry.th32ProcessID, entry.th32ParentProcessID);
++            more = Process32NextW(snapshot, &mut entry).is_ok();
++        }
++        let _ = CloseHandle(snapshot);
++    }
++    map
++}
++
++fn belongs(owners: &[(u32, String)], pid: u32, exe: &str, tree: &mut Option<HashMap<u32, u32>>) -> bool {
++    if pid == 0 || exe.is_empty() {
++        return false;
++    }
++    if owners.iter().any(|(p, _)| *p == pid) || owners.iter().any(|(_, path)| path.eq_ignore_ascii_case(exe)) {
++        return true;
++    }
++    // Helpers such as steamwebhelper can have a different executable. Require both
++    // ancestry and an installation directory in common, not just a launcher parent.
++    let path = exe.to_lowercase();
++    let mut child = pid;
++    for _ in 0..16 {
++        let Some(&parent) = tree.get_or_insert_with(parents).get(&child) else { break };
++        if parent == 0 || parent == child {
++            break;
++        }
++        if let Some((_, owner)) = owners.iter().find(|(p, _)| *p == parent) {
++            return Path::new(&owner.to_lowercase()).parent().is_some_and(|dir| dir.is_absolute() && Path::new(&path).starts_with(dir));
++        }
++        child = parent;
++    }
++    false
++}
++
++pub(super) fn adjust(e: &IMMDeviceEnumerator, owners: &[(u32, String)], steps: i32) -> Option<u8> {
++    let mut tree = None;
++    let mut level = None;
++    unsafe {
++        // An app may be routed to a non-default output or have several active streams.
++        let devices = e.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE).ok()?;
++        for i in 0..devices.GetCount().ok()? {
++            let Ok(device) = devices.Item(i) else { continue };
++            for (control, volume, exe) in controls(&device).unwrap_or_default() {
++                if control.GetState().ok() != Some(AudioSessionStateActive) {
++                    continue;
++                }
++                let Ok(pid) = control.GetProcessId() else { continue };
++                if !belongs(owners, pid, &exe, &mut tree) {
++                    continue;
++                }
++                let Ok(old) = volume.GetMasterVolume() else { continue };
++                let next = (old + steps as f32 * 0.05).clamp(0.0, 1.0);
++                if volume.SetMasterVolume(next, std::ptr::null()).is_ok() {
++                    if steps > 0 {
++                        let _ = volume.SetMute(false, std::ptr::null());
++                    }
++                    let percent = if volume.GetMute().is_ok_and(|m| m.as_bool()) { 0 } else { (next * 100.0).round() as u8 };
++                    level = Some(percent.max(level.unwrap_or(0)));
++                }
++            }
++        }
++    }
++    level
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn groups_only_related_renderers() {
++        let owners = [(10, r"C:\Steam\steam.exe".into())];
++        let mut tree = Some(HashMap::from([(20, 10), (30, 20)]));
++        assert!(belongs(&owners, 10, "other", &mut tree));
++        assert!(belongs(&owners, 11, r"c:\steam\Steam.EXE", &mut tree));
++        assert!(belongs(&owners, 30, r"C:\Steam\bin\steamwebhelper.exe", &mut tree));
++        assert!(!belongs(&owners, 30, r"C:\SteamOther\game.exe", &mut tree));
++        assert!(!belongs(&owners, 31, r"C:\Steam\bin\steamwebhelper.exe", &mut tree));
++        assert!(!belongs(&owners, 0, "", &mut tree));
++    }
++}
+diff --git a/crates/shell/src/app.rs b/crates/shell/src/app.rs
+index 208c439..3dd9ac7 100644
+--- a/crates/shell/src/app.rs
++++ b/crates/shell/src/app.rs
+@@ -46,6 +46,7 @@ pub enum Tick {
+     Look,
+     Cover,
+     Tip,
++    AppBadge,
+     /// The pointer left a preview.
+     Unhover,
+     /// Nothing has come of what was started.
+@@ -181,6 +182,7 @@ pub struct App {
+     pub switch_cursor: Option<(i32, i32)>,
+     /// Parts of a wheel step not used yet.
+     pub turned: i32,
++    pub app_wheel: (String, i32),
+     pub grab: crate::input::Grab,
+     pub focus_tray: bool,
+     pub focus: Option<(isize, Slot, Place)>,
+@@ -264,7 +266,7 @@ impl App {
+         st.claude_ready = crate::install::claude_ready();
+         st.autostart = crate::install::autostart();
+         let to = Services {
+-            audio: audio::start(link.post(Msg::Sound)),
++            audio: audio::start_with_badge(link.post(Msg::Sound), link.post(Msg::AppVolume)),
+             media: media::start(link.post(Msg::Track), link.post(Msg::Players)),
+             net: net::start(link.post(Msg::Net)),
+             notes: st.cfg.reads_notifications().then(|| notify::start(link.post(Msg::Notes))),
+@@ -298,6 +300,7 @@ impl App {
+             switch_cursor: None,
+             key_used: false,
+             turned: 0,
++            app_wheel: Default::default(),
+             grab: crate::input::Grab::None,
+             focus_tray: false,
+             focus: None,
+@@ -612,6 +615,7 @@ impl App {
+             }
+             Tick::Cover => taskbar::cover_again(),
+             Tick::Tip => self.show_tip(),
++            Tick::AppBadge => self.hide_tip(),
+             Tick::Unhover => {
+                 if self.soft {
+                     self.close(false);
+@@ -945,6 +949,7 @@ impl App {
+                     s.levels(&v, Duration::from_millis(60));
+                 }
+             }
++            Msg::AppVolume((id, percent)) => self.app_badge(&id, percent),
+             Msg::Sound(s) => {
+                 // While a slider is being dragged it knows better.
+                 let mine = matches!(&self.grab, crate::input::Grab::Slide(Slide::Volume | Slide::App(_), ..));
+diff --git a/crates/shell/src/input.rs b/crates/shell/src/input.rs
+index 669cb05..0f07df3 100644
+--- a/crates/shell/src/input.rs
++++ b/crates/shell/src/input.rs
+@@ -266,6 +266,7 @@ impl App {
+                 }
+             }
+         }
++        self.app_wheel = Default::default();
+         self.previews(hit, spot.map(|s| (s.act, s.tip)));
+     }
+ 
+@@ -301,7 +302,8 @@ impl App {
+             self.after(Tick::Tip, rest);
+         }
+     }
+-    fn hide_tip(&mut self) {
++    pub fn hide_tip(&mut self) {
++        self.cancel(Tick::AppBadge);
+         self.cancel(Tick::Tip);
+         if self.shown.tip.take().is_some() {
+             self.dirty |= topic::VIEW;
+@@ -603,10 +605,44 @@ impl App {
+         }
+     }
+ 
++    pub fn app_badge(&mut self, id: &str, percent: u8) {
++        let Some((win, slot @ Slot::Bar(Island::Apps), Some(place))) = self.hover else { return };
++        let Some(n) = self.index(win) else { return };
++        let Some((spot, from)) = self.screens[n].spot(slot, place) else { return };
++        if self.shown.menu.is_some() || !matches!(&spot.act, Act::App(app) if app == id) {
++            return;
++        }
++        if self.soft {
++            self.close(false);
++        }
++        self.cancel(Tick::Tip);
++        self.shown.tip = Some(Panel { what: What::Tip(format!("{percent}%")), monitor: self.screens[n].m.id, from });
++        self.later(Tick::AppBadge, 800);
++        self.dirty |= topic::VIEW;
++    }
++
+     fn wheel(&mut self, h: isize, delta: i32, sx: i32, sy: i32) {
+         let Some(n) = self.index(h) else { return };
+         let (x, y) = self.screens[n].desktop_point(sx, sy);
+-        let Some((slot, _)) = self.screens[n].hit(&self.st, x, y) else { return };
++        let Some((slot, place)) = self.screens[n].hit(&self.st, x, y) else { return };
++        if slot == Slot::Bar(Island::Apps) && self.shown.menu.is_none() && matches!(self.grab, Grab::None) {
++            if let Some(Act::App(id)) = place.and_then(|p| self.screens[n].spot(slot, p)).map(|(s, _)| &s.act) {
++                let monitor = self.screens[n].m.id;
++                if self.st.tasks_on(monitor).iter().any(|t| t.id == *id && !t.windows.is_empty()) {
++                    let owners: Vec<_> = self.st.windows_on(id, monitor).iter().filter(|w| w.pid != 0).map(|w| (w.pid, w.exe.clone())).collect();
++                    if self.app_wheel.0 != *id {
++                        self.app_wheel = (id.clone(), 0);
++                    }
++                    self.app_wheel.1 += delta;
++                    let steps = self.app_wheel.1 / 120;
++                    self.app_wheel.1 %= 120;
++                    if steps != 0 && !owners.is_empty() {
++                        let _ = self.to.audio.send(audio::Cmd::AppStep(id.clone(), owners, steps));
++                    }
++                    return;
++                }
++            }
++        }
+         let bar = matches!(self.screens[n].surface(slot).map(|s| &s.what), Some(What::Island(Island::Pill | Island::Status)));
+         if bar {
+             // Fine wheels send many small steps.
+diff --git a/crates/shell/src/jobs.rs b/crates/shell/src/jobs.rs
+index 5a1731d..f6873e1 100644
+--- a/crates/shell/src/jobs.rs
++++ b/crates/shell/src/jobs.rs
+@@ -27,6 +27,7 @@ pub enum Msg {
+     Players(Vec<os::media::Player>),
+     Levels([f32; os::audio::BANDS]),
+     Sound(os::audio::Sound),
++    AppVolume((String, u8)),
+     Net(os::net::Net),
+     Screens(Vec<os::power::Screen>),
+     Schemes((Option<os::power::Mode>, Vec<os::power::Plan>)),

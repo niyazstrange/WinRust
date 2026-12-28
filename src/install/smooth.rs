@@ -106,7 +106,7 @@ pub(crate) fn sync_smooth_config(explorer_pin: Option<&Path>, restore_explorer_p
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
                 Err(e) => return Err(format!("{}: {e}", cfg.display())),
             };
-            let mut next = configure_search_toml(&disable_updates_toml(&current), ntfs_installed);
+            let mut next = smooth_defaults(&current, ntfs_installed);
             if let Some(exe) = explorer_pin {
                 next = retarget_bar_pins_toml(&next, &exe.to_string_lossy());
             } else if restore_explorer_pin {
