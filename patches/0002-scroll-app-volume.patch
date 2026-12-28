@@ -136,7 +136,7 @@ index 0000000..de1a935
 +    }
 +}
 diff --git a/crates/shell/src/app.rs b/crates/shell/src/app.rs
-index 208c439..3dd9ac7 100644
+index 208c439..d158a53 100644
 --- a/crates/shell/src/app.rs
 +++ b/crates/shell/src/app.rs
 @@ -46,6 +46,7 @@ pub enum Tick {
@@ -172,24 +172,33 @@ index 208c439..3dd9ac7 100644
              grab: crate::input::Grab::None,
              focus_tray: false,
              focus: None,
-@@ -612,6 +615,7 @@ impl App {
+@@ -612,6 +615,10 @@ impl App {
              }
              Tick::Cover => taskbar::cover_again(),
              Tick::Tip => self.show_tip(),
-+            Tick::AppBadge => self.hide_tip(),
++            Tick::AppBadge => {
++                self.st.app_badge = None;
++                self.dirty |= topic::APPS;
++            }
              Tick::Unhover => {
                  if self.soft {
                      self.close(false);
-@@ -945,6 +949,7 @@ impl App {
+@@ -945,6 +952,13 @@ impl App {
                      s.levels(&v, Duration::from_millis(60));
                  }
              }
-+            Msg::AppVolume((id, percent)) => self.app_badge(&id, percent),
++            Msg::AppVolume(level) => {
++                // Wheel input need not be preceded by a move. The worker already
++                // knows which button was hit, even if a preview now has hover.
++                st.app_badge = Some(level);
++                self.later(Tick::AppBadge, 800);
++                self.dirty |= topic::APPS;
++            }
              Msg::Sound(s) => {
                  // While a slider is being dragged it knows better.
                  let mine = matches!(&self.grab, crate::input::Grab::Slide(Slide::Volume | Slide::App(_), ..));
 diff --git a/crates/shell/src/input.rs b/crates/shell/src/input.rs
-index 669cb05..0f07df3 100644
+index 669cb05..a794209 100644
 --- a/crates/shell/src/input.rs
 +++ b/crates/shell/src/input.rs
 @@ -266,6 +266,7 @@ impl App {
@@ -200,36 +209,7 @@ index 669cb05..0f07df3 100644
          self.previews(hit, spot.map(|s| (s.act, s.tip)));
      }
  
-@@ -301,7 +302,8 @@ impl App {
-             self.after(Tick::Tip, rest);
-         }
-     }
--    fn hide_tip(&mut self) {
-+    pub fn hide_tip(&mut self) {
-+        self.cancel(Tick::AppBadge);
-         self.cancel(Tick::Tip);
-         if self.shown.tip.take().is_some() {
-             self.dirty |= topic::VIEW;
-@@ -603,10 +605,44 @@ impl App {
-         }
-     }
- 
-+    pub fn app_badge(&mut self, id: &str, percent: u8) {
-+        let Some((win, slot @ Slot::Bar(Island::Apps), Some(place))) = self.hover else { return };
-+        let Some(n) = self.index(win) else { return };
-+        let Some((spot, from)) = self.screens[n].spot(slot, place) else { return };
-+        if self.shown.menu.is_some() || !matches!(&spot.act, Act::App(app) if app == id) {
-+            return;
-+        }
-+        if self.soft {
-+            self.close(false);
-+        }
-+        self.cancel(Tick::Tip);
-+        self.shown.tip = Some(Panel { what: What::Tip(format!("{percent}%")), monitor: self.screens[n].m.id, from });
-+        self.later(Tick::AppBadge, 800);
-+        self.dirty |= topic::VIEW;
-+    }
-+
+@@ -606,7 +607,25 @@ impl App {
      fn wheel(&mut self, h: isize, delta: i32, sx: i32, sy: i32) {
          let Some(n) = self.index(h) else { return };
          let (x, y) = self.screens[n].desktop_point(sx, sy);
@@ -256,6 +236,14 @@ index 669cb05..0f07df3 100644
          let bar = matches!(self.screens[n].surface(slot).map(|s| &s.what), Some(What::Island(Island::Pill | Island::Status)));
          if bar {
              // Fine wheels send many small steps.
+@@ -615,6 +634,7 @@ impl App {
+             if steps != 0 {
+                 self.turned -= steps * 60;
+                 self.volume(steps);
++                self.st.volume_until = Some(Instant::now() + Duration::from_millis(800));
+             }
+             return;
+         }
 diff --git a/crates/shell/src/jobs.rs b/crates/shell/src/jobs.rs
 index 5a1731d..f6873e1 100644
 --- a/crates/shell/src/jobs.rs
@@ -268,3 +256,75 @@ index 5a1731d..f6873e1 100644
      Net(os::net::Net),
      Screens(Vec<os::power::Screen>),
      Schemes((Option<os::power::Mode>, Vec<os::power::Plan>)),
+diff --git a/crates/shell/src/state.rs b/crates/shell/src/state.rs
+index 4514b94..8f75775 100644
+--- a/crates/shell/src/state.rs
++++ b/crates/shell/src/state.rs
+@@ -375,6 +375,7 @@ pub struct State {
+     pub cover: Option<(Arc<Pixels>, Rc<Bitmap>, Option<Color>)>,
+     pub levels: [f32; os::audio::BANDS],
+     pub sound: os::audio::Sound,
++    pub app_badge: Option<(String, u8)>,
+     pub mixer: bool,
+     pub net: os::net::Net,
+     pub battery: Option<os::power::Battery>,
+@@ -465,6 +466,7 @@ impl State {
+             cover: None,
+             levels: Default::default(),
+             sound: Default::default(),
++            app_badge: None,
+             mixer: false,
+             net: Default::default(),
+             battery: None,
+diff --git a/crates/shell/src/ui.rs b/crates/shell/src/ui.rs
+index 1eea527..0ff784b 100644
+--- a/crates/shell/src/ui.rs
++++ b/crates/shell/src/ui.rs
+@@ -138,6 +138,7 @@ pub enum Drawn {
+     Icon(Rc<Bitmap>, f32),
+     /// Name to take a letter from while there is no icon.
+     Letter(String),
++    Volume(u8),
+     Dot(Color),
+     /// The mark of Start.
+     Mark,
+@@ -147,6 +148,7 @@ impl PartialEq for Drawn {
+         match (self, o) {
+             (Drawn::Icon(a, x), Drawn::Icon(b, y)) => Rc::ptr_eq(a, b) && x == y,
+             (Drawn::Letter(a), Drawn::Letter(b)) => a == b,
++            (Drawn::Volume(a), Drawn::Volume(b)) => a == b,
+             (Drawn::Dot(a), Drawn::Dot(b)) => a == b,
+             (Drawn::Mark, Drawn::Mark) => true,
+             _ => false,
+@@ -404,6 +406,14 @@ pub fn draw_sprite(p: &Painter, c: &Palette, d: &Drawn, r: Rect) {
+     match d {
+         Drawn::Icon(b, o) => p.image_fit(b, r, *o),
+         Drawn::Letter(n) => letter(p, c, n, r),
++        Drawn::Volume(level) => {
++            p.fill(r, 11.0, c.accent);
++            if *level == 0 {
++                p.icon(g::MUTE, r, 14.0, c.on_accent);
++            } else {
++                p.text(&format!("{level}%"), r, Ui::style(11.5, 600, c.on_accent, Align::Center));
++            }
++        }
+         Drawn::Dot(col) => p.fill(r, r.h / 2.0, *col),
+         // Four drops around a point.
+         Drawn::Mark => {
+diff --git a/crates/shell/src/views/bar.rs b/crates/shell/src/views/bar.rs
+index 0e6b1a1..13634f8 100644
+--- a/crates/shell/src/views/bar.rs
++++ b/crates/shell/src/views/bar.rs
+@@ -480,6 +480,12 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
+             s.tip = Some(name.clone());
+             s.drag = Some(t.id.clone());
+             s.pic = s.drag.clone();
++            // Repaint the icon sprite itself, above the bar and inside its slot.
++            // Keep the same key, hit target and hover lens as the normal icon.
++            if let Some((_, level)) = st.app_badge.as_ref().filter(|(id, _)| id == &t.id && !t.windows.is_empty()) {
++                ui.out.sprites.push(Sprite { key: t.id.clone(), r: r.center(38.0, 24.0), draw: Drawn::Volume(*level), magnify: true });
++                return;
++            }
+             let icon = rect(r.cx() - icon / 2.0, r.cy() - icon / 2.0 - 1.0, icon, icon);
+             let key = st.cfg.bar.icons.get(&t.id).unwrap_or(&t.id);
+             let draw = match ui.st.icon(key) {

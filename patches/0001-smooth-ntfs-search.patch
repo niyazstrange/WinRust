@@ -518,6 +518,67 @@ index 3b4a6fa..a11cecf 100644
 + "log",
 + "simd-adler32",
 +]
+diff --git a/crates/core/src/search.rs b/crates/core/src/search.rs
+index ff503d0..59078c8 100644
+--- a/crates/core/src/search.rs
++++ b/crates/core/src/search.rs
+@@ -1,5 +1,56 @@
+ //! Ranking for Start and Alt+Tab: accent-blind, forgiving, and fast enough to run on every key.
+ 
++/// Rank before the pipe reply is cut down to eight. Keep the service order
++/// within each tier, and don't let Start Menu shortcuts duplicate app results.
++pub fn ntfs_score(query: &str, name: &str) -> i32 {
++    let q = query.trim().to_lowercase();
++    let file = name.to_lowercase();
++    let (stem, ext) = file.rsplit_once('.').unwrap_or((&file, ""));
++    if file == q {
++        1100
++    } else if !ext.is_empty() && (q == ext || q.strip_prefix('.') == Some(ext)) {
++        860
++    } else if ext == "lnk" || ext == "url" {
++        61
++    } else if stem == q {
++        910
++    } else {
++        100
++    }
++}
++
++/// Preserve the best hit and stable order within each group. Reserve up to
++/// three of Start's seven rows for files and two for apps when both exist.
++pub fn balance<T>(rows: &mut [T], is_file: impl Fn(&T) -> bool, is_app: impl Fn(&T) -> bool) {
++    if !rows.iter().any(&is_file) || !rows.iter().any(&is_app) {
++        return;
++    }
++    for (end, files, needed) in [(2, false, 1), (3, true, 1), (4, false, 2), (5, true, 2), (7, true, 3)] {
++        if rows.len() <= end {
++            break;
++        }
++        let matches = |r: &T| if files { is_file(r) } else { is_app(r) };
++        if rows[..end].iter().filter(|r| matches(r)).count() < needed {
++            if let Some(i) = rows[end..].iter().position(matches) {
++                rows[end - 1..=end + i].rotate_right(1);
++            }
++        }
++    }
++}
++
++#[test]
++fn crowded_start_keeps_both_sources() {
++    assert!(ntfs_score("winrust", "WinRust.zip") > ntfs_score("winrust", "WinRust.lnk"));
++    assert!(ntfs_score(".ZIP", "file.zip") > ntfs_score(".zip", "file.zip.bak"));
++    assert!(ntfs_score("x.exe", "X.EXE") > ntfs_score(".exe", "X.EXE"));
++    for mut rows in [*b"aaaaaaa123", *b"1234567aaa"] {
++        balance(&mut rows, u8::is_ascii_digit, u8::is_ascii_alphabetic);
++        assert!(rows[..7].iter().filter(|x| x.is_ascii_digit()).count() >= 3);
++        assert!(rows[..7].iter().filter(|x| x.is_ascii_alphabetic()).count() >= 2);
++        assert_eq!(rows.iter().copied().filter(u8::is_ascii_digit).take(3).collect::<Vec<_>>(), b"123");
++    }
++}
++
+ pub fn fold(c: char) -> char {
+     match c.to_lowercase().next().unwrap_or(c) {
+         'ą' | 'á' | 'à' | 'â' | 'ä' | 'ã' | 'å' | 'ă' => 'a',
 diff --git a/crates/platform/Cargo.toml b/crates/platform/Cargo.toml
 index 9ab88f8..eaba0c4 100644
 --- a/crates/platform/Cargo.toml
@@ -528,13 +589,16 @@ index 9ab88f8..eaba0c4 100644
  windows-collections.workspace = true
 +winrust-common = { path = "../../../../common" }
 diff --git a/crates/platform/src/files.rs b/crates/platform/src/files.rs
-index 7926d64..9b9adda 100644
+index 7926d64..5632b65 100644
 --- a/crates/platform/src/files.rs
 +++ b/crates/platform/src/files.rs
-@@ -10,6 +10,33 @@ pub struct Hit {
+@@ -8,6 +8,35 @@ pub struct Hit {
+     pub name: String,
+     pub path: String,
      pub folder: bool,
- }
- 
++    pub ntfs_score: Option<i32>,
++}
++
 +/// None selects Windows Search. An installed but still indexing service owns even an empty reply.
 +pub fn ntfs(query: &str, max: usize) -> Option<Vec<Hit>> {
 +    use std::path::Path;
@@ -547,24 +611,32 @@ index 7926d64..9b9adda 100644
 +        return Some(vec![]);
 +    }
 +    // Same trusted per-drive pipes, exclusions, ranking and pins as rs-launcher.
-+    let hits = search::ask_all(query)
-+        .into_iter()
++    let mut paths = search::ask_all(query);
++    paths.sort_by_cached_key(|p| std::cmp::Reverse(smooth_core::search::ntfs_score(query, p.rsplit('\\').next().unwrap_or(p))));
++    let hits = paths.into_iter()
 +        .filter_map(|path| {
 +            let p = Path::new(&path);
 +            if !p.is_absolute() {
 +                return None;
 +            }
 +            let name = p.file_name()?.to_string_lossy().into_owned();
-+            Some(Hit { name, folder: p.is_dir(), path })
++            Some(Hit { ntfs_score: Some(smooth_core::search::ntfs_score(query, &name)), name, folder: p.is_dir(), path })
 +        })
 +        .take(max)
 +        .collect();
 +    Some(hits)
-+}
-+
+ }
+ 
  /// Files and folders under the user's profile whose name contains every word of `query`.
- pub fn search(query: &str, max: usize) -> Result<Vec<Hit>> {
-     let Some((home, names)) = home().zip(names(query)) else { return Ok(vec![]) };
+@@ -52,7 +81,7 @@ fn find(dir: &str, filter: &str, max: usize) -> Result<Vec<Hit>> {
+     let items = dir.CreateItemQueryWithOptions(&o)?.GetItemsAsync(0, max as u32)?.join()?;
+     Ok(items
+         .into_iter()
+-        .filter_map(|i| Some(Hit { name: i.Name().ok()?.to_string(), path: i.Path().ok()?.to_string(), folder: i.IsOfType(StorageItemTypes::Folder).unwrap_or(false) }))
++        .filter_map(|i| Some(Hit { ntfs_score: None, name: i.Name().ok()?.to_string(), path: i.Path().ok()?.to_string(), folder: i.IsOfType(StorageItemTypes::Folder).unwrap_or(false) }))
+         .filter(|h| !h.path.is_empty() && !OF_NO_USE.iter().any(|p| h.path.contains(p)))
+         .collect())
+ }
 diff --git a/crates/platform/src/util.rs b/crates/platform/src/util.rs
 index d78c3ab..6ffad84 100644
 --- a/crates/platform/src/util.rs
@@ -595,3 +667,36 @@ index 380cf07..5a1731d 100644
          let mut hits = os::files::search(&query, MAX).unwrap_or_default();
          if current() {
              link.send(Msg::Files(query.clone(), hits.clone()));
+diff --git a/crates/shell/src/search.rs b/crates/shell/src/search.rs
+index 759ab9d..508133c 100644
+--- a/crates/shell/src/search.rs
++++ b/crates/shell/src/search.rs
+@@ -89,7 +89,7 @@ pub fn pins_changed(st: &mut State) {
+ }
+ pub fn file_hit(f: &smooth_platform::files::Hit) -> Hit {
+     let dir = std::path::Path::new(&f.path).parent().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
+-    let mut h = hit(&f.name, &dir, IconRef::File(f.path.clone()), if f.folder { tr("Folder") } else { tr("File") }, Act::Url(f.path.clone()), 60);
++    let mut h = hit(&f.name, &dir, IconRef::File(f.path.clone()), if f.folder { tr("Folder") } else { tr("File") }, Act::Url(f.path.clone()), f.ntfs_score.unwrap_or(60));
+     h.more = vec![(g::FOLDER, tr("Show in folder"), Act::Reveal(f.path.clone())), (g::COPY, tr("Copy the path"), Act::Copy(f.path.clone()))];
+     h
+ }
+@@ -164,7 +164,9 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
+     v
+ }
+ pub fn sort(v: &mut [Hit]) {
+-    v.sort_by(|a, b| b.score.cmp(&a.score).then(a.title.len().cmp(&b.title.len())));
++    let ntfs = |h: &Hit| matches!(h.icon, IconRef::File(_)) && h.score > 60;
++    v.sort_by_key(|h| (std::cmp::Reverse(h.score), if ntfs(h) { 0 } else { h.title.len() }));
++    search::balance(v, ntfs, |h| matches!(h.act, Act::Launch(_)));
+ }
+ /// Recompute search results after the app list changed, keeping file hits that arrived earlier.
+ pub fn refresh(st: &State, query: &str, previous: &[Hit]) -> Vec<Hit> {
+@@ -253,7 +255,7 @@ mod tests {
+     fn refresh_drops_uninstalled_apps_and_keeps_files() {
+         let mut st = state();
+         let mut prev = results(&st, "notep");
+-        prev.push(file_hit(&smooth_platform::files::Hit { name: "notes.txt".into(), path: r"C:\notes.txt".into(), folder: false }));
++        prev.push(file_hit(&smooth_platform::files::Hit { name: "notes.txt".into(), path: r"C:\notes.txt".into(), folder: false, ntfs_score: None }));
+         st.apps.retain(|a| a.id != "notepad");
+         let after = refresh(&st, "notep", &prev);
+         assert!(!after.iter().any(|h| matches!(&h.act, Act::Launch(id) if id == "notepad")));

@@ -168,6 +168,10 @@ pub(super) unsafe fn on_timer(h: HWND, wp: WPARAM) -> Option<LRESULT> {
                 if listing::pictures::has_pending() { listing::pictures::drain(h); }
                 if thumbicons::has_pending() { thumbicons::drain(h); }
                 if rowicons::has_pending() { rowicons::drain(h); }
+                if ui::rdp_changed() {
+                    ui::nav_refresh();
+                    if showing_drives() { reload_kept(h); }
+                }
                 refresh_if_changed(h);
                 return Some(0);
             }
