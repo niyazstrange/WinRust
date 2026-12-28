@@ -11,7 +11,8 @@ This repository (`niyazstrange/WinRust-Smooth`) is a personal **GPL-3.0** mashup
 2. **File Search — WinRust NTFS Search wins**
    - WinRust's NTFS Search (`rs.exe` / `rs-launcher.exe`) remains the default search provider, with a Start Menu shortcut (`WinRust Search`) and `Alt+Space` hotkey.
    - Windows Search (`WSearch`) stays disabled when `rust-search` is installed (unless the user explicitly keeps it on).
-   - Smooth's `[search] files` (which queries the disabled Windows Search index) is set to `false` when `rust-search` is installed with `WSearch` off, and `rs-launcher` yields `Win+S`/`Win+R` while `smooth.exe` is running so Smooth owns `Win`, `Win+V`, `Alt+Tab`, and `Win+S` without conflict. `Win+Shift+S` stays with Windows.
+   - On `main` (after PR #9), the installer keeps Smooth's `[search] files` enabled when `rust-search` is installed, even with `WSearch` off. Smooth Start queries the WinRust NTFS index via its per-drive named pipes; if `rs.exe` is absent, Smooth falls back to its original Windows Search provider.
+   - `rs-launcher` yields `Win+S`/`Win+R` while `smooth.exe` is running so Smooth owns `Win`, `Win+V`, `Alt+Tab`, and `Win+S` without conflict. `Win+Shift+S` stays with Windows.
    - `third_party/smooth` does not manage or re-enable `WSearch`; its only `SearchHost` references are window-filter exclusions in `crates/platform/src/wins.rs`.
 
 3. **Auto-Updates — `niyazstrange/WinRust-Smooth` Releases only**
