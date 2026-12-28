@@ -1,2 +1,5 @@
 # The mod store signs the exact bytes GitHub serves: no line-ending conversion in mods/
 mods/** -text
+
+# Smooth uses LF even on Windows. Empty context lines in a patch carry a space.
+patches/*.patch text eol=lf whitespace=-blank-at-eol

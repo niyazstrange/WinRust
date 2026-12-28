@@ -70,6 +70,16 @@ pub(crate) fn disable_updates_toml(text: &str) -> String {
     set_toml_section_bool(text, "general", "updates", false)
 }
 
+/// Migrate older WinRust installs that turned file search off with WSearch.
+/// Without rs.exe, leave the user's Windows Search preference alone.
+pub(crate) fn configure_search_toml(text: &str, ntfs_installed: bool) -> String {
+    if ntfs_installed {
+        set_toml_section_bool(text, "search", "files", true)
+    } else {
+        text.to_string()
+    }
+}
+
 /// Verifies `[general]` explicitly contains `updates = false`.
 pub(crate) fn has_general_updates_false(text: &str) -> bool {
     let mut in_general = false;
@@ -257,10 +267,18 @@ mod tests {
     }
 
     #[test]
-    fn sets_search_files_false_without_clobbering_general() {
-        let src = "[general]\nupdates = false\n\n[search]\nfiles = true\nrecent = true\n";
-        let got = set_toml_section_bool(src, "search", "files", false);
-        assert_eq!(got, "[general]\nupdates = false\n\n[search]\nfiles = false\nrecent = true\n");
+    fn ntfs_enables_files_and_preserves_other_settings() {
+        let src = "[general]\r\nupdates = false\r\n\r\n[search]\r\nfiles = false\r\nrecent = true\r\n";
+        let got = configure_search_toml(src, true);
+        assert_eq!(got, src.replace("files = false", "files = true"));
+        assert_eq!(configure_search_toml(&got, true), got);
+        assert_eq!(configure_search_toml(src, false), src);
+    }
+
+    #[test]
+    fn ntfs_adds_missing_search_section_only_when_installed() {
+        assert_eq!(configure_search_toml("", true), "[search]\nfiles = true\n");
+        assert_eq!(configure_search_toml("", false), "");
     }
 
     #[test]
