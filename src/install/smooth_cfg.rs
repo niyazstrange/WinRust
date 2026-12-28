@@ -84,14 +84,20 @@ pub(crate) fn smooth_defaults(text: &str, ntfs_installed: bool) -> String {
     let mut next = configure_search_toml(&disable_updates_toml(text), ntfs_installed);
     for (section, key, value) in [
         ("general", "size", r#""small""#),
-        ("look", "theme", r#""dark""#),
+        ("look", "theme", r#""auto""#),
         ("look", "glass", r#""live""#),
         ("look", "tint", "0.68"),
         ("bar", "icon_size", "22.0"),
-        ("bar", "magnify", "false"),
+        ("bar", "magnify", "true"),
         ("bar", "labels", "false"),
     ] {
-        next = set_key(&next, section, key, value, true);
+        let filled = set_key(&next, section, key, value, true);
+        // A pre-existing shared tint is a user preference for both modes.
+        next = if key == "tint" && filled != next {
+            set_key(&filled, "look", "light_tint", "0.24", true)
+        } else {
+            filled
+        };
     }
     next
 }
@@ -122,22 +128,31 @@ mod tests {
     use super::*;
 
     #[test]
-    fn fresh_dark_glass_preset() {
+    fn fresh_adaptive_glass_preset() {
         let got = smooth_defaults("", true);
         assert!(got.contains("[general]\nupdates = false\nsize = \"small\""));
-        assert!(got.contains("[look]\ntheme = \"dark\"\nglass = \"live\"\ntint = 0.68"));
-        assert!(got.contains("[bar]\nicon_size = 22.0\nmagnify = false\nlabels = false"));
+        assert!(got.contains("[look]\ntheme = \"auto\"\nglass = \"live\"\ntint = 0.68\nlight_tint = 0.24"));
+        assert!(got.contains("[bar]\nicon_size = 22.0\nmagnify = true\nlabels = false"));
         assert!(got.contains("[search]\nfiles = true"));
         assert_eq!(smooth_defaults(&got, true), got);
     }
 
     #[test]
     fn preserves_custom_visuals_and_fills_missing_keys() {
-        let src = "[general]\r\nsize = 'large'\r\nupdates = true\r\n[look] # custom\r\ntheme = 'light'\r\ntint = 0.4\r\n[bar]\r\nicon_size = 30.0\r\nlabels = true\r\n[search]\r\nfiles = false\r\n";
+        let src = "[general]\r\nsize = 'large'\r\nupdates = true\r\n[look] # custom\r\ntheme = 'light'\r\ntint = 0.4\r\n[bar]\r\nicon_size = 30.0\r\nmagnify = false\r\nlabels = true\r\n[search]\r\nfiles = false\r\n";
         let got = smooth_defaults(src, true);
         assert_eq!(got, src.replace("updates = true", "updates = false").replace("files = false", "files = true")
-            .replace("[bar]", "glass = \"live\"\r\n[bar]").replace("[search]", "magnify = false\r\n[search]"));
+            .replace("[bar]", "glass = \"live\"\r\n[bar]"));
         assert_eq!(smooth_defaults(&got, false), got);
+    }
+
+    #[test]
+    fn existing_modes_and_light_opacity_win() {
+        let got = smooth_defaults("[look]\ntheme = 'dark'\nlight_tint = 0.52\n[bar]\nmagnify = false\n", false);
+        assert!(got.contains("theme = 'dark'\nlight_tint = 0.52"));
+        assert!(got.contains("magnify = false"));
+        assert!(!got.contains("light_tint = 0.24"));
+        assert!(!got.contains("[search]"));
     }
 
     #[test]
