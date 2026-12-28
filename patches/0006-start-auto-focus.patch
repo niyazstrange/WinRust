@@ -1,0 +1,55 @@
+diff --git a/crates/shell/src/app.rs b/crates/shell/src/app.rs
+index ba131bb..a1c6457 100644
+--- a/crates/shell/src/app.rs
++++ b/crates/shell/src/app.rs
+@@ -1681,6 +1681,11 @@ impl App {
+         if fresh || was {
+             self.prepare(&what);
+         }
++        // Start can reopen on another monitor without rebuilding its draft.
++        // Bind input on every open, before the first WM_CHAR or IME event.
++        if what == What::Start {
++            self.set_field(Some(Field::Search));
++        }
+         self.dirty |= topic::VIEW;
+         // A game can keep recentering the pointer until it loses foreground focus.
+         let switcher = what == What::Switcher;
+@@ -1692,6 +1697,9 @@ impl App {
+                         self.before = front;
+                     }
+                     win::focus(h);
++                } else if what == What::Start {
++                    // The input window can already be foreground without owning the keyboard.
++                    win::focus_input(h);
+                 }
+                 if switcher && wins::foreground() == h {
+                     win::release_cursor();
+@@ -1716,7 +1724,6 @@ impl App {
+             What::Start => {
+                 self.st.drafts.insert(Field::Search, TextBox::default());
+                 (self.st.results, self.st.selected) = (vec![], 0);
+-                self.set_field(Some(Field::Search));
+                 self.refresh_apps();
+                 if self.st.cfg.search.recent {
+                     jobs::recent(&self.link);
+diff --git a/crates/shell/src/win.rs b/crates/shell/src/win.rs
+index 64c71cb..d7a4013 100644
+--- a/crates/shell/src/win.rs
++++ b/crates/shell/src/win.rs
+@@ -415,9 +415,14 @@ pub fn release_cursor() {
+ }
+ /// Take the keyboard.
+ pub fn focus(h: isize) {
++    smooth_platform::util::foreground(hwnd(h));
++    focus_input(h);
++}
++pub fn focus_input(h: isize) {
+     unsafe {
+-        smooth_platform::util::foreground(hwnd(h));
+-        let _ = SetFocus(Some(hwnd(h)));
++        if GetFocus() != hwnd(h) {
++            let _ = SetFocus(Some(hwnd(h)));
++        }
+     }
+ }
+ pub fn held(k: VIRTUAL_KEY) -> bool {
