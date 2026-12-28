@@ -5,7 +5,8 @@ pub use super::wallpaper_we::defview_proc;
 use std::cell::Cell;
 use windows_sys::Win32::Graphics::Gdi::{BeginPaint, EndPaint, FillRect, HDC, PAINTSTRUCT, ScreenToClient};
 
-const WPE_FAST_POLLS: u8 = 20;
+// 120 x 150 ms = 18 s: Wallpaper Engine's startup after logon often takes longer than 3 s (#3766).
+const WPE_FAST_POLLS: u8 = 120;
 
 pub unsafe fn spawn_workerw(h: HWND) {
     ensure_wpe_pair();
@@ -120,8 +121,7 @@ pub unsafe fn check_live(h: HWND, list: HWND) {
     scan_live_host(ww, h, &mons, &mut live, &mut cutouts, &mut screens);
     scan_live_host(WPE_ADOPTED.get() as HWND, h, &mons, &mut live, &mut cutouts, &mut screens);
     scan_live_host(h, h, &mons, &mut live, &mut cutouts, &mut screens);
-    // Only keep the 150ms fast-poll timer active during the short settle window after spawn_workerw;
-    // timer 7 (2s) still catches late Wallpaper Engine startups without waking the CPU at 150ms forever.
+    // Keep the 150ms fast poll during the logon window; timer 7 (2s) catches a much later startup.
     if WPE_ADOPTED.get() != 0 {
         WPE_POLL_LEFT.set(0);
     } else if WPE_POLL_LEFT.get() > 0 {
@@ -140,67 +140,8 @@ pub unsafe fn erase(dc: HDC, _h: HWND) -> bool {
     if bmp != 0 { wall::paint(dc, bmp, cw, ch); true } else { false }
 }
 
-/// Route context-menu keys on the desktop's native list without intercepting the rename editor.
-pub unsafe fn context_key(msg: &MSG) -> bool {
-    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{VK_APPS, VK_F10, VK_SHIFT};
-    let down = matches!(msg.message, WM_KEYDOWN | WM_SYSKEYDOWN);
-    if !down && !matches!(msg.message, WM_KEYUP | WM_SYSKEYUP) { return false; }
-    let vk = msg.wParam as u16;
-    if vk != VK_APPS && !(vk == VK_F10 && GetKeyState(VK_SHIFT as i32) < 0) { return false; }
-
-    let list = ST.with_borrow(|st| st.list);
-    let desktop = GetParent(list);
-    if msg.hwnd != list && msg.hwnd != desktop { return false; }
-    if down && msg.lParam & (1 << 30) == 0 {
-        SendMessageW(desktop, WM_CONTEXTMENU, msg.hwnd as usize, -1);
-    }
-    true
-}
-
-/// The desktop's own context menu. An empty click is not an item click even if a previous selection remains.
-pub unsafe fn context_menu(h: HWND, list: HWND, lp: LPARAM) {
-    use windows_sys::Win32::Graphics::Gdi::ClientToScreen;
-    let (row, at) = if lp == -1 {
-        let mut row = -1;
-        if IsWindowVisible(list) != 0 {
-            row = put(list, LVM_GETNEXTITEM, usize::MAX, (LVNI_FOCUSED | LVNI_SELECTED) as isize);
-            if row < 0 { row = put(list, LVM_GETNEXTITEM, usize::MAX, LVNI_SELECTED as isize); }
-        }
-        let mut rc = RECT { left: LVIR_LABEL as i32, ..Default::default() };
-        let mut at = POINT { x: desk_sides().0 + ui::sc(12), y: desk_top() };
-        if row >= 0 && put(list, LVM_GETITEMRECT, row as usize, &mut rc as *mut _ as isize) != 0 {
-            at = POINT { x: rc.left, y: rc.bottom };
-            ClientToScreen(list, &mut at);
-        } else {
-            ClientToScreen(h, &mut at);
-        }
-        (row, at)
-    } else {
-        let at = POINT { x: lp as i16 as i32, y: (lp >> 16) as i16 as i32 };
-        let mut hit = LVHITTESTINFO { pt: at, ..Default::default() };
-        ScreenToClient(list, &mut hit.pt);
-        let row = if IsWindowVisible(list) != 0 {
-            let index = put(list, LVM_HITTEST, 0, &mut hit as *mut _ as isize);
-            if hit.flags & (LVHT_ONITEMICON | LVHT_ONITEMLABEL | LVHT_ONITEMSTATEICON) != 0 { index } else { -1 }
-        } else { -1 };
-        (row, at)
-    };
-    if row < 0 {
-        bg_menu(h, Some(at));
-    } else if let Some(name) = ST.with_borrow(|st| st.rows.get(row as usize).map(|r| r.name.clone())).filter(|n| is_special_row(n)) {
-        // the namespace rows and the home folder: the Shell's own menu on the address; the bin's "properties" answers from ShellExecuteEx (#1106)
-        if let Ok(sh::MenuChoice::Custom(MENU_PROPERTIES)) = sh::show(h, &[PathBuf::from(&name)], &[], Some(at), false) { properties(&PathBuf::from(&name)); }
-    } else {
-        if put(list, LVM_GETITEMSTATE, row as usize, LVIS_SELECTED as isize) == 0 {
-            let mut item = LVITEMW { stateMask: LVIS_SELECTED | LVIS_FOCUSED, ..Default::default() };
-            put(list, LVM_SETITEMSTATE, usize::MAX, &item as *const _ as isize);
-            item.state = LVIS_SELECTED | LVIS_FOCUSED;
-            put(list, LVM_SETITEMSTATE, row as usize, &item as *const _ as isize);
-        }
-        let (_, dir, paths) = selected();
-        if !paths.is_empty() { item_menu(h, &dir, &paths, Some(at)); }
-    }
-}
+mod context;
+pub use context::{context_key, context_menu};
 
 /// WorkerW without a wallpaper in it shows the picture wallpaper, like the desktop behind it.
 pub unsafe extern "system" fn workerw_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -231,6 +172,7 @@ pub unsafe extern "system" fn workerw_proc(h: HWND, m: u32, wp: WPARAM, lp: LPAR
 thread_local! {
     static LIST_OFFSET: Cell<(i32, i32)> = const { Cell::new((0, 0)) };
     static CHECK_WORK_AREA: Cell<bool> = const { Cell::new(true) };
+    static LAST_WORK_AREAS: std::cell::RefCell<Vec<RECT>> = const { std::cell::RefCell::new(Vec::new()) };
     static WPE_POLL_LEFT: Cell<u8> = const { Cell::new(0) };
 }
 
@@ -250,13 +192,27 @@ fn work_bounds(areas: &[RECT], width: i32, height: i32) -> RECT {
     b
 }
 
+fn current_areas(vx: i32, vy: i32) -> Vec<RECT> {
+    let mut monitors = super::wall::monitors(vx, vy);
+    monitors.sort_by_key(|m| (m.left, m.top) != (-vx, -vy));
+    monitors.iter().map(|m| work_area(*m, (vx, vy))).collect()
+}
+
+fn same_rect(a: RECT, b: RECT) -> bool {
+    (a.left, a.top, a.right, a.bottom) == (b.left, b.top, b.right, b.bottom)
+}
+
+fn placement_matches(last: &[RECT], now: &[RECT], actual: RECT, width: i32, height: i32) -> bool {
+    last.len() == now.len() && last.iter().zip(now).all(|(&a, &b)| same_rect(a, b))
+        && same_rect(work_bounds(now, width, height), actual)
+}
+
 // Keep the bounding window and the native ListView's individual placement areas in sync.
 // A shared top inset alone cannot represent a left bar next to a bottom bar.
 pub fn place_list(list: HWND) {
     let (vx, vy, width, height) = virt();
-    let mut monitors = super::wall::monitors(vx, vy);
-    monitors.sort_by_key(|m| (m.left, m.top) != (-vx, -vy));
-    let mut areas: Vec<_> = monitors.iter().map(|m| work_area(*m, (vx, vy))).collect();
+    let mut areas = current_areas(vx, vy);
+    LAST_WORK_AREAS.with_borrow_mut(|last| last.clone_from(&areas));
     let b = work_bounds(&areas, width, height);
     LIST_OFFSET.set((b.left, b.top));
     unsafe { MoveWindow(list, b.left, b.top, b.right - b.left, b.bottom - b.top, 1) };
@@ -274,9 +230,36 @@ pub fn place_list(list: HWND) {
 pub fn work_area_changed() { CHECK_WORK_AREA.set(true); }
 
 pub fn check_work_area(list: HWND) {
-    if !CHECK_WORK_AREA.get() || list.is_null() || DRAG_FROM.get().is_some() { return; }
+    if list.is_null() || DRAG_FROM.get().is_some() || RENAMING.load(Relaxed) { return; }
+    // The bar can finish resizing after the last display notification. The grid pitch
+    // may already be correct while the native list still clips the last row of labels.
+    if !CHECK_WORK_AREA.get() {
+        let (vx, vy, width, height) = virt();
+        let areas = current_areas(vx, vy);
+        let mut r = RECT::default();
+        if areas.is_empty() || unsafe { GetWindowRect(list, &mut r) } == 0 { return; }
+        let actual = RECT { left: r.left - vx, top: r.top - vy, right: r.right - vx, bottom: r.bottom - vy };
+        if LAST_WORK_AREAS.with_borrow(|last| placement_matches(last, &areas, actual, width, height)) { return; }
+    }
     CHECK_WORK_AREA.set(false);
     super::place_desk_list(list);
+}
+
+#[test]
+fn late_bar_resize_recovers_even_if_the_grid_pitch_or_union_is_unchanged() {
+    let old = RECT { left: 0, top: 0, right: 1920, bottom: 984 };
+    let new = RECT { bottom: 1032, ..old };
+    assert!(!placement_matches(&[old], &[new], old, 1920, 1080));
+    assert!(!placement_matches(&[new], &[new], old, 1920, 1080));
+    assert!(placement_matches(&[new], &[new], new, 1920, 1080));
+    let right = RECT { left: 1920, top: 0, right: 4480, bottom: 1440 };
+    let union = RECT { left: 0, ..right };
+    assert!(!placement_matches(&[old, right], &[new, right], union, 4480, 1440));
+    assert!(placement_matches(&[new, right], &[new, right], union, 4480, 1440));
+    for moved in [RECT { top: 48, ..new }, RECT { left: 48, ..new }, RECT { right: 1872, ..new }] {
+        assert!(!placement_matches(&[new], &[moved], new, 1920, 1080));
+        assert!(placement_matches(&[moved], &[moved], moved, 1920, 1080));
+    }
 }
 
 #[test]

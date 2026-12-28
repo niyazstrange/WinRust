@@ -45,6 +45,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
+          fetch-depth: 2
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: |
@@ -56,6 +57,12 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Check Traditional Chinese labels and placeholders
         run: python -X utf8 scripts/check-zh-tw.py
+      - name: Check Simplified Chinese placeholders and shortcuts
+        run: python -X utf8 scripts/check-zh-cn.py
+      - name: Self-check of the ADR-0001 check
+        run: python -X utf8 scripts/test_check_adr_lines.py
+      - name: Self-check of developer release publishing logic
+        run: python -B -X utf8 scripts/test_dev_publish.py
       - name: Check ADR-0001 300-line file ceiling
         run: python -X utf8 scripts/check-adr-lines.py
       - name: Build all (build-plugins.ps1 applies patches/*.patch in name order on x64)

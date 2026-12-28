@@ -1,6 +1,11 @@
 use super::*;
-use super::rules::{back_to_own_window, left_for_real};
+use super::rules::{back_to_own_window, cloaked_on_other_desktop, left_for_real};
 use windows_sys::Win32::Graphics::Dwm::DWMWA_CLOAKED;
+
+unsafe fn dwm_cloaked(w: HWND) -> u32 {
+    let mut cloaked = 0u32;
+    if DwmGetWindowAttribute(w, DWMWA_CLOAKED as u32, &mut cloaked as *mut _ as *mut _, 4) == 0 { cloaked } else { 0 }
+}
 
 /// How long `fg` has held the front, when it is an ordinary shown window of another program than `w`.
 unsafe fn front_of_another_program(w: HWND, fg: HWND) -> Option<u64> {
@@ -63,11 +68,9 @@ unsafe fn covered_on_monitor(w: HWND, bar: HWND, monitor: RECT) -> bool {
         if above == bar || second::is_bar(above) || IsWindowVisible(above) == 0 || IsIconic(above) != 0 {
             continue;
         }
-        let mut cloaked = 0u32;
-        DwmGetWindowAttribute(above, DWMWA_CLOAKED as u32, &mut cloaked as *mut _ as *mut _, 4);
         // Use the visible frame so a resize border on the next screen does not count.
         let mut overlap: RECT = zeroed();
-        if cloaked != 0 || IntersectRect(&mut overlap, &snap::frame(above), &monitor) == 0 {
+        if dwm_cloaked(above) != 0 || IntersectRect(&mut overlap, &snap::frame(above), &monitor) == 0 {
             continue;
         }
         let owned = GetWindow(above, GW_OWNER) == w || GetAncestor(above, GA_ROOTOWNER) == w;
@@ -94,17 +97,15 @@ pub(crate) unsafe fn fullscreen_monitors(bar: HWND) -> Vec<[i32; 4]> {
         }
         held.retain(|&h| {
             let w = h as HWND;
-            let mut cloaked = 0u32;
             if IsWindow(w) == 0 || IsWindowVisible(w) == 0 || IsIconic(w) != 0 {
                 return false;
             }
-            DwmGetWindowAttribute(w, DWMWA_CLOAKED as u32, &mut cloaked as *mut _ as *mut _, 4);
             let mon = MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST);
             let mut mi: MONITORINFO = zeroed();
             mi.cbSize = size_of::<MONITORINFO>() as u32;
             if GetMonitorInfoW(mon, &mut mi) == 0 { return false; }
             let m = mi.rcMonitor;
-            let keep = cloaked == 0 && window_covers_monitor(w, m, GetWindowLongW(w, GWL_STYLE) as u32, IsZoomed(w) != 0)
+            let keep = dwm_cloaked(w) == 0 && window_covers_monitor(w, m, GetWindowLongW(w, GWL_STYLE) as u32, IsZoomed(w) != 0)
                 && keeps_fullscreen(w == fg, desktop, mon == fg_mon,
                     w != fg && (desktop || mon != fg_mon) && covered_on_monitor(w, bar, m));
             if keep {
@@ -131,7 +132,7 @@ fn is_capture_overlay(ex: u32) -> bool {
 /// The monitor the foreground window covers whole, if it covers one.
 pub(super) unsafe fn fg_covers(bar: HWND) -> Option<RECT> {
     let fg = GetForegroundWindow();
-    if fg.is_null() || fg == bar || IsWindowVisible(fg) == 0 {
+    if fg.is_null() || fg == bar || IsWindowVisible(fg) == 0 || dwm_cloaked(fg) != 0 {
         return None;
     }
     let mut mi: MONITORINFO = zeroed();
@@ -143,6 +144,7 @@ pub(super) unsafe fn fg_covers(bar: HWND) -> Option<RECT> {
     // while it comes back, and so does any Direct3D game Windows itself reports as fullscreen.
     let mut quns = 0;
     if windows_sys::Win32::UI::Shell::SHQueryUserNotificationState(&mut quns) >= 0 && quns == 3 {
+        if window_covers_monitor(fg, m, GetWindowLongW(fg, GWL_STYLE) as u32, IsZoomed(fg) != 0) { super::shrunk::note_fullscreen(fg); }
         return Some(m); // QUNS_RUNNING_D3D_FULL_SCREEN
     }
     if IsIconic(fg) != 0 {
@@ -182,6 +184,7 @@ pub(super) unsafe fn fg_covers(bar: HWND) -> Option<RECT> {
     if fs {
         FS_WND.set(fg as isize);
         FS_MON.set(Some([m.left, m.top, m.right, m.bottom]));
+        super::shrunk::note_fullscreen(fg);
     } else if fg as isize == FS_WND.get() && style & WS_CAPTION == WS_CAPTION {
         FS_MON.set(None);
     }
@@ -208,6 +211,11 @@ pub(super) unsafe fn fs_settled(now_fs: bool) -> bool {
     let fg = GetForegroundWindow();
     if !w.is_null() && (IsWindow(w) == 0 || (fg == w && IsIconic(w) == 0 && !bare(GetWindowLongW(w, GWL_STYLE) as u32))) {
         FS_OFF.set(0);
+        return false;
+    }
+    // Switching to another virtual desktop cloaks the fullscreen window on the previous desktop (#3990): no wait.
+    if !w.is_null() && cloaked_on_other_desktop(dwm_cloaked(w)) {
+        FS_WND.set(0); FS_MON.set(None); FS_OFF.set(0);
         return false;
     }
     // minimized or hidden, and another program's window has held the front for a moment: the user left it, no waiting (a
@@ -243,59 +251,9 @@ pub(super) unsafe fn fs_settled(now_fs: bool) -> bool {
     false
 }
 
-/// A window with no frame left at all, neither a title nor a sizing border. Maximized and as big as the monitor it is
-/// an app in full screen: Chromium browsers and some players stay "maximized" when their video takes the screen,
-/// and they take off both. An app that is frameless by design keeps the sizing border while it is merely maximized.
-pub(crate) fn bare(style: u32) -> bool {
-    style & WS_CAPTION != WS_CAPTION && style & WS_THICKFRAME == 0
-}
-
-/// Does `w` cover whole the monitor it is on (a fullscreen game, video or viewer)?
-/// Fails closed (returns true) if monitor info cannot be queried during a display mode switch.
-pub(crate) unsafe fn covers_own_monitor(w: HWND) -> bool {
-    let mut mi: MONITORINFO = zeroed();
-    mi.cbSize = size_of::<MONITORINFO>() as u32;
-    if GetMonitorInfoW(MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST), &mut mi) == 0 { return true; }
-    window_covers_monitor(w, mi.rcMonitor, GetWindowLongW(w, GWL_STYLE) as u32, IsZoomed(w) != 0)
-}
-
-unsafe fn window_covers_monitor(w: HWND, monitor: RECT, style: u32, zoomed: bool) -> bool {
-    if zoomed && !bare(style) {
-        return false;
-    }
-    let mut outer: RECT = zeroed();
-    if GetWindowRect(w, &mut outer) == 0 {
-        return false;
-    }
-    covers_monitor(outer, monitor, style & WS_CAPTION == WS_CAPTION, zoomed, || {
-        let mut client: RECT = zeroed();
-        let mut origin = POINT { x: 0, y: 0 };
-        if GetClientRect(w, &mut client) == 0 || ClientToScreen(w, &mut origin) == 0 {
-            return None;
-        }
-        Some(RECT { left: origin.x, top: origin.y, right: origin.x + client.right, bottom: origin.y + client.bottom })
-    })
-}
-
-/// A framed maximized window overhangs the monitor (#88), and a non-zoomed framed window filling `rcWork == rcMonitor`
-/// under auto-hide has Win10 DWM side borders (`-7`/`-8`) with its title bar still on screen. A windowed game that
-/// pushed its title bar above the screen overhangs the top more than the sides (`top_over > left_over`) and its client
-/// area itself covers the monitor.
-pub(crate) fn covers_monitor(outer: RECT, monitor: RECT, caption: bool, zoomed: bool, client: impl FnOnce() -> Option<RECT>) -> bool {
-    let covers = |r: RECT| r.left <= monitor.left && r.top <= monitor.top && r.right >= monitor.right && r.bottom >= monitor.bottom;
-    if !covers(outer) || (caption && zoomed) {
-        return false;
-    }
-    if caption {
-        let left_over = (monitor.left - outer.left).max(0);
-        let top_over = (monitor.top - outer.top).max(0);
-        if left_over > 1 || top_over > 1 {
-            return top_over > left_over && client().is_some_and(covers);
-        }
-        return client().is_none_or(covers);
-    }
-    true
-}
+mod geometry;
+pub(crate) use geometry::{bare, covers_monitor, covers_own_monitor};
+use geometry::window_covers_monitor;
 
 #[cfg(test)]
 mod cover_tests {

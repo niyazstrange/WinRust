@@ -203,6 +203,7 @@ pub(crate) fn smooth_install() -> Result<(), String> {
             WARN.lock().unwrap().push(t!(
                 "задача smooth не создана: запуск через Run",
                 "smooth task was not created: it starts via Run",
+                zh: "未创建 smooth 计划任务，将通过 Run 注册表项启动",
                 tw: "未建立 smooth 排程工作：它將透過 Run 機碼啟動",
                 uk: "завдання smooth не створено: запуск через Run",
                 es: "no se creó la tarea smooth: se inicia mediante Run"

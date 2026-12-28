@@ -66,6 +66,7 @@ function Assert-FileHash([string]$FilePath, [string]$ExpectedHash, [string]$Labe
 function Get-InstalledTargets([string]$Pf) {
     # Matches src/update/release_targets.rs 1:1.
     $map = [ordered]@{
+        'winrust-dev-dl.exe' = @(Join-Path $Pf 'WinRust\winrust-dev-dl.exe')
         'smooth.exe'         = @(Join-Path $Pf 'topbar\smooth.exe')
         'topbar.exe'         = @(Join-Path $Pf 'topbar\topbar.exe')
         'reshell.exe'        = @(Join-Path $Pf 'topbar\reshell.exe')

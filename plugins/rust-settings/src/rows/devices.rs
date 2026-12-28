@@ -45,6 +45,63 @@ fn portal_row() -> Row {
     )
 }
 
+fn adapter_status_row(guid: String, up: bool) -> Row {
+    let label = if up {
+        t!(
+            "Состояние подключения…",
+            "Connection status…",
+            ar: "حالة الاتصال…",
+            ja: "接続の状態…",
+            pt: "Status da conexão…",
+            zh: "连接状态…",
+            cs: "Stav připojení…",
+            es: "Estado de la conexión…",
+            de: "Verbindungsstatus …",
+            fr: "État de la connexion…",
+            tr: "Bağlantı durumu…",
+            tw: "連線狀態…",
+            ko: "연결 상태…",
+            uk: "Стан підключення…",
+            pl: "Stan połączenia…"
+        )
+    } else {
+        t!(
+            "Свойства адаптера…",
+            "Adapter properties…",
+            ar: "خصائص المحوّل…",
+            ja: "アダプターのプロパティ…",
+            pt: "Propriedades do adaptador…",
+            zh: "适配器属性…",
+            cs: "Vlastnosti adaptéru…",
+            es: "Propiedades del adaptador…",
+            de: "Adaptereigenschaften …",
+            fr: "Propriétés de la carte…",
+            tr: "Bağdaştırıcı özellikleri…",
+            tw: "介面卡內容…",
+            ko: "어댑터 속성…",
+            uk: "Властивості адаптера…",
+            pl: "Właściwości karty…"
+        )
+    };
+    Row::Item(label.into(), String::new(), Cmd::AdapterStatus(guid, up))
+}
+
+fn push_adapter_rows(rows: &mut Vec<Row>, adapters: Vec<net::Adapter>, expanded: Option<&str>) {
+    for a in adapters {
+        let open = expanded == Some(a.name.as_str());
+        let details = if open { a.details() } else { vec![] };
+        let guid = a.guid.clone();
+        let up = a.up;
+        rows.push(Row::Adapter(a, open));
+        if open {
+            rows.extend(details.into_iter().map(|(l, v)| Row::Info(l, v)));
+            if net::status::is_braced_guid(&guid) {
+                rows.push(adapter_status_row(guid, up));
+            }
+        }
+    }
+}
+
 fn push_wifi_rows(rows: &mut Vec<Row>, networks: Vec<wifi::Net>, has_portal: bool) {
     for n in networks.into_iter().take(12) {
         let connected = n.connected;
@@ -69,12 +126,8 @@ pub(crate) fn network_rows() -> Vec<Row> {
     }
     let multi_ad = adapters.len() > 1;
     let dns_hint = net::dns::selected_adapter_from(&adapters).map(|ad| net::dns::preset_hint(ad, !multi_ad));
-    for a in adapters {
-        let open = EXPANDED.with_borrow(|e| e.as_deref() == Some(a.name.as_str()));
-        let details = if open { a.details() } else { vec![] };
-        rows.push(Row::Adapter(a, open));
-        rows.extend(details.into_iter().map(|(l, v)| Row::Info(l, v)));
-    }
+    let expanded = EXPANDED.with_borrow(|e| e.clone());
+    push_adapter_rows(&mut rows, adapters, expanded.as_deref());
     if let Some(hint) = dns_hint {
         rows.push(Row::Header("DNS".into()));
         if multi_ad {
@@ -199,53 +252,20 @@ pub(crate) fn sound_rows() -> Vec<Row> {
             rows.push(Row::Cycle(t!("Устройство вывода", "Output device", ja: "出力デバイス", pt: "Dispositivo de saída", zh: "输出设备", es: "Dispositivo de salida", de: "Ausgabegerät", fr: "Périphérique de sortie", tr: "Çıkış aygıtı", tw: "輸出裝置", ko: "출력 장치", uk: "Пристрій виводу", ar: "جهاز الإخراج", pl: "Urządzenie wyjściowe").into(), String::new, Op::AppOut(pid)));
         }
     }
+    push_advanced_sound_rows(&mut rows);
     rows
 }
 
-pub(crate) fn power_rows() -> Vec<Row> {
-    let head = |s: &str| Row::Header(s.into());
-    [
-        vec![
-            head(t!("Питание", "Power", ar: "الطاقة", ja: "電源", pt: "Energia", zh: "电源", es: "Energía", de: "Energie", fr: "Alimentation", tr: "Güç", tw: "電源", ko: "전원", uk: "Живлення", pl: "Zasilanie")),
-            Row::Cycle(t!("Батарея", "Battery", ar: "البطارية", ja: "バッテリー", pt: "Bateria", zh: "电池", es: "Batería", de: "Akku", fr: "Batterie", tr: "Pil", tw: "電池", ko: "배터리", uk: "Батарея", pl: "Bateria").into(), power::battery_text, Op::Nop),
-            Row::Cycle(t!("Схема питания", "Power plan", ar: "خطة الطاقة", ja: "電源プラン", pt: "Plano de energia", zh: "电源计划", es: "Plan de energía", de: "Energiesparplan", fr: "Mode de gestion de l’alimentation", tr: "Güç planı", tw: "電源計畫", ko: "전원 관리 옵션", uk: "Схема живлення", pl: "Plan zasilania").into(), power::plan_text, Op::Plan),
-            Row::Cycle(t!("Режим питания", "Power mode", ar: "وضع الطاقة", ja: "電源モード", pt: "Modo de energia", zh: "电源模式", cs: "Režim napájení", es: "Modo de energía", de: "Energiemodus", fr: "Mode d’alimentation", tr: "Güç modu", tw: "電源模式", ko: "전원 모드", uk: "Режим живлення", pl: "Tryb zasilania").into(), power_mode::text, if power_mode::choosable() { Op::PowerMode } else { Op::Nop }),
-            Row::Cycle(t!("Отключать экран через", "Turn screen off after", ar: "إيقاف تشغيل الشاشة بعد", ja: "ディスプレイの電源を切るまでの時間", pt: "Desligar a tela após", zh: "在此时间后关闭屏幕", es: "Apagar la pantalla después de", de: "Bildschirm ausschalten nach", fr: "Éteindre l’écran après", tr: "Ekranı şu süre sonra kapat", tw: "關閉螢幕時間", ko: "화면 끄기", uk: "Вимикати екран через", pl: "Wyłącz ekran po").into(), screen_text, Op::Screen),
-            Row::Cycle(t!("Переходить в сон через", "Sleep after", ar: "السكون بعد", ja: "スリープするまでの時間", pt: "Suspender após", zh: "在此时间后进入睡眠", es: "Suspender después de", de: "Energiesparmodus nach", fr: "Mise en veille après", tr: "Şu süre sonra uykuya geç", tw: "進入睡眠時間", ko: "절전 모드 전환", uk: "Переходити в сон через", pl: "Uśpij po").into(), sleep_text, Op::Sleep),
-        ],
-        power::saver_at().map_or_else(Vec::new, |_| vec![
-            Row::Cycle(t!("Включать экономию энергии при заряде", "Turn energy saver on at battery level", ar: "تشغيل موفّر الطاقة عند مستوى بطارية", ja: "省エネを自動的にオンにするバッテリー残量", pt: "Ativar a economia de energia com a bateria em", cs: "Zapnout spořič energie při úrovni baterie", es: "Activar el modo ahorro con la batería al", de: "Energiesparmodus einschalten bei Akkustand", tr: "Enerji tasarrufunu şu pil düzeyinde aç", tw: "電量低於此值時開啟省電模式", ko: "에너지 절약 모드를 켤 배터리 수준", zh: "电量低于此值时开启节能模式", fr: "Activer l’économiseur d’énergie à partir de", uk: "Вмикати енергозбереження за рівня заряду", pl: "Włącz oszczędzanie energii przy poziomie baterii").into(), power::saver_text, Op::SaverAt),
-        ]),
-        power::lid_actions().map_or_else(Vec::new, |actions| vec![
-            Row::Cycle(t!("Действие при закрытии крышки (от батареи)", "Lid close action (on battery)", ar: "إجراء إغلاق الغطاء (على البطارية)", ja: "カバーを閉じたときの動作（バッテリー使用時）", pt: "Ação ao fechar a tampa (na bateria)", cs: "Akce při zavření víka (na baterii)", es: "Acción al cerrar la tapa (con batería)", de: "Aktion beim Zuklappen (Akkubetrieb)", tr: "Kapak kapatma eylemi (pilde)", tw: "闔上蓋子時的動作（使用電池）", ko: "덮개를 닫을 때 수행할 작업(배터리 사용)", zh: "合上盖子时的操作（使用电池）", fr: "Action à la fermeture du capot (sur batterie)", uk: "Дія під час закриття кришки (від батареї)", pl: "Działanie po zamknięciu pokrywy (bateria)").into(), || power::lid_text(true), Op::Lid { battery: true, actions }),
-            Row::Cycle(t!("Действие при закрытии крышки (от сети)", "Lid close action (plugged in)", ar: "إجراء إغلاق الغطاء (عند التوصيل بالكهرباء)", ja: "カバーを閉じたときの動作（電源接続時）", pt: "Ação ao fechar a tampa (na tomada)", cs: "Akce při zavření víka (při napájení ze sítě)", es: "Acción al cerrar la tapa (con corriente)", de: "Aktion beim Zuklappen (Netzbetrieb)", tr: "Kapak kapatma eylemi (prize takılı)", tw: "闔上蓋子時的動作（接通電源）", ko: "덮개를 닫을 때 수행할 작업(전원 연결)", zh: "合上盖子时的操作（接通电源）", fr: "Action à la fermeture du capot (sur secteur)", uk: "Дія під час закриття кришки (від мережі)", pl: "Działanie po zamknięciu pokrywy (zasilacz)").into(), || power::lid_text(false), Op::Lid { battery: false, actions }),
-        ]),
-        vec![
-            head(t!("Хранилище", "Storage", ar: "التخزين", ja: "ストレージ", pt: "Armazenamento", zh: "存储", es: "Almacenamiento", de: "Speicher", fr: "Stockage", tr: "Depolama", tw: "儲存空間", uk: "Сховище", pl: "Pamięć masowa")),
-            toggle_row(t!("Контроль памяти (автоочистка)", "Storage Sense (auto cleanup)", ar: "مستشعر التخزين (التنظيف التلقائي)", ja: "ストレージ センサー (自動クリーンアップ)", pt: "Sensor de Armazenamento (limpeza automática)", zh: "存储感知（自动清理）", es: "Sensor de almacenamiento (limpieza automática)", de: "Speicheroptimierung (automatische Bereinigung)", fr: "Storage Sense (nettoyage automatique)", tr: "Akıllı Depolama (otomatik temizlik)", tw: "儲存空間感知器（自動清理）", uk: "Контроль пам'яті (автоочищення)", pl: "Czujnik pamięci (automatyczne czyszczenie)"), STORAGE_SENSE, "01", 1, 0),
-        ],
-        power::drives()
-            .into_iter()
-            .map(|(l, free, total)| {
-                // "Drive C: · Samsung SSD 990 PRO 2TB · SSD": the disk's model and type when Windows reports them
-                let drive = drive_name(l);
-                let label = match disk::text(l, total) {
-                    Some(d) => format!("{drive} · {d}"),
-                    None => drive,
-                };
-                Row::Info(label, tf!("{} свободно из {}", "{} free of {}", ar: "{} حرة من {}", ja: "{} 空き / {}", pt: "{} livres de {}", zh: "{} 可用，共 {}", es: "{} libres de {}", de: "{} frei von {}", fr: "{} libres sur {}", tr: "{} boş / {} toplam", tw: "可用 {}，共 {}", uk: "{} вільно з {}", pl: "{} wolne z {}", power::size(free), power::size(total)))
-            })
-            .collect(),
-        vec![
-            head(t!("Очистка диска", "Disk cleanup", ar: "تنظيف القرص", ja: "ディスク クリーンアップ", pt: "Limpeza de disco", zh: "磁盘清理", es: "Limpieza de disco", de: "Datenträgerbereinigung", fr: "Nettoyage de disque", tr: "Disk temizleme", tw: "磁碟清理", uk: "Очищення диска", pl: "Oczyszczanie dysku")),
-            Row::Item(t!("Временные файлы (старше суток)", "Temporary files (older than a day)", ar: "الملفات المؤقتة (الأقدم من يوم)", ja: "一時ファイル (1 日以上前)", pt: "Arquivos temporários (com mais de um dia)", zh: "临时文件（超过一天）", es: "Archivos temporales (de más de un día)", de: "Temporäre Dateien (älter als ein Tag)", fr: "Fichiers temporaires (de plus d’un jour)", tr: "Geçici dosyalar (bir günden eski)", tw: "暫存檔案（超過一天）", uk: "Тимчасові файли (старші за добу)", pl: "Pliki tymczasowe (starsze niż dzień)").into(), ext::temp_text(), Cmd::CleanTemp),
-            Row::Item(t!("Корзина", "Recycle Bin", ar: "سلة المحذوفات", ja: "ごみ箱", pt: "Lixeira", zh: "回收站", es: "Papelera de reciclaje", de: "Papierkorb", fr: "Corbeille", tr: "Geri Dönüşüm Kutusu", tw: "資源回收筒", ko: "휴지통", uk: "Кошик", pl: "Kosz").into(), ext::bin_text(), Cmd::EmptyBin),
-        ],
-    ]
-    .into_iter()
-    .flatten()
-    .collect()
+fn push_advanced_sound_rows(rows: &mut Vec<Row>) {
+    rows.extend([
+        Row::Header(t!("Дополнительно", "Advanced", ar: "متقدم", ja: "詳細設定", pt: "Avançado", zh: "高级", cs: "Pokročilé", es: "Avanzado", de: "Erweitert", fr: "Avancé", tr: "Gelişmiş", tw: "進階", ko: "고급", uk: "Додатково", pl: "Zaawansowane").into()),
+        Row::Item(t!("Дополнительные параметры звука…", "More sound settings…", ar: "المزيد من إعدادات الصوت…", ja: "サウンドの詳細設定…", pt: "Mais configurações de som…", zh: "更多声音设置…", cs: "Další nastavení zvuku…", es: "Más opciones de configuración de sonido…", de: "Weitere Soundeinstellungen …", fr: "Autres paramètres audio…", tr: "Diğer ses ayarları…", tw: "更多音效設定…", ko: "기타 소리 설정…", uk: "Додаткові параметри звуку…", pl: "Więcej ustawień dźwięku…").into(), "mmsys.cpl".into(), Cmd::ControlApplet("mmsys.cpl")),
+        Row::Item(t!("Параметры звука Windows…", "Windows sound settings…", ar: "إعدادات الصوت في Windows…", ja: "Windows のサウンド設定…", pt: "Configurações de som do Windows…", zh: "Windows 声音设置…", cs: "Nastavení zvuku Windows…", es: "Configuración de sonido de Windows…", de: "Windows-Soundeinstellungen …", fr: "Paramètres audio de Windows…", tr: "Windows ses ayarları…", tw: "Windows 音效設定…", ko: "Windows 소리 설정…", uk: "Параметри звуку Windows…", pl: "Ustawienia dźwięku Windows…").into(), String::new(), Cmd::NativeSettings(winrust_common::settings::native_uri("sound"))),
+    ]);
 }
+
+mod power_page;
+pub(crate) use power_page::power_rows;
 
 pub(crate) fn bt_rows() -> Vec<Row> {
     let s = bt::state();
@@ -263,7 +283,7 @@ pub(crate) fn bt_rows() -> Vec<Row> {
         }
         rows.push(head(t!("Устройства поблизости", "Nearby devices", ar: "الأجهزة القريبة", ja: "近くのデバイス", pt: "Dispositivos próximos", zh: "附近的设备", es: "Dispositivos cercanos", de: "Geräte in der Nähe", fr: "Appareils à proximité", tr: "Yakındaki aygıtlar", tw: "附近的裝置", uk: "Пристрої поблизу", pl: "Urządzenia w pobliżu")));
         rows.push(Row::Item(t!("Найти устройства", "Find devices", ar: "البحث عن الأجهزة", ja: "デバイスを検索", pt: "Procurar dispositivos", zh: "查找设备", es: "Buscar dispositivos", de: "Geräte suchen", fr: "Rechercher des appareils", tr: "Aygıtları bul", tw: "尋找裝置", uk: "Знайти пристрої", pl: "Znajdź urządzenia").into(), if s.scanning { t!("поиск…", "searching…", ar: "جارٍ البحث…", ja: "検索中…", pt: "procurando…", zh: "正在搜索…", es: "buscando…", de: "Suche läuft …", fr: "recherche…", tr: "aranıyor…", tw: "正在搜尋…", uk: "пошук…", pl: "wyszukiwanie…").into() } else { String::new() }, Cmd::BtScan));
-        for d in s.nearby.iter().filter(|d| !s.paired.iter().any(|p| p.id == d.id)) {
+        for d in s.nearby.iter().filter(|d| !s.paired.iter().any(|p| p.same_device(d))) {
             rows.push(Row::Item(d.name.clone(), t!("Сопрячь", "Pair", ar: "إقران", ja: "ペアリング", pt: "Parear", zh: "配对", es: "Emparejar", de: "Koppeln", fr: "Associer", tr: "Eşleştir", tw: "配對", uk: "Сполучити", pl: "Sparuj").into(), Cmd::BtPair(d.id.clone())));
         }
         // Explorer's tray icon for this is gone without Explorer (#341)
@@ -314,5 +334,43 @@ mod tests {
         push_wifi_rows(&mut without_portal, vec![wifi_net(true), wifi_net(false)], false);
         assert_eq!(without_portal.len(), 2);
         assert!(without_portal.iter().all(|r| !matches!(r, Row::Item(_, _, Cmd::Portal))));
+    }
+
+    #[test]
+    fn push_advanced_sound_rows_exposes_control_panel_and_native_sound_settings() {
+        let mut rows = vec![];
+        push_advanced_sound_rows(&mut rows);
+        assert_eq!(rows.len(), 3);
+        assert!(matches!(rows[0], Row::Header(_)));
+        assert!(matches!(rows[1], Row::Item(_, ref val, Cmd::ControlApplet("mmsys.cpl")) if val == "mmsys.cpl"));
+        assert!(matches!(rows[2], Row::Item(_, _, Cmd::NativeSettings("ms-settings:sound"))));
+    }
+
+    #[test]
+    fn push_adapter_rows_adds_status_action_only_when_expanded_with_valid_guid() {
+        let mut collapsed = vec![];
+        push_adapter_rows(&mut collapsed, vec![adapter(false, true, Some(true))], None);
+        assert_eq!(collapsed.len(), 1);
+        assert!(matches!(collapsed[0], Row::Adapter(_, false)));
+
+        let mut expanded_up = vec![];
+        push_adapter_rows(&mut expanded_up, vec![adapter(false, true, Some(true))], Some("Net"));
+        assert!(matches!(
+            expanded_up.last(),
+            Some(Row::Item(_, v, Cmd::AdapterStatus(g, true))) if v.is_empty() && g == "{00000000-0000-0000-0000-000000000001}"
+        ));
+
+        let mut expanded_down = vec![];
+        push_adapter_rows(&mut expanded_down, vec![adapter(false, false, None)], Some("Net"));
+        assert!(matches!(
+            expanded_down.last(),
+            Some(Row::Item(_, v, Cmd::AdapterStatus(g, false))) if v.is_empty() && g == "{00000000-0000-0000-0000-000000000001}"
+        ));
+
+        let mut bad_guid = adapter(false, true, Some(true));
+        bad_guid.guid = "not-a-guid".into();
+        let mut expanded_bad = vec![];
+        push_adapter_rows(&mut expanded_bad, vec![bad_guid], Some("Net"));
+        assert!(expanded_bad.iter().all(|r| !matches!(r, Row::Item(_, _, Cmd::AdapterStatus(..)))));
     }
 }
