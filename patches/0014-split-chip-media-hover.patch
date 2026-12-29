@@ -1,0 +1,138 @@
+diff --git a/crates/shell/src/input.rs b/crates/shell/src/input.rs
+index 7f593bc..d0ca216 100644
+--- a/crates/shell/src/input.rs
++++ b/crates/shell/src/input.rs
+@@ -4,7 +4,7 @@ use crate::app::{App, Tick};
+ use crate::overlay::{Cargo, Panel, Side, Slot};
+ use crate::state::*;
+ use crate::surface::{Place, Poke};
+-use crate::ui::Role;
++use crate::ui::{Role, Spot};
+ use crate::uia::Ask;
+ use crate::views::topic;
+ use crate::win::{self, Button, Ev};
+@@ -270,23 +270,23 @@ impl App {
+             self.turned = 0;
+         }
+         self.app_wheel = Default::default();
+-        self.previews(hit, spot.map(|s| (s.act, s.tip)));
++        self.previews(hit, spot);
+     }
+ 
+-    fn media_hover(&self, slot: Slot) -> bool {
+-        slot == Slot::Bar(Island::Pill) && self.st.cfg.home.media && self.st.track.is_some()
++    fn media_hover(&self, slot: Slot, spot: &Spot) -> bool {
++        spot.media_preview && slot == Slot::Bar(Island::Pill) && self.st.cfg.home.media && self.st.track.is_some()
+             && matches!(self.st.pill(), Pill::Media | Pill::Idle)
+     }
+ 
+     /// Tooltips, and pictures of an app's windows when pointing at it.
+-    fn previews(&mut self, hit: Option<(isize, Slot, Option<Place>)>, spot: Option<(Act, Option<String>)>) {
++    fn previews(&mut self, hit: Option<(isize, Slot, Option<Place>)>, spot: Option<Spot>) {
+         self.hide_tip();
+         // Whoever has just called the bar is still looking for something, not pointing at it.
+         let calling = self.revealed.is_some() && self.screens.iter().any(|s| self.at_edge(s));
+         let rest = if calling { 1000 } else { 450 };
+         // A soft preview belongs to both its button and Slot::Pop. The normal
+         // unhover delay bridges the gap between them, including a top-edge bar.
+-        if let Some((win, _, _)) = hit.filter(|(_, slot, _)| self.media_hover(*slot)) {
++        if let Some((win, _, _)) = hit.filter(|(_, slot, _)| spot.as_ref().is_some_and(|s| self.media_hover(*slot, s))) {
+             if self.soft && self.index(win).is_some_and(|n| self.is_open(&What::MediaPreview, self.screens[n].m.id)) {
+                 self.cancel(Tick::Unhover);
+                 return;
+@@ -297,12 +297,16 @@ impl App {
+                 return;
+             }
+         }
++        let spot = spot.map(|s| (s.act, s.tip));
+         let windows = match &spot {
+             Some((Act::App(id), _)) if matches!(hit, Some((_, Slot::Bar(_), _))) => self.st.tasks.iter().find(|t| t.id == *id).filter(|t| !t.windows.is_empty()).map(|t| t.id.clone()),
+             _ => None,
+         };
+         if self.soft {
+-            let over_it = matches!(hit, Some((_, s, _)) if s == Slot::Pop || matches!(s, Slot::Bar(i) if self.panel().and_then(crate::overlay::panel_owner) == Some(i)));
++            // The left spot already returned above. Crossing onto the clock
++            // starts the usual grace period for moving onto the player.
++            let owner = self.panel().filter(|p| **p != What::MediaPreview).and_then(crate::overlay::panel_owner);
++            let over_it = matches!(hit, Some((_, Slot::Pop, _))) || matches!(hit, Some((_, Slot::Bar(i), _)) if owner == Some(i));
+             match (&windows, self.panel()) {
+                 (Some(a), Some(What::Windows(b))) if a == b => self.cancel(Tick::Unhover),
+                 // From one app to the next without waiting.
+@@ -338,9 +342,10 @@ impl App {
+         }
+         let Some((s, r)) = self.screens[n].spot(slot, place).map(|(s, r)| (s.clone(), r)) else { return };
+         let mon = self.screens[n].m.id;
+-        if self.media_hover(slot) && matches!(s.act, Act::Toggle(What::Home)) && (self.soft || self.shown.panel.is_none()) {
++        if self.media_hover(slot, &s) && (self.soft || self.shown.panel.is_none()) {
+             self.cancel(Tick::Unhover);
+-            return self.open_soft(What::MediaPreview, mon, r);
++            let pill = self.screens[n].island(Island::Pill).unwrap_or(r);
++            return self.open_soft(What::MediaPreview, mon, pill);
+         }
+         if let (Act::App(id), Slot::Bar(_)) = (&s.act, slot) {
+             if self.st.tasks.iter().any(|t| t.id == *id && !t.windows.is_empty()) {
+diff --git a/crates/shell/src/overlay.rs b/crates/shell/src/overlay.rs
+index 33a9788..f68b924 100644
+--- a/crates/shell/src/overlay.rs
++++ b/crates/shell/src/overlay.rs
+@@ -412,6 +412,15 @@ impl Overlay {
+             match &p.what {
+                 w if in_the_middle(w) => layout::middle(cx.ctx, s),
+                 What::Menu(_) => layout::at(st, cx.ctx, p.from.x, p.from.y, s),
++                // Track changes can resize or reposition the pill under an open player.
++                What::MediaPreview => {
++                    let anchor = places.iter().find(|i| i.0 == Island::Pill).map_or(p.from, |i| i.1);
++                    if st.cfg.bar.floating_panels {
++                        layout::popover(st, cx.ctx, anchor, s)
++                    } else {
++                        layout::above(st, cx.ctx, anchor, s, 10.0)
++                    }
++                }
+                 // Magnified apps reach above the bar.
+                 What::Tip(_) => layout::above(st, cx.ctx, p.from, s, if apps.is_some_and(|a| a.contains(p.from.cx(), p.from.cy())) { 19.0 } else { 9.0 }),
+                 w if st.cfg.bar.floating_panels && panel_owner(w).is_some() => layout::popover(st, cx.ctx, p.from, s),
+diff --git a/crates/shell/src/ui.rs b/crates/shell/src/ui.rs
+index 0ff784b..91d3c89 100644
+--- a/crates/shell/src/ui.rs
++++ b/crates/shell/src/ui.rs
+@@ -116,6 +116,8 @@ pub struct Spot {
+     pub value: f32,
+     /// Shown in a bubble while hovering.
+     pub tip: Option<String>,
++    /// This part of the center pill owns the compact player on hover.
++    pub media_preview: bool,
+     /// Can be dragged along the bar.
+     pub drag: Option<String>,
+     /// Something of the stash that can be dragged into other programs.
+@@ -236,6 +238,7 @@ impl<'a, 'p> Ui<'a, 'p> {
+             glow: Some(glow),
+             value: 0.0,
+             tip: None,
++            media_preview: false,
+             drag: None,
+             take: None,
+             pic: None,
+diff --git a/crates/shell/src/views/bar.rs b/crates/shell/src/views/bar.rs
+index 89ca3d0..2b8fa64 100644
+--- a/crates/shell/src/views/bar.rs
++++ b/crates/shell/src/views/bar.rs
+@@ -78,6 +78,7 @@ pub fn draw(ui: &mut Ui, i: Island) {
+         let s = ui.spot(a, &whole.0, a.h / 2.0, whole.1);
+         s.alt = Act::Open(What::Menu(Menu::Bar));
+         s.detail = detail(st, i);
++        s.media_preview = i == Island::Pill && matches!(s.act, Act::Toggle(What::Home));
+         s.take = st.shot.map(|s| s.id).filter(|_| i == Island::Pill && st.pill() == Pill::Shot);
+         // Without words on it, it says them when pointed at.
+         s.tip = match i {
+diff --git a/crates/shell/src/views/bar/split.rs b/crates/shell/src/views/bar/split.rs
+index 3ff076a..3cc97d3 100644
+--- a/crates/shell/src/views/bar/split.rs
++++ b/crates/shell/src/views/bar/split.rs
+@@ -50,6 +50,7 @@ pub(super) fn row(f: &mut Flow, st: &State, screen: f32) {
+         let s = ui.spot(r, tr("Home"), 16.0, Act::Toggle(What::Home));
+         s.alt = Act::Open(What::Menu(Menu::Bar));
+         s.detail = detail;
++        s.media_preview = track.is_some();
+     });
+     f.add(chip_w + 5.0, |ui, r| {
+         let chip = rect(r.x, r.y + 5.0, chip_w, r.h - 10.0);
