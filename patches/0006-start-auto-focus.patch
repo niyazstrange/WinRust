@@ -1,9 +1,9 @@
 diff --git a/crates/shell/src/app.rs b/crates/shell/src/app.rs
-index ba131bb..a1c6457 100644
+index 074071e..6da2d1a 100644
 --- a/crates/shell/src/app.rs
 +++ b/crates/shell/src/app.rs
-@@ -1681,6 +1681,11 @@ impl App {
-         if fresh || was {
+@@ -2666,6 +2666,11 @@ impl App {
+         if fresh || was || matches!(what, What::Settings(_)) {
              self.prepare(&what);
          }
 +        // Start can reopen on another monitor without rebuilding its draft.
@@ -14,29 +14,29 @@ index ba131bb..a1c6457 100644
          self.dirty |= topic::VIEW;
          // A game can keep recentering the pointer until it loses foreground focus.
          let switcher = what == What::Switcher;
-@@ -1692,6 +1697,9 @@ impl App {
-                         self.before = front;
-                     }
-                     win::focus(h);
-+                } else if what == What::Start {
-+                    // The input window can already be foreground without owning the keyboard.
-+                    win::focus_input(h);
+@@ -2681,6 +2686,9 @@ impl App {
+                     // The click that opened it brought us forward already.
+                     self.before = self.st.active;
                  }
++                if front == h && what == What::Start {
++                    win::focus_input(h);
++                }
                  if switcher && wins::foreground() == h {
                      win::release_cursor();
-@@ -1716,7 +1724,6 @@ impl App {
-             What::Start => {
-                 self.st.drafts.insert(Field::Search, TextBox::default());
-                 (self.st.results, self.st.selected) = (vec![], 0);
+                     self.switch_cursor = Some(self.pointer());
+@@ -2726,7 +2734,6 @@ impl App {
+                 self.st.can_hibernate = util::session::can_hibernate();
+                 self.st.open_folders.clear();
+                 self.st.user_picture = util::account_picture();
 -                self.set_field(Some(Field::Search));
                  self.refresh_apps();
                  if self.st.cfg.search.recent {
                      jobs::recent(&self.link);
 diff --git a/crates/shell/src/win.rs b/crates/shell/src/win.rs
-index 64c71cb..d7a4013 100644
+index d65e7b2..f115b91 100644
 --- a/crates/shell/src/win.rs
 +++ b/crates/shell/src/win.rs
-@@ -415,9 +415,14 @@ pub fn release_cursor() {
+@@ -628,9 +628,14 @@ pub fn release_cursor() {
  }
  /// Take the keyboard.
  pub fn focus(h: isize) {
@@ -52,4 +52,4 @@ index 64c71cb..d7a4013 100644
 +        }
      }
  }
- pub fn held(k: VIRTUAL_KEY) -> bool {
+ #[implement(IFrameworkInputPaneHandler)]

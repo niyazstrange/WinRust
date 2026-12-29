@@ -1,9 +1,9 @@
 diff --git a/crates/platform/src/keys.rs b/crates/platform/src/keys.rs
-index 142f817..9c51438 100644
+index 9295cdf..aff3699 100644
 --- a/crates/platform/src/keys.rs
 +++ b/crates/platform/src/keys.rs
-@@ -46,6 +46,8 @@ pub static CLIPS: AtomicBool = AtomicBool::new(false);
- pub static NOTES: AtomicBool = AtomicBool::new(false);
+@@ -63,6 +63,8 @@ pub static LANGUAGE: AtomicU8 = AtomicU8::new(0);
+ pub static LOCKS: AtomicBool = AtomicBool::new(false);
  /// Set by the shell while the window switcher is open.
  pub static SWITCHING: AtomicBool = AtomicBool::new(false);
 +static CAPTURE: AtomicBool = AtomicBool::new(false);
@@ -11,15 +11,15 @@ index 142f817..9c51438 100644
  static THREAD: AtomicU32 = AtomicU32::new(0);
  /// When keys for a screenshot were pressed last, in milliseconds since the start of Windows; 0 for never.
  static SNIP: AtomicU64 = AtomicU64::new(0);
-@@ -108,6 +110,7 @@ struct Verdict {
+@@ -138,6 +140,7 @@ struct Verdict {
      key: Option<Key>,
  }
  struct On {
 +    snip_hook: bool,
      win_only: bool,
      win: bool,
-     alt_tab: bool,
-@@ -272,13 +275,14 @@ impl Machine {
+     their_start: bool,
+@@ -342,6 +345,8 @@ impl Machine {
              }
              if !self.alt && !ctrl {
                  let k = match vk {
@@ -28,25 +28,26 @@ index 142f817..9c51438 100644
                      0x56 if on.clips && !self.shift => Some(Key::Clips),
                      _ if !on.win => None,
                      0x31..=0x39 => Some(Key::App(vk as usize - 0x31, self.shift)),
-                     0x41 if !self.shift => Some(Key::Quick),
+@@ -349,7 +354,6 @@ impl Machine {
                      0x42 if !self.shift => Some(Key::Tray),
+                     0x58 if !self.shift => Some(Key::System),
                      0x4E if on.notes && !self.shift => Some(Key::Notifications),
 -                    // Win+Shift+S is a screenshot and stays with Windows.
-                     0x53 | 0x51 if !self.shift => Some(Key::Search),
+                     0x53 | 0x51 if on.search && !self.shift => Some(Key::Search),
                      _ => None,
                  };
-@@ -346,6 +350,7 @@ unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
+@@ -507,6 +511,7 @@ unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
                  let down = matches!(w.0 as u32, WM_KEYDOWN | WM_SYSKEYDOWN);
                  let injected = k.flags.contains(LLKHF_INJECTED);
-                 let on = On {
+                 let mut on = On {
 +                    snip_hook: SNIP_HOOK.load(Relaxed),
                      win_only: WIN_ONLY.load(Relaxed),
                      win: WIN.load(Relaxed),
-                     alt_tab: ALT_TAB.load(Relaxed),
-@@ -396,19 +401,36 @@ unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
+                     their_start: THEIR_START.load(Relaxed),
+@@ -585,20 +590,45 @@ unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
  }
  
- /// Install the hook. Does nothing if it is already there.
+ /// Install the hook. Does nothing if it is already there. If Windows refuses, the next call tries again.
 -pub fn start(post: Post<Key>) {
 +pub fn start(post: Post<Key>, capture: bool) {
      if THREAD.load(Relaxed) != 0 {
@@ -61,17 +62,25 @@ index 142f817..9c51438 100644
      crate::util::thread("keys", move || unsafe {
          let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
 -        STATE.set((Machine::default(), Some(post)));
+-        let Ok(h) = SetWindowsHookExW(WH_KEYBOARD_LL, Some(hook), None, 0) else { return };
 +        // Bind to the existing global input thread, independent of popup focus.
 +        // If the Win key itself is hidden, Machine::native still handles the chord.
 +        const CLIP: i32 = 1;
 +        let registered = capture && RegisterHotKey(None, CLIP, MOD_WIN | MOD_SHIFT | MOD_NOREPEAT, VK_S.0 as u32).is_ok();
 +        SNIP_HOOK.store(capture && !registered, Relaxed);
 +        STATE.set((Machine::default(), Some(post.clone())));
-         let h = SetWindowsHookExW(WH_KEYBOARD_LL, Some(hook), None, 0);
++        let h = SetWindowsHookExW(WH_KEYBOARD_LL, Some(hook), None, 0);
++        if h.is_err() {
++            if registered {
++                let _ = UnregisterHotKey(None, CLIP);
++            }
++            return;
++        }
          THREAD.store(GetCurrentThreadId(), Relaxed);
          let _ = tx.send(());
          let mut m = MSG::default();
 -        while GetMessageW(&mut m, None, 0, 0).as_bool() {}
+-        let _ = UnhookWindowsHookEx(h);
 +        while GetMessageW(&mut m, None, 0, 0).0 > 0 {
 +            if registered && m.message == WM_HOTKEY && m.wParam.0 == CLIP as usize {
 +                SNIP.store(GetTickCount64(), Relaxed);
@@ -81,19 +90,22 @@ index 142f817..9c51438 100644
 +        if registered {
 +            let _ = UnregisterHotKey(None, CLIP);
 +        }
-         if let Ok(h) = h {
-             let _ = UnhookWindowsHookEx(h);
-         }
-@@ -436,7 +458,7 @@ pub fn stop() {
- #[cfg(test)]
++        if let Ok(h) = h {
++            let _ = UnhookWindowsHookEx(h);
++        }
+         THREAD.store(0, Relaxed);
+     });
+     let _ = rx.recv_timeout(std::time::Duration::from_secs(2));
+@@ -624,7 +654,7 @@ pub fn stop() {
  mod tests {
      use super::*;
--    const ALL: On = On { win_only: false, win: true, alt_tab: true, volume: true, clips: true, notes: true, switching: false, deaf: false };
-+    const ALL: On = On { snip_hook: false, win_only: false, win: true, alt_tab: true, volume: true, clips: true, notes: true, switching: false, deaf: false };
+     const ALL: On =
+-        On { win_only: false, win: true, their_start: false, alt_tab: true, volume: true, clips: true, search: true, notes: true, switching: false, above_tab: false, deaf: false, locked: false };
++        On { snip_hook: false, win_only: false, win: true, their_start: false, alt_tab: true, volume: true, clips: true, search: true, notes: true, switching: false, above_tab: false, deaf: false, locked: false };
      fn run(m: &mut Machine, on: &On, keys: &[(u16, bool)]) -> Vec<Verdict> {
          keys.iter().map(|k| m.step(k.0, k.1, on, 0, false)).collect()
      }
-@@ -451,6 +473,21 @@ mod tests {
+@@ -653,6 +683,21 @@ mod tests {
          assert!(v.iter().all(|v| !v.swallow));
      }
      #[test]
@@ -112,32 +124,14 @@ index 142f817..9c51438 100644
 +        }
 +    }
 +    #[test]
-     fn windows_shortcuts_stay_with_windows() {
-         // Win+E, Win+Shift+S
-         for keys in [&[(LWIN, true), (0x45, true), (0x45, false), (LWIN, false)][..], &[(LWIN, true), (VK_LSHIFT.0, true), (0x53, true), (0x53, false), (VK_LSHIFT.0, false), (LWIN, false)]] {
-@@ -459,7 +496,7 @@ mod tests {
-     }
-     #[test]
-     fn game_mode_keeps_win_combinations_native() {
--        let on = On { win_only: true, win: false, alt_tab: false, volume: false, clips: false, notes: false, switching: false, deaf: false };
-+        let on = On { snip_hook: false, win_only: true, win: false, alt_tab: false, volume: false, clips: false, notes: false, switching: false, deaf: false };
-         for win in [LWIN, VK_RWIN.0] {
-             let press = [(win, true), (win, false)];
-             assert_eq!(run(&mut Machine::default(), &on, &press)[1], Verdict { swallow: false, mask: true, key: Some(Key::Win) });
-@@ -508,7 +545,7 @@ mod tests {
-     #[test]
-     fn game_switcher_works_with_or_without_start() {
-         for win_only in [false, true] {
--            let on = On { win_only, win: false, alt_tab: true, volume: false, clips: false, notes: false, switching: false, deaf: false };
-+            let on = On { snip_hook: false, win_only, win: false, alt_tab: true, volume: false, clips: false, notes: false, switching: false, deaf: false };
-             let mut m = Machine::default();
-             let start = run(&mut m, &on, &[(ALT, true), (TAB, true)]);
-             assert_eq!(start[1], Verdict { swallow: true, mask: false, key: Some(Key::Switch(false)) });
+     fn only_some_keys_change_the_language() {
+         let none = Held { win: false, alt: false, shift: false, ctrl: false };
+         let shift = Held { shift: true, ..none };
 diff --git a/crates/platform/src/util.rs b/crates/platform/src/util.rs
-index 405d568..851e687 100644
+index d3ee2da..f053fd9 100644
 --- a/crates/platform/src/util.rs
 +++ b/crates/platform/src/util.rs
-@@ -242,6 +242,17 @@ pub fn monitor_at(x: i32, y: i32) -> isize {
+@@ -395,6 +395,17 @@ pub fn monitor_at(x: i32, y: i32) -> isize {
      unsafe { MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST).0 as isize }
  }
  
@@ -156,42 +150,42 @@ index 405d568..851e687 100644
  pub fn open(target: &str) -> bool {
      run(target, "", false)
 diff --git a/crates/shell/src/acts.rs b/crates/shell/src/acts.rs
-index 5c1e846..53d8429 100644
+index feba354..6260e72 100644
 --- a/crates/shell/src/acts.rs
 +++ b/crates/shell/src/acts.rs
-@@ -359,6 +359,7 @@ impl App {
+@@ -644,6 +644,7 @@ impl App {
                      if shot {
                          // Our own panel should not be in the picture.
                          std::thread::sleep(Duration::from_millis(350));
 +                        return util::screen_clip();
                      }
-                     util::open(&u);
+                     launch(&tools, &u);
                  });
 diff --git a/crates/shell/src/app.rs b/crates/shell/src/app.rs
-index b28a25b..0f00e35 100644
+index b892ab0..f282018 100644
 --- a/crates/shell/src/app.rs
 +++ b/crates/shell/src/app.rs
-@@ -1337,8 +1337,9 @@ impl App {
-         let clips = g.clips_key && self.st.cfg.feeds.clipboard;
-         keys::CLIPS.store(on && clips, Relaxed);
+@@ -2203,8 +2203,9 @@ impl App {
          keys::NOTES.store(on && self.st.cfg.home.notifications, Relaxed);
--        if win_only || alt_tab || on && (g.win_key || g.media_keys || clips) {
+         let locks = self.st.cfg.pill.changes;
+         keys::LOCKS.store(on && locks, Relaxed);
+-        if win_only || alt_tab || on && (g.win_key || g.media_keys || clips || locks) {
 -            keys::start(self.link.post(Msg::Key));
 +        let capture = !self.run.trial && g.replace_taskbar;
-+        if capture || win_only || alt_tab || on && (g.win_key || g.media_keys || clips) {
++        if capture || win_only || alt_tab || on && (g.win_key || g.media_keys || clips || locks) {
 +            keys::start(self.link.post(Msg::Key), capture);
          } else {
              keys::stop();
          }
 diff --git a/crates/shell/src/input.rs b/crates/shell/src/input.rs
-index 5ed8e11..7f593bc 100644
+index 7386170..f16baa6 100644
 --- a/crates/shell/src/input.rs
 +++ b/crates/shell/src/input.rs
-@@ -1147,7 +1147,16 @@ impl App {
-         let program = match k {
-             VK_L => return util::session::lock(),
-             VK_UP | VK_DOWN => return wins::resize(wins::foreground(), k == VK_UP),
--            VK_S if shift => "ms-screenclip:",
+@@ -1871,7 +1871,17 @@ impl App {
+                 }
+                 return;
+             }
+-            VK_S if shift => "ms-screenclip:".into(),
 +            VK_S if shift => {
 +                let dismiss = self.panel().is_some();
 +                self.close(false);
@@ -201,7 +195,8 @@ index 5ed8e11..7f593bc 100644
 +                    }
 +                    util::screen_clip();
 +                });
++
 +            }
-             VK_G => "ms-gamebar:",
-             VK_I => "ms-settings:",
-             VK_P => "DisplaySwitch.exe",
+             VK_G => "ms-gamebar:".into(),
+             VK_I => "ms-settings:".into(),
+             VK_P => util::system("DisplaySwitch.exe"),

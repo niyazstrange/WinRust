@@ -1,16 +1,29 @@
+diff --git a/crates/core/src/config.rs b/crates/core/src/config.rs
+index 9ff9f07..ec2a873 100644
+--- a/crates/core/src/config.rs
++++ b/crates/core/src/config.rs
+@@ -1124,7 +1124,7 @@ impl Default for Bar {
+             recycle_bin: false,
+             middle_click_closes: false,
+             several: Several::Next,
+-            wheel: Wheel::Nothing,
++            wheel: Wheel::Volume,
+             marks: Marks::Dots,
+             recent: 0,
+             titles: false,
 diff --git a/crates/platform/src/audio.rs b/crates/platform/src/audio.rs
-index 679b5a9..3341043 100644
+index c388116..4b04de6 100644
 --- a/crates/platform/src/audio.rs
 +++ b/crates/platform/src/audio.rs
-@@ -45,6 +45,7 @@ pub enum Cmd {
-     Device(String),
-     Session(String, f32),
+@@ -54,6 +54,7 @@ pub enum Cmd {
+     /// Change the volume of one app by hundredths.
+     SessionStep(String, i32),
      SessionMute(String, bool),
 +    AppStep(String, Vec<(u32, String)>, i32),
      /// Keep the per-app list fresh; only while someone is looking at it.
      Watch(bool),
- }
-@@ -221,7 +222,13 @@ impl Ears {
+     /// The same for the microphones.
+@@ -279,7 +280,13 @@ pub fn ring(on: bool) {
  }
  
  /// Runs until the sender is dropped.
@@ -24,7 +37,7 @@ index 679b5a9..3341043 100644
      let (tx, rx) = channel();
      let own = tx.clone();
      crate::util::thread("sound", move || unsafe {
-@@ -292,6 +299,11 @@ pub fn start(post: Post<Sound>) -> Sender<Cmd> {
+@@ -368,6 +375,11 @@ pub fn start(post: Post<Sound>) -> Sender<Cmd> {
                          }
                      }
                  }
@@ -34,8 +47,8 @@ index 679b5a9..3341043 100644
 +                    }
 +                }
                  Cmd::Watch(w) => watch = *w,
+                 Cmd::WatchMicrophones(w) => listen = *w,
                  _ => {}
-             }
 diff --git a/crates/platform/src/audio/app_step.rs b/crates/platform/src/audio/app_step.rs
 new file mode 100644
 index 0000000..de1a935
@@ -136,46 +149,46 @@ index 0000000..de1a935
 +    }
 +}
 diff --git a/crates/shell/src/app.rs b/crates/shell/src/app.rs
-index 208c439..d158a53 100644
+index 096fd4d..6086069 100644
 --- a/crates/shell/src/app.rs
 +++ b/crates/shell/src/app.rs
-@@ -46,6 +46,7 @@ pub enum Tick {
-     Look,
-     Cover,
-     Tip,
+@@ -81,6 +81,7 @@ pub enum Tick {
+     Lyrics,
+     /// A shortcut has rested over another shortcut.
+     StartGroup,
 +    AppBadge,
      /// The pointer left a preview.
      Unhover,
      /// Nothing has come of what was started.
-@@ -181,6 +182,7 @@ pub struct App {
-     pub switch_cursor: Option<(i32, i32)>,
-     /// Parts of a wheel step not used yet.
-     pub turned: i32,
+@@ -312,6 +313,7 @@ pub struct App {
+     pub steps: smooth_core::wheel::Steps,
+     /// The window the wheel went to last, and when.
+     pub flipped: Option<(isize, Instant)>,
 +    pub app_wheel: (String, i32),
      pub grab: crate::input::Grab,
      pub focus_tray: bool,
      pub focus: Option<(isize, Slot, Place)>,
-@@ -264,7 +266,7 @@ impl App {
-         st.claude_ready = crate::install::claude_ready();
-         st.autostart = crate::install::autostart();
+@@ -447,7 +449,7 @@ impl App {
+         st.installed = crate::install::installed();
+         media::quiet(&st.cfg.pill.quiet);
          let to = Services {
 -            audio: audio::start(link.post(Msg::Sound)),
 +            audio: audio::start_with_badge(link.post(Msg::Sound), link.post(Msg::AppVolume)),
              media: media::start(link.post(Msg::Track), link.post(Msg::Players)),
-             net: net::start(link.post(Msg::Net)),
+             net: net::start(link.post(Msg::Net), link.post(|()| Msg::Device)),
              notes: st.cfg.reads_notifications().then(|| notify::start(link.post(Msg::Notes))),
-@@ -298,6 +300,7 @@ impl App {
-             switch_cursor: None,
-             key_used: false,
+@@ -505,6 +507,7 @@ impl App {
              turned: 0,
+             steps: Default::default(),
+             flipped: None,
 +            app_wheel: Default::default(),
              grab: crate::input::Grab::None,
              focus_tray: false,
              focus: None,
-@@ -612,6 +615,10 @@ impl App {
+@@ -1013,6 +1016,10 @@ impl App {
+                     self.dirty |= topic::PILL;
+                 }
              }
-             Tick::Cover => taskbar::cover_again(),
-             Tick::Tip => self.show_tip(),
 +            Tick::AppBadge => {
 +                self.st.app_badge = None;
 +                self.dirty |= topic::APPS;
@@ -183,7 +196,7 @@ index 208c439..d158a53 100644
              Tick::Unhover => {
                  if self.soft {
                      self.close(false);
-@@ -945,6 +952,13 @@ impl App {
+@@ -1569,6 +1576,13 @@ impl App {
                      s.levels(&v, Duration::from_millis(60));
                  }
              }
@@ -194,49 +207,22 @@ index 208c439..d158a53 100644
 +                self.later(Tick::AppBadge, 800);
 +                self.dirty |= topic::APPS;
 +            }
-             Msg::Sound(s) => {
+             Msg::Sound(mut s) => {
+                 let louder = s.stepped.take().and_then(|(exe, v)| Some((st.owner.get(&st.wins.iter().find(|w| w.exe == exe)?.hwnd)?.clone(), v)));
                  // While a slider is being dragged it knows better.
-                 let mine = matches!(&self.grab, crate::input::Grab::Slide(Slide::Volume | Slide::App(_), ..));
 diff --git a/crates/shell/src/input.rs b/crates/shell/src/input.rs
-index 669cb05..a794209 100644
+index 7f6c97c..2e471a7 100644
 --- a/crates/shell/src/input.rs
 +++ b/crates/shell/src/input.rs
-@@ -266,6 +266,7 @@ impl App {
-                 }
+@@ -450,6 +450,7 @@ impl App {
+                 self.dirty |= topic::VIEW;
              }
          }
 +        self.app_wheel = Default::default();
          self.previews(hit, spot.map(|s| (s.act, s.tip)));
-     }
- 
-@@ -606,7 +607,25 @@ impl App {
-     fn wheel(&mut self, h: isize, delta: i32, sx: i32, sy: i32) {
-         let Some(n) = self.index(h) else { return };
-         let (x, y) = self.screens[n].desktop_point(sx, sy);
--        let Some((slot, _)) = self.screens[n].hit(&self.st, x, y) else { return };
-+        let Some((slot, place)) = self.screens[n].hit(&self.st, x, y) else { return };
-+        if slot == Slot::Bar(Island::Apps) && self.shown.menu.is_none() && matches!(self.grab, Grab::None) {
-+            if let Some(Act::App(id)) = place.and_then(|p| self.screens[n].spot(slot, p)).map(|(s, _)| &s.act) {
-+                let monitor = self.screens[n].m.id;
-+                if self.st.tasks_on(monitor).iter().any(|t| t.id == *id && !t.windows.is_empty()) {
-+                    let owners: Vec<_> = self.st.windows_on(id, monitor).iter().filter(|w| w.pid != 0).map(|w| (w.pid, w.exe.clone())).collect();
-+                    if self.app_wheel.0 != *id {
-+                        self.app_wheel = (id.clone(), 0);
-+                    }
-+                    self.app_wheel.1 += delta;
-+                    let steps = self.app_wheel.1 / 120;
-+                    self.app_wheel.1 %= 120;
-+                    if steps != 0 && !owners.is_empty() {
-+                        let _ = self.to.audio.send(audio::Cmd::AppStep(id.clone(), owners, steps));
-+                    }
-+                    return;
-+                }
-+            }
-+        }
-         let bar = matches!(self.screens[n].surface(slot).map(|s| &s.what), Some(What::Island(Island::Pill | Island::Status)));
-         if bar {
-             // Fine wheels send many small steps.
-@@ -615,6 +634,7 @@ impl App {
+         match peek_change(self.peeked, self.peek_target().map(|t| t.0), self.peek_panel_hovered()) {
+             Peek::Wait => self.after(Tick::Peek, 400),
+@@ -1136,6 +1137,7 @@ impl App {
              if steps != 0 {
                  self.turned -= steps * 60;
                  self.volume(steps);
@@ -244,23 +230,63 @@ index 669cb05..a794209 100644
              }
              return;
          }
+@@ -1164,7 +1166,25 @@ impl App {
+     }
+     /// The wheel over an app of the bar.
+     fn wheel_over(&mut self, id: String, monitor: isize, delta: i32) {
+-        let notch = if self.st.cfg.bar.wheel == Wheel::Windows { 120 } else { 60 };
++        if self.st.cfg.bar.wheel == Wheel::Volume {
++            if self.shown.menu.is_some() || !matches!(self.grab, Grab::None) {
++                return;
++            }
++            if self.app_wheel.0 != id {
++                self.app_wheel = (id.clone(), 0);
++            }
++            self.app_wheel.1 += delta;
++            let steps = self.app_wheel.1 / 120;
++            self.app_wheel.1 %= 120;
++            if steps != 0 {
++                let owners: Vec<_> = self.st.windows_on(&id, monitor).iter().filter(|w| w.pid != 0).map(|w| (w.pid, w.exe.clone())).collect();
++                if !owners.is_empty() {
++                    let _ = self.to.audio.send(audio::Cmd::AppStep(id, owners, steps));
++                }
++            }
++            return;
++        }
++        let notch = 120;
+         self.turned += delta;
+         let steps = self.turned / notch;
+         self.turned -= steps * notch;
+@@ -1172,12 +1192,6 @@ impl App {
+         if steps == 0 || all.is_empty() {
+             return;
+         }
+-        if self.st.cfg.bar.wheel == Wheel::Volume {
+-            if let Some(w) = self.st.wins.iter().find(|w| w.hwnd == all[0]) {
+-                let _ = self.to.audio.send(audio::Cmd::SessionStep(w.exe.clone(), steps));
+-            }
+-            return;
+-        }
+         // A window takes a moment to come forward, and a touchpad does not wait for it.
+         let last = self.flipped.map(|(h, t)| (h, t.elapsed().as_millis()));
+         if last.is_some_and(|l| l.1 < 120) {
 diff --git a/crates/shell/src/jobs.rs b/crates/shell/src/jobs.rs
-index 5a1731d..f6873e1 100644
+index cafa00c..9b6d624 100644
 --- a/crates/shell/src/jobs.rs
 +++ b/crates/shell/src/jobs.rs
-@@ -27,6 +27,7 @@ pub enum Msg {
-     Players(Vec<os::media::Player>),
-     Levels([f32; os::audio::BANDS]),
+@@ -53,6 +53,7 @@ pub enum Msg {
      Sound(os::audio::Sound),
+     /// A key has changed the brightness, or could do no more.
+     Brightness(u8),
 +    AppVolume((String, u8)),
      Net(os::net::Net),
-     Screens(Vec<os::power::Screen>),
-     Schemes((Option<os::power::Mode>, Vec<os::power::Plan>)),
+     /// A Bluetooth device has connected or left.
+     Device,
 diff --git a/crates/shell/src/state.rs b/crates/shell/src/state.rs
-index 4514b94..8f75775 100644
+index 7152034..927dce8 100644
 --- a/crates/shell/src/state.rs
 +++ b/crates/shell/src/state.rs
-@@ -375,6 +375,7 @@ pub struct State {
+@@ -637,6 +637,7 @@ pub struct State {
      pub cover: Option<(Arc<Pixels>, Rc<Bitmap>, Option<Color>)>,
      pub levels: [f32; os::audio::BANDS],
      pub sound: os::audio::Sound,
@@ -268,7 +294,7 @@ index 4514b94..8f75775 100644
      pub mixer: bool,
      pub net: os::net::Net,
      pub battery: Option<os::power::Battery>,
-@@ -465,6 +466,7 @@ impl State {
+@@ -852,6 +853,7 @@ impl State {
              cover: None,
              levels: Default::default(),
              sound: Default::default(),
@@ -277,10 +303,10 @@ index 4514b94..8f75775 100644
              net: Default::default(),
              battery: None,
 diff --git a/crates/shell/src/ui.rs b/crates/shell/src/ui.rs
-index 1eea527..0ff784b 100644
+index d9640bf..d9e86dc 100644
 --- a/crates/shell/src/ui.rs
 +++ b/crates/shell/src/ui.rs
-@@ -138,6 +138,7 @@ pub enum Drawn {
+@@ -200,6 +200,7 @@ pub enum Drawn {
      Icon(Rc<Bitmap>, f32),
      /// Name to take a letter from while there is no icon.
      Letter(String),
@@ -288,15 +314,15 @@ index 1eea527..0ff784b 100644
      Dot(Color),
      /// The mark of Start.
      Mark,
-@@ -147,6 +148,7 @@ impl PartialEq for Drawn {
+@@ -217,6 +218,7 @@ impl PartialEq for Drawn {
          match (self, o) {
              (Drawn::Icon(a, x), Drawn::Icon(b, y)) => Rc::ptr_eq(a, b) && x == y,
              (Drawn::Letter(a), Drawn::Letter(b)) => a == b,
 +            (Drawn::Volume(a), Drawn::Volume(b)) => a == b,
              (Drawn::Dot(a), Drawn::Dot(b)) => a == b,
-             (Drawn::Mark, Drawn::Mark) => true,
+             (Drawn::Mark, Drawn::Mark) | (Drawn::Squares, Drawn::Squares) => true,
              _ => false,
-@@ -404,6 +406,14 @@ pub fn draw_sprite(p: &Painter, c: &Palette, d: &Drawn, r: Rect) {
+@@ -558,6 +560,14 @@ pub fn draw_sprite(p: &Painter, c: &Palette, d: &Drawn, r: Rect) {
      match d {
          Drawn::Icon(b, o) => p.image_fit(b, r, *o),
          Drawn::Letter(n) => letter(p, c, n, r),
@@ -309,22 +335,22 @@ index 1eea527..0ff784b 100644
 +            }
 +        }
          Drawn::Dot(col) => p.fill(r, r.h / 2.0, *col),
-         // Four drops around a point.
-         Drawn::Mark => {
+         // Four drops around a point, or four squares.
+         Drawn::Mark | Drawn::Squares => {
 diff --git a/crates/shell/src/views/bar.rs b/crates/shell/src/views/bar.rs
-index 0e6b1a1..13634f8 100644
+index 4f365dc..4302283 100644
 --- a/crates/shell/src/views/bar.rs
 +++ b/crates/shell/src/views/bar.rs
-@@ -480,6 +480,12 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
-             s.tip = Some(name.clone());
-             s.drag = Some(t.id.clone());
-             s.pic = s.drag.clone();
+@@ -1063,6 +1063,12 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
+                 _ if alert => tr("Wants your attention").into(),
+                 _ => String::new(),
+             };
 +            // Repaint the icon sprite itself, above the bar and inside its slot.
 +            // Keep the same key, hit target and hover lens as the normal icon.
 +            if let Some((_, level)) = st.app_badge.as_ref().filter(|(id, _)| id == &t.id && !t.windows.is_empty()) {
-+                ui.out.sprites.push(Sprite { key: t.id.clone(), r: r.center(38.0, 24.0), draw: Drawn::Volume(*level), magnify: true });
++                ui.out.sprites.push(Sprite { key: key.clone(), r: r.center(38.0, 24.0), draw: Drawn::Volume(*level), badge: None, magnify: true });
 +                return;
 +            }
-             let icon = rect(r.cx() - icon / 2.0, r.cy() - icon / 2.0 - 1.0, icon, icon);
-             let key = st.cfg.bar.icons.get(&t.id).unwrap_or(&t.id);
-             let draw = match ui.st.icon(key) {
+             let icon = place(r, icon, edge);
+             let draw = match st.app_icon(&t.id) {
+                 Some(b) => Drawn::Icon(b, 1.0),

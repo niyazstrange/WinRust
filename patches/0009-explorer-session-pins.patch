@@ -1,8 +1,8 @@
 diff --git a/crates/core/src/tasks.rs b/crates/core/src/tasks.rs
-index d0abdef..8742d0c 100644
+index 1a6c862..db25075 100644
 --- a/crates/core/src/tasks.rs
 +++ b/crates/core/src/tasks.rs
-@@ -130,14 +130,38 @@ pub struct Shortcut {
+@@ -340,14 +340,35 @@ pub struct Shortcut {
      pub file: String,
  }
  
@@ -22,28 +22,25 @@ index d0abdef..8742d0c 100644
  /// The pins, with those that cannot be started exchanged for the app they stand for. That is a helper pinned
  /// from its window, or a name that only the shortcut on the taskbar uses. If the program is in no list of apps, it
  /// goes by its path, and if there is more to it than the program, by the shortcut. A pin that nobody recognises
- /// stays as it is.
- pub fn mend(pins: &[String], shortcuts: &[Shortcut], apps: &[(&str, &str)]) -> Vec<String> {
-+    mend_bar(pins, shortcuts, apps, None)
+ /// stays as it is. `shared` as in `match_window`.
+ pub fn mend(pins: &[String], shortcuts: &[Shortcut], apps: &[(&str, &str)], shared: &[&str]) -> Vec<String> {
++    mend_bar(pins, shortcuts, apps, shared, None)
 +}
 +
-+pub fn mend_bar(pins: &[String], shortcuts: &[Shortcut], apps: &[(&str, &str)], explorer: Option<&str>) -> Vec<String> {
++pub fn mend_bar(pins: &[String], shortcuts: &[Shortcut], apps: &[(&str, &str)], shared: &[&str], explorer: Option<&str>) -> Vec<String> {
      let mut out: Vec<String> = vec![];
      for p in pins {
--        let known = apps.iter().any(|a| a.0 == p);
+-        let id = mend_pin(p, shortcuts, apps, shared);
 +        let target = apps.iter().find(|a| a.0 == p).map(|a| a.1);
-+        let known = target.is_some();
-+        if let Some(path) = explorer.filter(|path| explorer_pin(p, shortcuts, target, path)) {
-+            if !out.iter().any(|id| id == path) {
-+                out.push(path.to_string());
-+            }
-+            continue;
-+        }
-         let shortcut = shortcuts.iter().find(|s| s.id == *p);
-         let exe = if p.contains(":\\") { p } else { shortcut.map_or("", |s| &s.program) };
-         let app = if known { None } else { match_app("", exe, apps) };
-@@ -279,6 +303,21 @@ mod tests {
-         assert_eq!(media_owner("", [("task", "", "")].into_iter()), None);
++        let id = match explorer.filter(|path| explorer_pin(p, shortcuts, target, path)) {
++            Some(path) => path.to_owned(),
++            None => mend_pin(p, shortcuts, apps, shared),
++        };
+         if !out.contains(&id) {
+             out.push(id);
+         }
+@@ -726,6 +747,21 @@ mod tests {
+         assert_eq!(media_owner("Browser", windows.into_iter()), None);
      }
  
 +    #[test]
@@ -52,23 +49,23 @@ index d0abdef..8742d0c 100644
 +        let apps = [("Rust Explorer", path), (EXPLORER, r"C:\Windows\explorer.exe")];
 +        let shortcuts = [Shortcut { id: "legacy".into(), program: path.to_uppercase(), file: "x.lnk".into() }];
 +        let raw = s(&["before", "legacy", EXPLORER, "explorer.exe", r"C:\Windows\Explorer.EXE", "Rust Explorer", path, "after"]);
-+        let pins = mend_bar(&raw, &shortcuts, &apps, Some(path));
++        let pins = mend_bar(&raw, &shortcuts, &apps, &[], Some(path));
 +        assert_eq!(pins, s(&["before", path, "after"]));
 +        let tasks = arrange(&mut vec![], &pins, &[(1, path.into()), (2, path.into())], &[]);
 +        assert_eq!(tasks.len(), 3);
 +        assert!(tasks[1].pinned);
 +        assert_eq!(tasks[1].windows, [1, 2]);
-+        assert_eq!(mend_bar(&raw, &shortcuts, &apps, None), mend(&raw, &shortcuts, &apps));
++        assert_eq!(mend_bar(&raw, &shortcuts, &apps, &[], None), mend(&raw, &shortcuts, &apps, &[]));
 +    }
 +
      #[test]
-     fn whose_window() {
-         let apps = [
+     fn a_player_without_a_window_is_found_by_its_file_name() {
+         let spotify = (r"C:\U\Spotify\Spotify.exe", r"C:\U\Spotify\Spotify.exe");
 diff --git a/crates/platform/src/apps.rs b/crates/platform/src/apps.rs
-index f16a7aa..a47ad7f 100644
+index 4ce0c1b..da4b6c8 100644
 --- a/crates/platform/src/apps.rs
 +++ b/crates/platform/src/apps.rs
-@@ -349,7 +349,23 @@ fn steam_icon(app: &str, px: i32) -> Option<Pixels> {
+@@ -559,7 +559,23 @@ fn steam_icon(app: &str, px: i32) -> Option<Pixels> {
      }
  }
  
@@ -93,14 +90,13 @@ index f16a7aa..a47ad7f 100644
          return crate::util::open(id);
      }
 diff --git a/crates/platform/src/util.rs b/crates/platform/src/util.rs
-index 6ffad84..405d568 100644
+index 86022ec..d3ee2da 100644
 --- a/crates/platform/src/util.rs
 +++ b/crates/platform/src/util.rs
-@@ -398,3 +398,22 @@ mod tests {
-         assert_eq!(super::sha256(b"abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+@@ -712,6 +712,25 @@ pub fn give_back() {
      }
  }
-+
+ 
 +/// A direct restart from an elevated updater must not elevate the bar or its children.
 +/// Only hand off the interactive bar, never its guard or management commands.
 +pub fn hand_off_bar(trial: bool, forwarded: bool) -> bool {
@@ -119,20 +115,24 @@ index 6ffad84..405d568 100644
 +    eprintln!("Smooth could not start as the desktop user");
 +    true
 +}
++
+ #[cfg(test)]
+ mod tests {
+     #[test]
 diff --git a/crates/shell/src/acts.rs b/crates/shell/src/acts.rs
-index 4612f6d..5c1e846 100644
+index aaa3df9..d728e82 100644
 --- a/crates/shell/src/acts.rs
 +++ b/crates/shell/src/acts.rs
-@@ -68,6 +68,7 @@ impl App {
-             Act::Admin(id) => self.launch(id, true),
+@@ -180,6 +180,7 @@ impl App {
+             }
              Act::NewWindow(id) => self.launch(id, false),
              Act::Pin(id) => {
 +                let id = self.st.bar_id(&id).to_owned();
                  let mut v = self.st.pins().to_vec();
                  if !v.contains(&id) {
-                     v.push(id);
-@@ -75,6 +76,7 @@ impl App {
-                 self.set(|c| c.bar.pins = Some(v));
+                     v.push(id.clone());
+@@ -192,6 +193,7 @@ impl App {
+                 });
              }
              Act::Unpin(id) => {
 +                let id = self.st.bar_id(&id).to_owned();
@@ -140,38 +140,36 @@ index 4612f6d..5c1e846 100644
                  v.retain(|p| *p != id);
                  self.set(|c| c.bar.pins = Some(v));
 diff --git a/crates/shell/src/app.rs b/crates/shell/src/app.rs
-index a1c6457..b28a25b 100644
+index 6da2d1a..b892ab0 100644
 --- a/crates/shell/src/app.rs
 +++ b/crates/shell/src/app.rs
-@@ -1401,8 +1401,10 @@ impl App {
+@@ -2273,8 +2273,9 @@ impl App {
+     fn mend_pins(&mut self) {
          let st = &mut self.st;
          let apps: Vec<(&str, &str)> = st.apps.iter().map(|a| (a.id.as_str(), a.target.as_str())).collect();
-         let mend = |v: &[String]| smooth_core::tasks::mend(v, &st.shortcuts, &apps);
--        let (bar, start) = (st.cfg.bar.pins.as_deref().map(mend), st.cfg.bar.start_pins.as_deref().map(mend));
--        st.taskbar_pins = mend(&st.taskbar_pins);
 +        st.explorer = os::apps::file_manager();
-+        let bar_pins = |v: &[String]| smooth_core::tasks::mend_bar(v, &st.shortcuts, &apps, st.explorer.as_deref());
-+        let (bar, start) = (st.cfg.bar.pins.as_deref().map(bar_pins), st.cfg.bar.start_pins.as_deref().map(mend));
-+        st.taskbar_pins = bar_pins(&st.taskbar_pins);
-         self.set(|c| (c.bar.pins, c.bar.start_pins) = (bar, start));
-     }
- 
-@@ -1413,6 +1415,10 @@ impl App {
-         let apps: Vec<(&str, &str)> = st.apps.iter().map(|a| (a.id.as_str(), a.target.as_str())).collect();
+         let shared = shared(&st.apps);
+-        let mend = |v: &[String]| smooth_core::tasks::mend(v, &st.shortcuts, &apps, &shared);
++        let mend = |v: &[String]| smooth_core::tasks::mend_bar(v, &st.shortcuts, &apps, &shared, st.explorer.as_deref());
+         let bar = st.cfg.bar.pins.as_deref().map(mend);
+         let mut start = st.cfg.bar.start_pins.clone();
+         if let Some(pins) = &mut start {
+@@ -2313,6 +2314,10 @@ impl App {
+         let pins = st.pins().to_vec();
          let mut owner = HashMap::new();
-         for w in &list {
+         for (w, _) in &all {
 +            if let Some(path) = st.explorer.as_ref().filter(|p| p.eq_ignore_ascii_case(&w.exe)) {
 +                owner.insert(w.hwnd, path.clone());
 +                continue;
 +            }
+             let was = st.owner.get(&w.hwnd).map_or("", |o| o);
              let own = smooth_core::tasks::own_shortcut(&w.aumid, &st.shortcuts, &apps).map(str::to_string);
-             let app = || smooth_core::tasks::match_app(&w.aumid, &w.exe, &apps).map(|i| st.apps[i].id.clone());
-             let id = own.or_else(app).unwrap_or_else(|| {
+             // The profiles of a browser stay apart, as soon as they say what they are.
 diff --git a/crates/shell/src/main.rs b/crates/shell/src/main.rs
-index 17e1f94..407f748 100644
+index e8ee0ed..25a13e6 100644
 --- a/crates/shell/src/main.rs
 +++ b/crates/shell/src/main.rs
-@@ -56,7 +56,12 @@ fn main() {
+@@ -58,7 +58,12 @@ fn main() {
      let _ = unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
      smooth_core::i18n::set_language(util::system_look().language);
      match first {
@@ -186,42 +184,42 @@ index 17e1f94..407f748 100644
              if let Err(e) = render::run(&args[1..]) {
                  eprintln!("{e}");
 diff --git a/crates/shell/src/search.rs b/crates/shell/src/search.rs
-index 508133c..933dee0 100644
+index a940acd..3689ad3 100644
 --- a/crates/shell/src/search.rs
 +++ b/crates/shell/src/search.rs
-@@ -69,7 +69,8 @@ pub fn with_app(st: &State, id: &str) -> [Vec<(char, &'static str, Act)>; 3] {
-     let mut v = vec![];
-     let start = crate::views::start::pinned(st).iter().any(|p| p == id);
-     v.push(if start { (g::UNPIN, tr("Unpin from Start"), Act::StartPin(id.into(), false)) } else { (g::PIN, tr("Pin to Start"), Act::StartPin(id.into(), true)) });
--    let bar = st.pins().iter().any(|p| p == id);
+@@ -108,7 +108,8 @@ fn app_actions(st: &State, id: &str, app: Option<&App>) -> [Vec<(char, &'static
+     let pinned = st.pins().iter().any(|p| p == id);
+     let start = st.cfg.bar.start_pins.as_ref().map_or(pinned, |pins| pins.contains(id));
+     // One that is hidden from the bar is not there, pinned or not.
+-    let bar = pinned && !st.cfg.bar.hidden_apps.iter().any(|h| h == id);
 +    let bar_id = st.bar_id(id);
-+    let bar = st.pins().iter().any(|p| p == bar_id);
++    let bar = st.pins().iter().any(|p| p == bar_id) && !st.cfg.bar.hidden_apps.iter().any(|h| h == bar_id);
+     v.push(if start { (g::UNPIN, tr("Unpin from Start"), Act::StartPin(id.into(), false)) } else { (g::PIN, tr("Pin to Start"), Act::StartPin(id.into(), true)) });
      v.push(if bar { (g::UNPIN, tr("Unpin from the bar"), Act::Unpin(id.into())) } else { (g::PIN, tr("Pin to the bar"), Act::Pin(id.into())) });
-     let gone = match st.app(id).map_or(&Remove::No, |a| &a.remove) {
-         Remove::No => vec![],
+     let gone = match app.map_or(&Remove::No, |a| &a.remove) {
 diff --git a/crates/shell/src/state.rs b/crates/shell/src/state.rs
-index 2eecfa9..9ca4198 100644
+index 21717b9..531625a 100644
 --- a/crates/shell/src/state.rs
 +++ b/crates/shell/src/state.rs
-@@ -367,6 +367,7 @@ pub struct State {
-     pub tasks: Vec<Task>,
+@@ -627,6 +627,7 @@ pub struct State {
+     pub jumps: Vec<Group>,
      pub order: Vec<String>,
      pub taskbar_pins: Vec<String>,
 +    pub explorer: Option<String>,
      /// The same pins as Windows keeps them.
      pub shortcuts: Vec<smooth_core::tasks::Shortcut>,
      pub icons: RefCell<HashMap<String, Option<Rc<Bitmap>>>>,
-@@ -460,6 +461,7 @@ impl State {
-             tasks: vec![],
+@@ -846,6 +847,7 @@ impl State {
+             jumps: vec![],
              order: vec![],
              taskbar_pins: vec![],
 +            explorer: None,
              shortcuts: vec![],
              icons: Default::default(),
              wanted: Default::default(),
-@@ -570,6 +572,11 @@ impl State {
-     pub fn app(&self, id: &str) -> Option<&os::apps::App> {
-         self.apps.iter().find(|a| a.id == id)
+@@ -1095,6 +1097,11 @@ impl State {
+     pub fn profile(&self, id: &str) -> Option<&Profile> {
+         self.profiles.get(id).or_else(|| self.cfg.bar.profiles.get(id))
      }
 +    pub fn bar_id<'a>(&'a self, id: &'a str) -> &'a str {
 +        let Some(path) = self.explorer.as_deref() else { return id };

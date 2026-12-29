@@ -1,17 +1,17 @@
 diff --git a/crates/core/src/config.rs b/crates/core/src/config.rs
-index a8e1a50..c40b14a 100644
+index ec2a873..a4841c3 100644
 --- a/crates/core/src/config.rs
 +++ b/crates/core/src/config.rs
-@@ -171,6 +171,8 @@ pub struct Look {
+@@ -433,6 +433,8 @@ pub struct Look {
      pub glass: Glass,
      /// 0.3 (clear) – 0.95 (nearly solid).
      pub tint: f32,
 +    /// Optional direct opacity for light glass. Absent keeps the original shared slider.
 +    pub light_tint: Option<f32>,
-     /// `#rrggbb`; empty follows the wallpaper.
-     pub accent: String,
-     pub font: String,
-@@ -320,12 +322,24 @@ impl Default for General {
+     /// How dark the shadows are, in per cent. At 0 there are none.
+     pub shadows: f32,
+     /// How round the corners of islands and panels are, in per cent. At 0 they are square.
+@@ -1077,12 +1079,24 @@ impl Default for General {
          }
      }
  }
@@ -33,18 +33,18 @@ index a8e1a50..c40b14a 100644
              glass: Glass::Live,
              tint: 0.62,
 +            light_tint: None,
-             accent: String::new(),
-             font: String::new(),
-             style: MotionStyle::Springy,
-@@ -455,6 +469,7 @@ impl Config {
-                 self.bar.order.insert(at.min(self.bar.order.len()), must);
-             }
+             shadows: 100.0,
+             corners: 100.0,
+             border: Border::Normal,
+@@ -1374,6 +1388,7 @@ impl Config {
+         if let Some(pins) = &mut self.bar.start_pins {
+             pins.repair();
          }
 +        self.look.light_tint = self.look.light_tint.filter(|v| v.is_finite()).map(|v| v.clamp(0.18, 0.95));
          self.look.tint = if self.look.tint.is_finite() { self.look.tint.clamp(0.3, 0.95) } else { 0.62 };
-         self.bar.icon_size = if self.bar.icon_size.is_finite() { self.bar.icon_size.clamp(Bar::ICON_SIZE_MIN, Bar::ICON_SIZE_MAX).round() } else { 26.0 };
-         if !matches!(self.look.accent.as_str(), "" | "windows") && Color::parse(&self.look.accent).is_none() {
-@@ -477,6 +492,16 @@ impl Config {
+         for part in [&mut self.look.shadows, &mut self.look.corners] {
+             *part = if part.is_finite() { part.clamp(0.0, 100.0).round() } else { 100.0 };
+@@ -1443,6 +1458,16 @@ impl Config {
      }
  }
  
@@ -61,76 +61,54 @@ index a8e1a50..c40b14a 100644
  #[cfg(test)]
  mod tests {
      use super::*;
-diff --git a/crates/shell/src/app.rs b/crates/shell/src/app.rs
-index 208c439..a39e24a 100644
---- a/crates/shell/src/app.rs
-+++ b/crates/shell/src/app.rs
-@@ -10,7 +10,7 @@ use crate::views::topic;
- use crate::win::{self, Call, Ev};
- use smooth_compose::{Bitmap, Gfx};
- use smooth_core::agents::{Agent, Phase};
--use smooth_core::color::{Color, Palette};
-+use smooth_core::color::Color;
- use smooth_core::config::{Agents, Config, DiskShows, Edge, Glass, Hide, Island, MotionSpeed, MotionStyle, Seat, Theme};
- use smooth_core::edit::TextBox;
- use smooth_core::i18n::tr;
-@@ -1197,7 +1197,7 @@ impl App {
-             },
-             reduced: !sys.animations,
-         };
--        self.st.pal = Palette::new(dark, accent, cfg.look.tint);
-+        self.st.pal = cfg.look.palette(dark, accent);
-     }
-     /// Without transparency in Windows there is nothing to blur.
-     fn solid(&self) -> bool {
 diff --git a/crates/shell/src/input.rs b/crates/shell/src/input.rs
-index 669cb05..eea1a55 100644
+index c987637..e2ada53 100644
 --- a/crates/shell/src/input.rs
 +++ b/crates/shell/src/input.rs
-@@ -549,6 +549,7 @@ impl App {
-                     self.dirty |= topic::MEDIA;
-                 }
+@@ -969,6 +969,7 @@ impl App {
+                 self.st.size = Some(General::size_at(v));
+                 self.dirty |= topic::VIEW;
              }
 +            Slide::Tint if !self.st.pal.dark && self.st.cfg.look.light_tint.is_some() => self.set(|c| c.look.light_tint = Some(0.18 + 0.77 * v)),
              Slide::Tint => self.set(|c| c.look.tint = 0.3 + 0.65 * v),
-             Slide::IconSize => self.set(|c| c.bar.icon_size = (Bar::ICON_SIZE_MIN + (Bar::ICON_SIZE_MAX - Bar::ICON_SIZE_MIN) * v).round()),
+             Slide::Growth => self.set(|c| c.bar.growth = ((Bar::GROWTH_MIN + (Bar::GROWTH_MAX - Bar::GROWTH_MIN) * v) * 20.0).round() / 20.0),
+             Slide::Recent => self.set(|c| c.bar.recent = (Bar::RECENT_MAX as f32 * v).round() as u8),
+diff --git a/crates/shell/src/state.rs b/crates/shell/src/state.rs
+index a5490c6..a76360f 100644
+--- a/crates/shell/src/state.rs
++++ b/crates/shell/src/state.rs
+@@ -818,7 +818,7 @@ impl State {
+         let accent = smooth_core::color::rgb(0x7aa2f7);
+         let now = os::util::local_now();
+         State {
+-            pal: Palette::new(true, accent, cfg.look.tint),
++            pal: cfg.look.palette(true, accent),
+             cfg,
+             look,
+             contrast: None,
+@@ -968,7 +968,7 @@ impl State {
+             return;
          }
-diff --git a/crates/shell/src/render.rs b/crates/shell/src/render.rs
-index 9e1c238..5bcc752 100644
---- a/crates/shell/src/render.rs
-+++ b/crates/shell/src/render.rs
-@@ -5,7 +5,7 @@ use crate::ui::*;
- use crate::{layout, views};
- use smooth_compose::{Bitmap, Gfx, Painter};
- use smooth_core::agents::{Agent, Phase};
--use smooth_core::color::{rgb, Color, Palette};
-+use smooth_core::color::{rgb, Color};
- use smooth_core::config::{Agents, Config, Island};
- use smooth_core::date::Date;
- use smooth_core::edit::TextBox;
-@@ -518,7 +518,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
-         }
-         st.wallpaper = Some(Bitmap::new(p.w, p.h, p.bgra));
-     }
--    st.pal = Palette::new(dark, st.accent, st.cfg.look.tint);
-+    st.pal = st.cfg.look.palette(dark, st.accent);
-     let app = |id: &str, name: &str, t: &str| os::apps::App { id: id.into(), name: name.into(), target: t.into(), ..Default::default() };
-     st.apps = vec![
-         app("Microsoft.Windows.Explorer", "Explorer", ""),
+         let look = &self.cfg.look;
+-        self.pal = Palette::new(dark, accent, look.tint);
++        self.pal = look.palette(dark, accent);
+         let line = match look.border {
+             Border::Normal => return,
+             Border::Clear if dark => Color::WHITE.alpha(0.45),
 diff --git a/crates/shell/src/views/settings.rs b/crates/shell/src/views/settings.rs
-index c857878..41b0696 100644
+index 985290c..15b9169 100644
 --- a/crates/shell/src/views/settings.rs
 +++ b/crates/shell/src/views/settings.rs
-@@ -224,7 +224,11 @@ fn rows(l: &mut List, p: Page) {
-             );
-             if let Some(q) = l.row(tr("Tint"), tr("How strongly the glass is coloured"), 230.0) {
-                 let r = rect(q.right() - 220.0, q.cy() - 15.0, 220.0, 30.0);
--                l.ui.slider(r, (cfg.look.tint - 0.3) / 0.65, None, tr("Tint"), Slide::Tint);
-+                let pos = match cfg.look.light_tint {
-+                    Some(v) if !l.ui.st.pal.dark => (v - 0.18) / 0.77,
-+                    _ => (cfg.look.tint - 0.3) / 0.65,
-+                };
-+                l.ui.slider(r, pos, None, tr("Tint"), Slide::Tint);
-             }
-             accent(l);
-             l.field(tr("Typeface"), tr("Name of an installed font; empty for the system one"), Field::Font, "Segoe UI");
+@@ -561,7 +561,11 @@ fn look(l: &mut List) {
+         }
+         if let Some(q) = l.row(tr("Tint"), tr("How strongly the glass is coloured"), 230.0) {
+             let r = rect(q.right() - 220.0, q.cy() - 15.0, 220.0, 30.0);
+-            l.ui.slider(r, (cfg.look.tint - 0.3) / 0.65, None, tr("Tint"), Slide::Tint);
++            let pos = match cfg.look.light_tint {
++                Some(v) if !st.pal.dark => (v - 0.18) / 0.77,
++                _ => (cfg.look.tint - 0.3) / 0.65,
++            };
++            l.ui.slider(r, pos, None, tr("Tint"), Slide::Tint);
+         }
+         l.amount(tr("Shadows"), &percent(cfg.look.shadows), cfg.look.shadows / 100.0, Slide::Shadows);
+     }
