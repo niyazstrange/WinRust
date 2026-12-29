@@ -1,8 +1,8 @@
 diff --git a/crates/core/src/lang/cs.txt b/crates/core/src/lang/cs.txt
-index dbdec1d..5ed7829 100644
+index 4ec5e3d..7a66b90 100644
 --- a/crates/core/src/lang/cs.txt
 +++ b/crates/core/src/lang/cs.txt
-@@ -552,3 +552,7 @@ km/h = km/h
+@@ -923,3 +923,7 @@ km/h = km/h
  10 s = 10 s
  20 s = 20 s
  Auto = Auto
@@ -11,10 +11,10 @@ index dbdec1d..5ed7829 100644
 +Accept = Přijmout
 +Decline = Odmítnout
 diff --git a/crates/core/src/lang/de.txt b/crates/core/src/lang/de.txt
-index bf964f3..0a7e273 100644
+index 0f3c720..75232b3 100644
 --- a/crates/core/src/lang/de.txt
 +++ b/crates/core/src/lang/de.txt
-@@ -552,3 +552,7 @@ km/h = km/h
+@@ -923,3 +923,7 @@ km/h = km/h
  10 s = 10 s
  20 s = 20 s
  Auto = Auto
@@ -23,10 +23,10 @@ index bf964f3..0a7e273 100644
 +Accept = Annehmen
 +Decline = Ablehnen
 diff --git a/crates/core/src/lang/es.txt b/crates/core/src/lang/es.txt
-index db0d6ff..324662f 100644
+index 92937ee..1e30cee 100644
 --- a/crates/core/src/lang/es.txt
 +++ b/crates/core/src/lang/es.txt
-@@ -554,3 +554,7 @@ km/h = km/h
+@@ -930,3 +930,7 @@ km/h = km/h
  10 s = 10 s
  20 s = 20 s
  Auto = Auto
@@ -35,10 +35,10 @@ index db0d6ff..324662f 100644
 +Accept = Aceptar
 +Decline = Rechazar
 diff --git a/crates/core/src/lang/fr.txt b/crates/core/src/lang/fr.txt
-index d7524bc..3c9746a 100644
+index 5142083..4f83a4f 100644
 --- a/crates/core/src/lang/fr.txt
 +++ b/crates/core/src/lang/fr.txt
-@@ -552,3 +552,7 @@ km/h = km/h
+@@ -924,3 +924,7 @@ km/h = km/h
  10 s = 10 s
  20 s = 20 s
  Auto = Auto
@@ -47,10 +47,10 @@ index d7524bc..3c9746a 100644
 +Accept = Accepter
 +Decline = Refuser
 diff --git a/crates/core/src/lang/hu.txt b/crates/core/src/lang/hu.txt
-index fa76242..3c3e537 100644
+index 158ce41..c497b3b 100644
 --- a/crates/core/src/lang/hu.txt
 +++ b/crates/core/src/lang/hu.txt
-@@ -552,3 +552,7 @@ km/h = km/h
+@@ -925,3 +925,7 @@ km/h = km/h
  10 s = 10 mp
  20 s = 20 mp
  Auto = Auto
@@ -59,10 +59,10 @@ index fa76242..3c3e537 100644
 +Accept = Fogadás
 +Decline = Elutasítás
 diff --git a/crates/core/src/lang/it.txt b/crates/core/src/lang/it.txt
-index 6d78569..6e3b4b6 100644
+index 121a9c9..eff5f48 100644
 --- a/crates/core/src/lang/it.txt
 +++ b/crates/core/src/lang/it.txt
-@@ -551,3 +551,7 @@ km/h = km/h
+@@ -922,3 +922,7 @@ km/h = km/h
  10 s = 10 s
  20 s = 20 s
  Auto = Auto
@@ -71,10 +71,10 @@ index 6d78569..6e3b4b6 100644
 +Accept = Accetta
 +Decline = Rifiuta
 diff --git a/crates/core/src/lang/ja.txt b/crates/core/src/lang/ja.txt
-index bc5945a..1f278bf 100644
+index abfba33..1e8acb5 100644
 --- a/crates/core/src/lang/ja.txt
 +++ b/crates/core/src/lang/ja.txt
-@@ -554,3 +554,7 @@ km/h = km/h
+@@ -926,3 +926,7 @@ km/h = km/h
  10 s = 10 秒
  20 s = 20 秒
  Auto = 自動
@@ -83,10 +83,10 @@ index bc5945a..1f278bf 100644
 +Accept = 応答
 +Decline = 拒否
 diff --git a/crates/core/src/lang/ko.txt b/crates/core/src/lang/ko.txt
-index fc2a1a8..9f828fc 100644
+index 17b513f..799078e 100644
 --- a/crates/core/src/lang/ko.txt
 +++ b/crates/core/src/lang/ko.txt
-@@ -553,3 +553,7 @@ km/h = km/h
+@@ -925,3 +925,7 @@ km/h = km/h
  10 s = 10초
  20 s = 20초
  Auto = 자동
@@ -95,10 +95,10 @@ index fc2a1a8..9f828fc 100644
 +Accept = 수락
 +Decline = 거절
 diff --git a/crates/core/src/lang/pl.txt b/crates/core/src/lang/pl.txt
-index d1d7a64..837965e 100644
+index 7a59e78..918e843 100644
 --- a/crates/core/src/lang/pl.txt
 +++ b/crates/core/src/lang/pl.txt
-@@ -551,3 +551,7 @@ km/h = km/h
+@@ -922,3 +922,7 @@ km/h = km/h
  10 s = 10 s
  20 s = 20 s
  Auto = Auto
@@ -107,10 +107,10 @@ index d1d7a64..837965e 100644
 +Accept = Odbierz
 +Decline = Odrzuć
 diff --git a/crates/core/src/lang/pt.txt b/crates/core/src/lang/pt.txt
-index 6ce1aa2..4f12e3b 100644
+index 3789bcd..37719df 100644
 --- a/crates/core/src/lang/pt.txt
 +++ b/crates/core/src/lang/pt.txt
-@@ -555,3 +555,7 @@ km/h = km/h
+@@ -927,3 +927,7 @@ km/h = km/h
  10 s = 10 s
  20 s = 20 s
  Auto = Auto
@@ -119,10 +119,10 @@ index 6ce1aa2..4f12e3b 100644
 +Accept = Aceitar
 +Decline = Recusar
 diff --git a/crates/core/src/lang/ru.txt b/crates/core/src/lang/ru.txt
-index f7f3710..3cc7767 100644
+index 118f1dc..9f09b93 100644
 --- a/crates/core/src/lang/ru.txt
 +++ b/crates/core/src/lang/ru.txt
-@@ -551,3 +551,7 @@ km/h = км/ч
+@@ -924,3 +924,7 @@ km/h = км/ч
  10 s = 10 с
  20 s = 20 с
  Auto = Авто
@@ -131,10 +131,10 @@ index f7f3710..3cc7767 100644
 +Accept = Принять
 +Decline = Отклонить
 diff --git a/crates/core/src/lang/tr.txt b/crates/core/src/lang/tr.txt
-index e5f1460..27b708d 100644
+index 8ee2172..130a6c5 100644
 --- a/crates/core/src/lang/tr.txt
 +++ b/crates/core/src/lang/tr.txt
-@@ -554,3 +554,7 @@ km/h = km/h
+@@ -928,3 +928,7 @@ km/h = km/h
  10 s = 10 sn
  20 s = 20 sn
  Auto = Otomatik
@@ -143,10 +143,10 @@ index e5f1460..27b708d 100644
 +Accept = Kabul et
 +Decline = Reddet
 diff --git a/crates/core/src/lang/vi.txt b/crates/core/src/lang/vi.txt
-index 223ae6d..05a0214 100644
+index c5b419d..3823754 100644
 --- a/crates/core/src/lang/vi.txt
 +++ b/crates/core/src/lang/vi.txt
-@@ -555,3 +555,7 @@ km/h = km/h
+@@ -928,3 +928,7 @@ km/h = km/h
  10 s = 10 giây
  20 s = 20 giây
  Auto = Tự động
@@ -155,10 +155,10 @@ index 223ae6d..05a0214 100644
 +Accept = Chấp nhận
 +Decline = Từ chối
 diff --git a/crates/core/src/lang/zh-cn.txt b/crates/core/src/lang/zh-cn.txt
-index a1386a5..6c57ceb 100644
+index 771a1f1..36d3b25 100644
 --- a/crates/core/src/lang/zh-cn.txt
 +++ b/crates/core/src/lang/zh-cn.txt
-@@ -554,3 +554,7 @@ km/h = km/h
+@@ -926,3 +926,7 @@ km/h = km/h
  10 s = 10 秒
  20 s = 20 秒
  Auto = 自动
@@ -167,10 +167,10 @@ index a1386a5..6c57ceb 100644
 +Accept = 接听
 +Decline = 拒绝
 diff --git a/crates/core/src/lang/zh-tw.txt b/crates/core/src/lang/zh-tw.txt
-index b97f6bd..4c75de7 100644
+index fbc3d52..3c78cc3 100644
 --- a/crates/core/src/lang/zh-tw.txt
 +++ b/crates/core/src/lang/zh-tw.txt
-@@ -554,3 +554,7 @@ km/h = km/h
+@@ -926,3 +926,7 @@ km/h = km/h
  10 s = 10 秒
  20 s = 20 秒
  Auto = 自動
@@ -179,7 +179,7 @@ index b97f6bd..4c75de7 100644
 +Accept = 接聽
 +Decline = 拒絕
 diff --git a/crates/core/src/toast.rs b/crates/core/src/toast.rs
-index e05eb59..888bd0e 100644
+index b6629c5..6aa14e5 100644
 --- a/crates/core/src/toast.rs
 +++ b/crates/core/src/toast.rs
 @@ -1,5 +1,7 @@
@@ -187,9 +187,9 @@ index e05eb59..888bd0e 100644
  
 +pub mod comms;
 +
- /// The words in it, one entry for each piece of text that is not empty.
- pub fn lines(xml: &str) -> Vec<String> {
-     let mut out = vec![];
+ /// The words in it, one entry for each piece of text that is not empty. `values` are the names and words
+ /// that Windows keeps beside the text, for the places where it only says `{name}`.
+ pub fn lines(xml: &str, values: &[(String, String)]) -> Vec<String> {
 diff --git a/crates/core/src/toast/comms.rs b/crates/core/src/toast/comms.rs
 new file mode 100644
 index 0000000..2adb4a6
@@ -341,107 +341,68 @@ index 0000000..2adb4a6
 +    }
 +}
 diff --git a/crates/platform/src/notify.rs b/crates/platform/src/notify.rs
-index 0560815..abe487c 100644
+index 665ff44..bd59ca5 100644
 --- a/crates/platform/src/notify.rs
 +++ b/crates/platform/src/notify.rs
-@@ -2,6 +2,7 @@
- use crate::sqlite::Db;
- use crate::Post;
- use smooth_core::looks::Looks;
-+use smooth_core::toast::comms::{inspect, Card};
- use smooth_core::toast::{face, lines, link, Face};
- use std::collections::HashSet;
- use std::ffi::CStr;
-@@ -25,6 +26,7 @@ pub struct Note {
+@@ -28,6 +28,7 @@ pub struct Note {
+     /// Seconds since 1970, UTC.
+     pub at: i64,
      pub face: Option<Face>,
-     /// Where a click leads, when the notification says so itself.
-     pub link: Option<String>,
-+    pub card: Option<Card>,
- }
- #[derive(Clone, Debug, PartialEq)]
- pub enum Event {
-@@ -69,12 +71,15 @@ fn read(ids: &[u32], known: &[Note]) -> Option<Vec<Note>> {
-         let Some([xml, sender, at]) = db.rows(ONE, *id as i64)?.pop().and_then(|r| <[String; 3]>::try_from(r).ok()) else { continue };
-         let mut lines = lines(&xml);
++    pub card: Option<smooth_core::toast::comms::Card>,
+     pub click: Option<Click>,
+     /// The website, when a browser passes on what one of them says.
+     pub source: Option<String>,
+@@ -110,13 +111,16 @@ fn notes(db: &Db, now: i64, booted: i64, known: &[Note]) -> Option<Vec<Note>> {
+         let values: Vec<(String, String)> = values.into_iter().filter_map(|r| <[String; 2]>::try_from(r).ok()).map(|[k, v]| (k, v)).collect();
+         let mut lines = lines(&xml, &values);
          let title = if lines.is_empty() { String::new() } else { lines.remove(0) };
 +        let app = known.iter().find(|n| n.aumid == sender).map_or_else(|| crate::apps::sender_name(&sender), |n| n.app.clone());
 +        let body = lines.join("\n");
          out.push(Note {
-             id: *id,
+             id,
 -            app: known.iter().find(|n| n.aumid == sender).map_or_else(|| crate::apps::sender_name(&sender), |n| n.app.clone()),
-+            card: inspect(&sender, &app, &title, &body, &xml),
++            card: smooth_core::toast::comms::inspect(&sender, &app, &title, &body, &xml),
 +            app,
+             click: session(&sender, &group).map(Click::Open).or_else(|| click(&xml)),
              aumid: sender,
              title,
 -            body: lines.join("\n"),
 +            body,
-             at: at.parse::<i64>().unwrap_or(0) / 10_000_000 - 11_644_473_600,
+             at: at.parse::<i64>().unwrap_or(0) / SECOND - EPOCH,
              face: face(&xml),
-             link: link(&xml),
-@@ -96,7 +101,8 @@ fn ask(n: &UserNotification) -> Result<Note> {
+             source: source(&xml, &values),
+@@ -140,7 +144,7 @@ fn ask(n: &UserNotification) -> Result<Note> {
          }
      }
      let title = if lines.is_empty() { String::new() } else { lines.remove(0) };
 -    Ok(Note {
 +    let mut note = Note {
-+        card: None,
          id: n.Id()?,
          app: info.as_ref().and_then(|i| i.DisplayInfo().ok()?.DisplayName().ok()).map(|s| s.to_string()).unwrap_or_default(),
          aumid: info.and_then(|i| i.AppUserModelId().ok()).map(|s| s.to_string()).unwrap_or_default(),
-@@ -105,7 +111,9 @@ fn ask(n: &UserNotification) -> Result<Note> {
-         at: n.CreationTime()?.UniversalTime / 10_000_000 - 11_644_473_600,
-         face: None,
-         link: None,
+@@ -153,7 +157,10 @@ fn ask(n: &UserNotification) -> Result<Note> {
+         // There is no telling, so Windows had better show it.
+         asks: true,
+         tray: None,
 -    })
++        card: None,
 +    };
-+    note.card = inspect(&note.aumid, &note.app, &note.title, &note.body, "");
++    note.card = smooth_core::toast::comms::inspect(&note.aumid, &note.app, &note.title, &note.body, "");
 +    Ok(note)
  }
  
- /// Removing or clearing a notification through the listener does not always take: Windows keeps handing
-@@ -125,7 +133,8 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
-     crate::util::thread("notifications", move || {
-         let Ok(l) = UserNotificationListener::Current() else { return post(Event::Denied) };
-         let allowed = |s: Result<UserNotificationListenerAccessStatus>| s.is_ok_and(|s| s == UserNotificationListenerAccessStatus::Allowed);
--        if !allowed(l.GetAccessStatus()) && !allowed(l.RequestAccessAsync().and_then(|a| a.join())) {
-+        let mut denied = !allowed(l.GetAccessStatus()) && !allowed(l.RequestAccessAsync().and_then(|a| a.join()));
-+        if denied {
-             post(Event::Denied);
-         }
-         let mut last: Vec<Note> = vec![];
-@@ -161,9 +170,19 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
-                 continue;
-             }
-             if !allowed(l.GetAccessStatus()) {
-+                if !denied {
-+                    denied = true;
+ /// Tell a program which of its notifications was clicked, so that it can go to the right place, as the banners of Windows
+@@ -254,6 +261,8 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
+             if !allowed(access.clone()) {
+                 // It can be taken back at any time. No answer is not a no.
+                 if access.is_ok() && !std::mem::replace(&mut denied, true) {
 +                    last.clear();
 +                    seen = None;
-+                    post(Event::Denied);
-+                }
+                     post(Event::Denied);
+                 }
                  looks.again();
-                 continue;
-             }
-+            if denied {
-+                denied = false;
-+                post(Event::All(vec![], vec![]));
-+            }
-             let Ok(list) = l.GetNotificationsAsync(NotificationKinds::Toast).and_then(|a| a.join()) else {
-                 looks.again();
-                 continue;
-@@ -171,7 +190,9 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
-             let ids: Vec<u32> = (&list).into_iter().filter_map(|n| n.Id().ok()).collect();
-             still_gone(&mut gone, &ids, cleared);
-             cleared = false;
--            if !forced && seen.is_some() && ids.len() == looked.len() && ids.iter().all(|i| looked.contains(i)) {
-+            // Some providers update a ringing call in place without changing its id.
-+            let has_call = last.iter().any(|n| n.card.as_ref().is_some_and(|c| c.kind != smooth_core::toast::comms::Kind::Message));
-+            if !forced && !has_call && seen.is_some() && ids.len() == looked.len() && ids.iter().all(|i| looked.contains(i)) {
-                 continue;
-             }
-             let mut now = match read(&ids, &last) {
-@@ -198,7 +219,15 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
-             now.sort_by_key(|n| std::cmp::Reverse(n.at));
+@@ -297,7 +306,15 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
+             now.sort_by_key(|n| std::cmp::Reverse((n.at, n.id)));
              let ids: HashSet<u32> = now.iter().map(|n| n.id).collect();
              // What was there before we started is not news.
 -            let new = seen.as_ref().map_or(vec![], |s| ids.difference(s).copied().collect());
@@ -455,21 +416,30 @@ index 0560815..abe487c 100644
 +                }
 +            }
              seen = Some(ids);
-             if now != last {
-                 last = now.clone();
+             // Even if there is nothing, now that it may be read.
+             if std::mem::take(&mut denied) || now != last {
+@@ -362,7 +379,7 @@ mod tests {
+         ] {
+             db.rows(sql, 0).unwrap();
+         }
+-        let known = Note { id: 9, app: "Some app".into(), aumid: "Some.App".into(), title: String::new(), body: String::new(), at: 0, face: None, click: None, source: None, tray: None, asks: false };
++        let known = Note { id: 9, app: "Some app".into(), aumid: "Some.App".into(), title: String::new(), body: String::new(), at: 0, face: None, click: None, source: None, tray: None, card: None, asks: false };
+         let all = notes(&db, 1000, 500 * SECOND, std::slice::from_ref(&known)).unwrap();
+         assert_eq!(all.iter().map(|n| n.id).collect::<Vec<_>>(), [1, 3, 4, 8], "2 has run out, 5 is no toast, 6 and 7 are from before the restart");
+         assert_eq!(all[0], Note { id: 1, title: "Hi".into(), body: "there".into(), at: 900, ..known });
 diff --git a/crates/shell/src/acts.rs b/crates/shell/src/acts.rs
-index c413777..4612f6d 100644
+index c9a63c3..aaa3df9 100644
 --- a/crates/shell/src/acts.rs
 +++ b/crates/shell/src/acts.rs
-@@ -211,6 +211,7 @@ impl App {
+@@ -399,6 +399,7 @@ impl App {
                      self.act(Act::Url(link), at);
                  }
              }
 +            Act::Communicate(id, action) => self.communicate(id, action),
              Act::NoteOpen(id) => {
-                 let note = self.st.notes.iter().find(|n| n.id == id).or(self.st.toast.as_ref().map(|t| &t.note)).cloned();
-                 self.dismiss(id);
-@@ -483,6 +484,34 @@ impl App {
+                 let note = self.st.note(id).cloned();
+                 // After a while of focus: to the break that has begun, and to what came in the meantime.
+@@ -859,6 +860,34 @@ impl App {
              self.close(true);
          }
      }
@@ -502,13 +472,13 @@ index c413777..4612f6d 100644
 +    }
 +
      fn dismiss(&mut self, id: u32) {
-         if id != 0 {
-             self.to.notes(notify::Cmd::Remove(id));
+         // Windows may have filed the message of a tray icon under a number of its own.
+         let shown = self.st.toast.as_ref().map(|t| &t.note).filter(|n| n.id == 0 && id == 0);
 diff --git a/crates/shell/src/app.rs b/crates/shell/src/app.rs
-index 3dd9ac7..cb928e5 100644
+index 6086069..f55374e 100644
 --- a/crates/shell/src/app.rs
 +++ b/crates/shell/src/app.rs
-@@ -1825,9 +1825,23 @@ impl App {
+@@ -2917,9 +2917,23 @@ impl App {
              return;
          }
          match e {
@@ -531,9 +501,9 @@ index 3dd9ac7..cb928e5 100644
 +                    }
 +                }
                  self.st.notes = v;
-                 // Pictures of people go when their messages do.
-                 let notes = &self.st.notes;
-@@ -1858,7 +1872,8 @@ impl App {
+                 if !new.is_empty() {
+                     self.banner.told(Instant::now());
+@@ -2973,7 +2987,8 @@ impl App {
              return;
          }
          let secs = Duration::from_secs(self.st.cfg.alerts.seconds as u64);
@@ -543,25 +513,34 @@ index 3dd9ac7..cb928e5 100644
              if let Some(d) = smooth_core::codes::find(&format!("{}\n{}", n.title, n.body)) {
                  let from = if n.title.is_empty() { n.app.clone() } else { n.title.clone() };
                  self.keep(StashKind::Code { code: d.clone(), from: from.clone() });
-@@ -1874,7 +1889,7 @@ impl App {
+@@ -2998,7 +3013,7 @@ impl App {
+         if self.st.cfg.alerts.flashing && !told && !self.st.cfg.alerts.muted.contains(&id) {
+             let app = self.st.app_name(&id);
+             let body = tr("Wants your attention").into();
+-            self.toast(notify::Note { id: 0, app: app.clone(), aumid: id, title: app, body, at: util::now(), face: None, click: None, source: None, tray: None, asks: false });
++            self.toast(notify::Note { id: 0, app: app.clone(), aumid: id, title: app, body, at: util::now(), face: None, click: None, source: None, tray: None, card: None, asks: false });
+         }
      }
-     /// A message of our own.
-     pub fn say(&mut self, title: &str, body: &str) {
--        let n = notify::Note { id: 0, app: smooth_core::APP.into(), aumid: String::new(), title: title.into(), body: body.into(), at: util::now(), face: None, link: None };
-+        let n = notify::Note { id: 0, app: smooth_core::APP.into(), aumid: String::new(), title: title.into(), body: body.into(), at: util::now(), face: None, link: None, card: None };
+     /// The screen that tells about what has just come; none if all of them do.
+@@ -3033,7 +3048,7 @@ impl App {
+             click: None,
+             source: None,
+             tray: None,
+-            asks: false,
++            card: None, asks: false,
+         };
          self.st.toast = Some(Toast { note: n, until: Instant::now() + Duration::from_secs(self.st.cfg.alerts.seconds as u64), to: To::Sender });
-         crate::uia::announce(self, &format!("{title} {body}"));
-         self.dirty |= topic::NOTES;
-@@ -1960,7 +1975,7 @@ impl App {
-                 let id = self.st.apps.iter().find(|a| a.target.eq_ignore_ascii_case(&exe)).map_or(exe, |a| a.id.clone());
+         self.st.told_on = self.teller();
+@@ -3151,7 +3166,7 @@ impl App {
+                 let id = self.st.app_of(util::process_path(tray::window_pid(hwnd)).unwrap_or_default());
                  if !self.st.cfg.alerts.muted.contains(&id) {
                      let app = self.st.app_name(&id);
--                    self.toast(notify::Note { id: 0, app, aumid: id, title, body, at: util::now(), face: None, link: None });
-+                    self.toast(notify::Note { id: 0, app, aumid: id, title, body, at: util::now(), face: None, link: None, card: None });
+-                    self.toast(notify::Note { id: 0, app, aumid: id, title, body, at: util::now(), face: None, click: None, source: None, tray: icon, asks: false });
++                    self.toast(notify::Note { id: 0, app, aumid: id, title, body, at: util::now(), face: None, click: None, source: None, tray: icon, card: None, asks: false });
                  }
              }
          }
-@@ -2162,6 +2177,10 @@ impl App {
+@@ -3465,6 +3480,10 @@ impl App {
              self.st.notes.clear();
              self.st.notes_denied = false;
          }
@@ -569,26 +548,27 @@ index 3dd9ac7..cb928e5 100644
 +            self.st.toast = None;
 +            self.dirty |= topic::NOTES;
 +        }
-         if was.alerts.agents != now.alerts.agents {
-             self.after(Tick::Agents, 0);
-         }
+         self.banners();
+         if was.bar.badges != now.bar.badges {
+             if let Some(old) = self.to.badges.take() {
 diff --git a/crates/shell/src/render.rs b/crates/shell/src/render.rs
-index 9e1c238..bf90f9b 100644
+index 71697f7..0be4e8d 100644
 --- a/crates/shell/src/render.rs
 +++ b/crates/shell/src/render.rs
-@@ -630,6 +630,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
-         at: utc - ago,
+@@ -1114,7 +1114,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
          face: None,
-         link: None,
-+        card: None,
+         click: None,
+         source: None,
+-        asks: false,
++        card: None, asks: false,
+         tray: None,
      };
      st.notes = vec![
-         note(1, "Mail", "MSEdge", "Olek Kowal", "Are we still on for tomorrow? I can bring the prints.", 240),
 diff --git a/crates/shell/src/state.rs b/crates/shell/src/state.rs
-index 4514b94..a0b9773 100644
+index 927dce8..5204993 100644
 --- a/crates/shell/src/state.rs
 +++ b/crates/shell/src/state.rs
-@@ -191,6 +191,7 @@ pub enum Act {
+@@ -309,6 +309,7 @@ pub enum Act {
      TodoDone(usize),
      TodoDelete(usize),
      NoteOpen(u32),
@@ -596,37 +576,56 @@ index 4514b94..a0b9773 100644
      /// Show a thread of T3 Code.
      Agent(String),
      NoteDismiss(u32),
+@@ -1477,7 +1478,7 @@ pub mod tests {
+             face: None,
+             click: None,
+             source: None,
+-            asks: false,
++            card: None, asks: false,
+             tray: None,
+         };
+         let balloon = note(0, "Mail", "there", 100);
+@@ -1550,7 +1551,7 @@ pub mod tests {
+     fn a_stale_notification_click_cannot_open_a_different_toast() {
+         let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
+         let note =
+-            |id| os::notify::Note { id, app: String::new(), aumid: String::new(), title: String::new(), body: String::new(), at: 0, face: None, click: None, source: None, tray: None, asks: false };
++            |id| os::notify::Note { id, app: String::new(), aumid: String::new(), title: String::new(), body: String::new(), at: 0, face: None, click: None, source: None, tray: None, card: None, asks: false };
+         st.notes.push(note(1));
+         st.toast = Some(Toast { note: note(2), until: Instant::now(), to: To::Sender });
+         assert_eq!(st.note(1), Some(&note(1)));
+@@ -1582,7 +1583,7 @@ pub mod tests {
+     #[test]
+     fn news_is_in_the_pill_or_on_a_card() {
+         let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
+-        let note = os::notify::Note { id: 1, app: "a".into(), aumid: String::new(), title: "b".into(), body: String::new(), at: 0, face: None, click: None, source: None, tray: None, asks: false };
++        let note = os::notify::Note { id: 1, app: "a".into(), aumid: String::new(), title: "b".into(), body: String::new(), at: 0, face: None, click: None, source: None, tray: None, card: None, asks: false };
+         st.toast = Some(Toast { note, until: Instant::now() + Duration::from_secs(60), to: To::Sender });
+         assert!(st.pill(1) == Pill::Toast && st.card(1).is_none());
+         st.cfg.alerts.card = Corner::TopRight;
 diff --git a/crates/shell/src/views/bar.rs b/crates/shell/src/views/bar.rs
-index 0e6b1a1..bc5177f 100644
+index 4302283..f6db0ff 100644
 --- a/crates/shell/src/views/bar.rs
 +++ b/crates/shell/src/views/bar.rs
-@@ -11,6 +11,8 @@ use smooth_core::feeds::Sky;
- use smooth_core::i18n::{plural, span, tr, weekday_short};
- use smooth_core::{rect, Rect};
+@@ -17,6 +17,8 @@ use smooth_platform::media::Cmd;
+ use smooth_platform::stats::{Disk, Gpu};
+ use smooth_platform::tray::Pace;
  
 +mod comms;
 +
  pub const H: f32 = 40.0;
  pub const PILL_H: f32 = 46.0;
  pub const SLOT: f32 = 42.0;
-@@ -116,6 +118,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
-                 (
-                     format!("{}: {}. {}", t.note.app, t.note.title, t.note.body),
-                     match &t.to {
-+                        To::Sender if t.note.card.is_some() => Act::Communicate(t.note.id, smooth_core::toast::comms::Action::Open),
-                         To::Sender => Act::NoteOpen(t.note.id),
-                         To::Thread(id) => Act::Agent(id.clone()),
-                         To::Update => Act::Open(What::Update),
-@@ -651,6 +654,9 @@ fn pill(f: &mut Flow, st: &State) {
-         }
+@@ -1372,6 +1374,9 @@ fn says(f: &mut Flow, st: &State, ctx: Ctx, what: Pill, wide: f32) {
          Pill::Toast => {
-             let Some(Toast { note: n, .. }) = &st.toast else { return };
+             let Some(t @ Toast { note: n, to, .. }) = &st.toast else { return };
+             let file = if let To::File(p) = to { Some(p) } else { None };
 +            if let Some(card) = &n.card {
 +                return comms::draw(f, n, card);
 +            }
              f.gap(16.0);
-             f.add(32.0, |ui, r| match smooth_core::color::Color::parse(&n.body) {
-                 _ if !n.aumid.is_empty() || n.face.is_some() => ui.sender(n, r.center(34.0, 34.0)),
+             f.add(32.0, |ui, r| super::note::face(ui, t, r));
+             f.gap(13.0);
 diff --git a/crates/shell/src/views/bar/comms.rs b/crates/shell/src/views/bar/comms.rs
 new file mode 100644
 index 0000000..c2a807c
@@ -702,3 +701,28 @@ index 0000000..c2a807c
 +    });
 +    f.gap(8.0);
 +}
+diff --git a/crates/shell/src/views/home.rs b/crates/shell/src/views/home.rs
+index 96f584b..619b420 100644
+--- a/crates/shell/src/views/home.rs
++++ b/crates/shell/src/views/home.rs
+@@ -685,7 +685,7 @@ mod tests {
+ 
+     fn notes(n: u32) -> Vec<Note> {
+         (1..=n)
+-            .map(|id| Note { id, app: "Mail".into(), aumid: String::new(), title: "Hi".into(), body: String::new(), at: 0, face: None, click: None, source: None, tray: None, asks: false })
++            .map(|id| Note { id, app: "Mail".into(), aumid: String::new(), title: "Hi".into(), body: String::new(), at: 0, face: None, click: None, source: None, tray: None, card: None, asks: false })
+             .collect()
+     }
+ 
+diff --git a/crates/shell/src/views/note.rs b/crates/shell/src/views/note.rs
+index 29f96cf..f2a53f6 100644
+--- a/crates/shell/src/views/note.rs
++++ b/crates/shell/src/views/note.rs
+@@ -18,6 +18,7 @@ const MOST: f32 = 68.0;
+ /// What it says, and where a click on it leads.
+ pub fn whole(t: &Toast) -> (String, Act) {
+     let act = match &t.to {
++        To::Sender if t.note.card.is_some() => Act::Communicate(t.note.id, smooth_core::toast::comms::Action::Open),
+         To::Sender | To::Timer(_) | To::Event(_) => Act::NoteOpen(t.note.id),
+         To::Thread(id) => Act::Agent(id.clone()),
+         To::File(p) if smooth_core::downloads::starts_something(p) => Act::Reveal(p.clone()),

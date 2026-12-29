@@ -1,5 +1,5 @@
 diff --git a/crates/core/src/search.rs b/crates/core/src/search.rs
-index 59078c8..c6bf009 100644
+index f1a2c39..cdace4b 100644
 --- a/crates/core/src/search.rs
 +++ b/crates/core/src/search.rs
 @@ -19,23 +19,34 @@ pub fn ntfs_score(query: &str, name: &str) -> i32 {
@@ -82,10 +82,10 @@ index 59078c8..c6bf009 100644
  
  pub fn fold(c: char) -> char {
 diff --git a/crates/platform/src/files.rs b/crates/platform/src/files.rs
-index 5632b65..3c7f5e3 100644
+index 4d6e146..f4585c3 100644
 --- a/crates/platform/src/files.rs
 +++ b/crates/platform/src/files.rs
-@@ -24,7 +24,10 @@ pub fn ntfs(query: &str, max: usize) -> Option<Vec<Hit>> {
+@@ -60,7 +60,10 @@ pub fn ntfs(query: &str, max: usize) -> Option<Vec<Hit>> {
      }
      // Same trusted per-drive pipes, exclusions, ranking and pins as rs-launcher.
      let mut paths = search::ask_all(query);
@@ -98,10 +98,10 @@ index 5632b65..3c7f5e3 100644
          .filter_map(|path| {
              let p = Path::new(&path);
 diff --git a/crates/shell/src/search.rs b/crates/shell/src/search.rs
-index 933dee0..2a1217e 100644
+index 3689ad3..ce18944 100644
 --- a/crates/shell/src/search.rs
 +++ b/crates/shell/src/search.rs
-@@ -90,7 +90,7 @@ pub fn pins_changed(st: &mut State) {
+@@ -130,7 +130,7 @@ pub fn pins_changed(st: &mut State) {
  }
  pub fn file_hit(f: &smooth_platform::files::Hit) -> Hit {
      let dir = std::path::Path::new(&f.path).parent().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
@@ -110,8 +110,8 @@ index 933dee0..2a1217e 100644
      h.more = vec![(g::FOLDER, tr("Show in folder"), Act::Reveal(f.path.clone())), (g::COPY, tr("Copy the path"), Act::Copy(f.path.clone()))];
      h
  }
-@@ -165,9 +165,11 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
-     v
+@@ -250,9 +250,11 @@ pub fn habit(h: &Hit) -> Option<&str> {
+     }
  }
  pub fn sort(v: &mut [Hit]) {
 -    let ntfs = |h: &Hit| matches!(h.icon, IconRef::File(_)) && h.score > 60;
@@ -126,10 +126,10 @@ index 933dee0..2a1217e 100644
  /// Recompute search results after the app list changed, keeping file hits that arrived earlier.
  pub fn refresh(st: &State, query: &str, previous: &[Hit]) -> Vec<Hit> {
 diff --git a/crates/shell/src/views/start.rs b/crates/shell/src/views/start.rs
-index 9392ac0..9633ba7 100644
+index 17ab992..3f5bfbb 100644
 --- a/crates/shell/src/views/start.rs
 +++ b/crates/shell/src/views/start.rs
-@@ -157,6 +157,9 @@ fn results(ui: &mut Ui, mut a: Rect) {
+@@ -443,6 +443,9 @@ fn results(ui: &mut Ui, mut a: Rect) {
      }
      for (i, h) in st.results.iter().take(ROWS).enumerate() {
          let r = a.cut_top(ROW);

@@ -1,17 +1,11 @@
 diff --git a/Cargo.lock b/Cargo.lock
-index 3b4a6fa..d91b070 100644
+index dafbabc..3445fb5 100644
 --- a/Cargo.lock
 +++ b/Cargo.lock
-@@ -2,18 +2,136 @@
- # It is not intended for manual editing.
- version = 4
+@@ -8,18 +8,130 @@ version = "2.0.1"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
  
-+[[package]]
-+name = "adler2"
-+version = "2.0.1"
-+source = "registry+https://github.com/rust-lang/crates.io-index"
-+checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
-+
 +[[package]]
 +name = "bitflags"
 +version = "2.13.2"
@@ -139,7 +133,7 @@ index 3b4a6fa..d91b070 100644
  [[package]]
  name = "hashbrown"
  version = "0.17.2"
-@@ -36,12 +154,62 @@ version = "1.0.19"
+@@ -42,6 +154,29 @@ version = "1.0.19"
  source = "registry+https://github.com/rust-lang/crates.io-index"
  checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
  
@@ -169,18 +163,10 @@ index 3b4a6fa..d91b070 100644
  [[package]]
  name = "memchr"
  version = "2.8.4"
- source = "registry+https://github.com/rust-lang/crates.io-index"
- checksum = "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36"
+@@ -57,6 +192,24 @@ dependencies = [
+  "adler2",
+ ]
  
-+[[package]]
-+name = "miniz_oxide"
-+version = "0.9.1"
-+source = "registry+https://github.com/rust-lang/crates.io-index"
-+checksum = "b63fbc4a50860e98e7b2aa7804ded1db5cbc3aff9193adaff57a6931bf7c4b4c"
-+dependencies = [
-+ "adler2",
-+]
-+
 +[[package]]
 +name = "nix"
 +version = "0.32.0"
@@ -202,7 +188,7 @@ index 3b4a6fa..d91b070 100644
  [[package]]
  name = "proc-macro2"
  version = "1.0.107"
-@@ -51,6 +219,15 @@ dependencies = [
+@@ -66,6 +219,15 @@ dependencies = [
   "unicode-ident",
  ]
  
@@ -218,7 +204,7 @@ index 3b4a6fa..d91b070 100644
  [[package]]
  name = "quote"
  version = "1.0.47"
-@@ -60,6 +237,18 @@ dependencies = [
+@@ -75,6 +237,18 @@ dependencies = [
   "proc-macro2",
  ]
  
@@ -237,7 +223,7 @@ index 3b4a6fa..d91b070 100644
  [[package]]
  name = "serde"
  version = "1.0.230"
-@@ -114,6 +303,23 @@ dependencies = [
+@@ -129,6 +303,23 @@ dependencies = [
   "serde_core",
  ]
  
@@ -260,16 +246,16 @@ index 3b4a6fa..d91b070 100644
 +
  [[package]]
  name = "smooth-compose"
- version = "0.6.0"
-@@ -147,6 +353,7 @@ dependencies = [
-  "windows",
+ version = "0.6.1"
+@@ -164,6 +355,7 @@ dependencies = [
   "windows-collections",
   "windows-core",
+  "windows-future",
 + "winrust-common",
  ]
  
  [[package]]
-@@ -193,6 +400,15 @@ dependencies = [
+@@ -210,6 +402,15 @@ dependencies = [
   "unicode-ident",
  ]
  
@@ -285,7 +271,7 @@ index 3b4a6fa..d91b070 100644
  [[package]]
  name = "toml"
  version = "0.9.12+spec-1.1.0"
-@@ -256,6 +472,18 @@ version = "1.2.0+spec-1.1.0"
+@@ -273,6 +474,18 @@ version = "1.2.0+spec-1.1.0"
  source = "registry+https://github.com/rust-lang/crates.io-index"
  checksum = "009dbb7700f11c55ef83aebbe4c0e9cf1f1ac0844bd8d6f00dc38f302026e13a"
  
@@ -304,7 +290,7 @@ index 3b4a6fa..d91b070 100644
  [[package]]
  name = "unicode-ident"
  version = "1.0.27"
-@@ -268,6 +496,50 @@ version = "0.9.5"
+@@ -285,6 +498,50 @@ version = "0.9.5"
  source = "registry+https://github.com/rust-lang/crates.io-index"
  checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
  
@@ -355,7 +341,7 @@ index 3b4a6fa..d91b070 100644
  [[package]]
  name = "windows"
  version = "0.62.2"
-@@ -297,7 +569,7 @@ checksum = "b8e83a14d34d0623b51dce9581199302a221863196a1dde71a7663a4c2be9deb"
+@@ -314,7 +571,7 @@ checksum = "b8e83a14d34d0623b51dce9581199302a221863196a1dde71a7663a4c2be9deb"
  dependencies = [
   "windows-implement",
   "windows-interface",
@@ -364,7 +350,7 @@ index 3b4a6fa..d91b070 100644
   "windows-result",
   "windows-strings",
  ]
-@@ -309,7 +581,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -326,7 +583,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
  checksum = "e1d6f90251fe18a279739e78025bd6ddc52a7e22f921070ccdc67dde84c605cb"
  dependencies = [
   "windows-core",
@@ -373,7 +359,7 @@ index 3b4a6fa..d91b070 100644
   "windows-threading",
  ]
  
-@@ -341,6 +613,12 @@ version = "0.2.1"
+@@ -358,6 +615,12 @@ version = "0.2.1"
  source = "registry+https://github.com/rust-lang/crates.io-index"
  checksum = "f0805222e57f7521d6a62e36fa9163bc891acd422f971defe97d64e70d0a4fe5"
  
@@ -386,7 +372,7 @@ index 3b4a6fa..d91b070 100644
  [[package]]
  name = "windows-numerics"
  version = "0.3.1"
-@@ -348,7 +626,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -365,7 +628,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
  checksum = "6e2e40844ac143cdb44aead537bbf727de9b044e107a0f1220392177d15b0f26"
  dependencies = [
   "windows-core",
@@ -395,7 +381,7 @@ index 3b4a6fa..d91b070 100644
  ]
  
  [[package]]
-@@ -357,7 +635,7 @@ version = "0.4.1"
+@@ -374,7 +637,7 @@ version = "0.4.1"
  source = "registry+https://github.com/rust-lang/crates.io-index"
  checksum = "7781fa89eaf60850ac3d2da7af8e5242a5ea78d1a11c49bf2910bb5a73853eb5"
  dependencies = [
@@ -404,7 +390,7 @@ index 3b4a6fa..d91b070 100644
  ]
  
  [[package]]
-@@ -366,7 +644,25 @@ version = "0.5.1"
+@@ -383,7 +646,25 @@ version = "0.5.1"
  source = "registry+https://github.com/rust-lang/crates.io-index"
  checksum = "7837d08f69c77cf6b07689544538e017c1bfcf57e34b4c0ff58e6c2cd3b37091"
  dependencies = [
@@ -431,7 +417,7 @@ index 3b4a6fa..d91b070 100644
  ]
  
  [[package]]
-@@ -375,7 +671,7 @@ version = "0.2.1"
+@@ -392,7 +673,7 @@ version = "0.2.1"
  source = "registry+https://github.com/rust-lang/crates.io-index"
  checksum = "3949bd5b99cafdf1c7ca86b43ca564028dfe27d66958f2470940f73d86d75b37"
  dependencies = [
@@ -440,7 +426,7 @@ index 3b4a6fa..d91b070 100644
  ]
  
  [[package]]
-@@ -400,8 +696,78 @@ dependencies = [
+@@ -417,8 +698,78 @@ dependencies = [
   "version_check",
  ]
  
@@ -520,7 +506,7 @@ index 3b4a6fa..d91b070 100644
 + "simd-adler32",
 +]
 diff --git a/crates/core/src/search.rs b/crates/core/src/search.rs
-index ff503d0..59078c8 100644
+index 0c5be6f..f1a2c39 100644
 --- a/crates/core/src/search.rs
 +++ b/crates/core/src/search.rs
 @@ -1,5 +1,56 @@
@@ -578,29 +564,29 @@ index ff503d0..59078c8 100644
 +}
 +
  pub fn fold(c: char) -> char {
-     match c.to_lowercase().next().unwrap_or(c) {
-         'ą' | 'á' | 'à' | 'â' | 'ä' | 'ã' | 'å' | 'ă' => 'a',
+     if c.is_ascii() {
+         return c.to_ascii_lowercase();
 diff --git a/crates/platform/Cargo.toml b/crates/platform/Cargo.toml
-index 9ab88f8..eaba0c4 100644
+index e192136..b7f3569 100644
 --- a/crates/platform/Cargo.toml
 +++ b/crates/platform/Cargo.toml
-@@ -12,3 +12,4 @@ smooth-core.workspace = true
- windows.workspace = true
+@@ -13,3 +13,4 @@ windows.workspace = true
  windows-core.workspace = true
  windows-collections.workspace = true
+ windows-future.workspace = true
 +winrust-common = { path = "../../../../common" }
 diff --git a/crates/platform/src/files.rs b/crates/platform/src/files.rs
-index 7926d64..5632b65 100644
+index 52456a5..4d6e146 100644
 --- a/crates/platform/src/files.rs
 +++ b/crates/platform/src/files.rs
-@@ -8,6 +8,35 @@ pub struct Hit {
+@@ -44,6 +44,35 @@ pub struct Hit {
      pub name: String,
      pub path: String,
      pub folder: bool,
 +    pub ntfs_score: Option<i32>,
 +}
 +
-+/// None selects Windows Search. An installed but still indexing service owns even an empty reply.
++/// None selects the configured fallback index. An installed but still indexing service owns even an empty reply.
 +pub fn ntfs(query: &str, max: usize) -> Option<Vec<Hit>> {
 +    use std::path::Path;
 +    use winrust_common::{launch, search};
@@ -629,50 +615,78 @@ index 7926d64..5632b65 100644
  }
  
  /// Files and folders under the user's profile whose name contains every word of `query`.
-@@ -52,7 +81,7 @@ fn find(dir: &str, filter: &str, max: usize) -> Result<Vec<Hit>> {
-     let items = dir.CreateItemQueryWithOptions(&o)?.GetItemsAsync(0, max as u32)?.join()?;
+@@ -97,7 +126,7 @@ fn find(dir: &str, filter: &str, max: usize) -> Result<Vec<Hit>> {
+     let items = dir.CreateItemQueryWithOptions(&o)?.GetItemsAsync(0, 4 * max as u32)?.join()?;
      Ok(items
          .into_iter()
 -        .filter_map(|i| Some(Hit { name: i.Name().ok()?.to_string(), path: i.Path().ok()?.to_string(), folder: i.IsOfType(StorageItemTypes::Folder).unwrap_or(false) }))
 +        .filter_map(|i| Some(Hit { ntfs_score: None, name: i.Name().ok()?.to_string(), path: i.Path().ok()?.to_string(), folder: i.IsOfType(StorageItemTypes::Folder).unwrap_or(false) }))
-         .filter(|h| !h.path.is_empty() && !OF_NO_USE.iter().any(|p| h.path.contains(p)))
+         .filter(|h| of_use(&h.path))
+         .take(max)
          .collect())
- }
+diff --git a/crates/platform/src/files/everything.rs b/crates/platform/src/files/everything.rs
+index f375cad..e8b7452 100644
+--- a/crates/platform/src/files/everything.rs
++++ b/crates/platform/src/files/everything.rs
+@@ -130,7 +130,7 @@ fn parse(data: &[u8], max: usize) -> Option<Vec<Hit>> {
+             continue;
+         }
+         if let Some(name) = file.file_name() {
+-            hits.push(Hit { name: name.to_str()?.into(), path, folder: dword(item, 0)? & 1 != 0 });
++            hits.push(Hit { ntfs_score: None, name: name.to_str()?.into(), path, folder: dword(item, 0)? & 1 != 0 });
+         }
+     }
+     Some(hits)
+@@ -157,7 +157,7 @@ mod tests {
+             data.extend(4u32.to_le_bytes());
+             data.extend(r"C:\".encode_utf16().chain([last, 0]).flat_map(u16::to_le_bytes));
+         }
+-        assert_eq!(parse(&data, 2), Some(vec![Hit { name: "x".into(), path: r"C:\x".into(), folder: false }]));
++        assert_eq!(parse(&data, 2), Some(vec![Hit { ntfs_score: None, name: "x".into(), path: r"C:\x".into(), folder: false }]));
+     }
+ 
+     #[test]
+@@ -173,7 +173,7 @@ mod tests {
+         let header = [1, 1, 0, FULL_PATH_AND_NAME, 14, 1, 28, path.encode_utf16().count() as u32];
+         let mut data: Vec<_> = header.into_iter().flat_map(u32::to_le_bytes).collect();
+         data.extend(path.encode_utf16().chain([0]).flat_map(u16::to_le_bytes));
+-        assert_eq!(parse(&data, 1), Some(vec![Hit { name: "Łódź".into(), path: path.into(), folder: true }]));
++        assert_eq!(parse(&data, 1), Some(vec![Hit { ntfs_score: None, name: "Łódź".into(), path: path.into(), folder: true }]));
+         assert_eq!(parse(&data, 0), None);
+         for n in 0..data.len() {
+             assert_eq!(parse(&data[..n], 1), None);
 diff --git a/crates/platform/src/util.rs b/crates/platform/src/util.rs
-index d78c3ab..6ffad84 100644
+index ff051df..86022ec 100644
 --- a/crates/platform/src/util.rs
 +++ b/crates/platform/src/util.rs
-@@ -259,7 +259,7 @@ pub fn edit(path: &str) -> bool {
+@@ -438,7 +438,7 @@ fn by_explorer(command: &str) -> bool {
  }
  /// Show a file selected in its folder.
  pub fn reveal(path: &str) {
--    run("explorer.exe", &format!("/select,\"{path}\""), false);
+-    run(&explorer(), &format!("/select,\"{path}\""), false);
 +    winrust_common::reveal(path);
  }
  
- /// Bring a window to the front and give it the keyboard.
+ /// Windows asks before it does this, and says so when it did not work. Blocks, as `recycle` does.
 diff --git a/crates/shell/src/jobs.rs b/crates/shell/src/jobs.rs
-index 380cf07..5a1731d 100644
+index 6e4739f..cafa00c 100644
 --- a/crates/shell/src/jobs.rs
 +++ b/crates/shell/src/jobs.rs
-@@ -302,6 +302,12 @@ pub fn files(link: &Link, query: String) {
+@@ -393,7 +393,8 @@ pub fn files(link: &Link, query: String, everything: bool) {
          const MAX: usize = 8;
          // Something else may be typed in the meantime.
          let current = || QUERY.load(SeqCst) == turn;
-+        if let Some(hits) = os::files::ntfs(&query, MAX) {
-+            if current() {
-+                link.send(Msg::Files(query, hits));
-+            }
-+            return;
-+        }
-         let mut hits = os::files::search(&query, MAX).unwrap_or_default();
-         if current() {
-             link.send(Msg::Files(query.clone(), hits.clone()));
+-        if let Some(hits) = everything.then(|| os::files::everything(&query, MAX)).flatten() {
++        let indexed = os::files::ntfs(&query, MAX).or_else(|| everything.then(|| os::files::everything(&query, MAX)).flatten());
++        if let Some(hits) = indexed {
+             if current() {
+                 link.send(Msg::Files(query, hits));
+             }
 diff --git a/crates/shell/src/search.rs b/crates/shell/src/search.rs
-index 759ab9d..508133c 100644
+index 4334578..a940acd 100644
 --- a/crates/shell/src/search.rs
 +++ b/crates/shell/src/search.rs
-@@ -89,7 +89,7 @@ pub fn pins_changed(st: &mut State) {
+@@ -129,7 +129,7 @@ pub fn pins_changed(st: &mut State) {
  }
  pub fn file_hit(f: &smooth_platform::files::Hit) -> Hit {
      let dir = std::path::Path::new(&f.path).parent().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
@@ -681,8 +695,8 @@ index 759ab9d..508133c 100644
      h.more = vec![(g::FOLDER, tr("Show in folder"), Act::Reveal(f.path.clone())), (g::COPY, tr("Copy the path"), Act::Copy(f.path.clone()))];
      h
  }
-@@ -164,7 +164,9 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
-     v
+@@ -249,7 +249,9 @@ pub fn habit(h: &Hit) -> Option<&str> {
+     }
  }
  pub fn sort(v: &mut [Hit]) {
 -    v.sort_by(|a, b| b.score.cmp(&a.score).then(a.title.len().cmp(&b.title.len())));
@@ -692,7 +706,7 @@ index 759ab9d..508133c 100644
  }
  /// Recompute search results after the app list changed, keeping file hits that arrived earlier.
  pub fn refresh(st: &State, query: &str, previous: &[Hit]) -> Vec<Hit> {
-@@ -253,7 +255,7 @@ mod tests {
+@@ -478,7 +480,7 @@ mod tests {
      fn refresh_drops_uninstalled_apps_and_keeps_files() {
          let mut st = state();
          let mut prev = results(&st, "notep");

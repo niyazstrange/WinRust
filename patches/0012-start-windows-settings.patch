@@ -1,8 +1,8 @@
 diff --git a/crates/platform/src/apps.rs b/crates/platform/src/apps.rs
-index a47ad7f..478e8c4 100644
+index da4b6c8..62ba003 100644
 --- a/crates/platform/src/apps.rs
 +++ b/crates/platform/src/apps.rs
-@@ -57,6 +57,30 @@ fn own_targets(v: Vec<(App, bool)>) -> Vec<App> {
+@@ -72,6 +72,30 @@ fn own_targets(v: Vec<(App, bool)>) -> Vec<App> {
          .collect()
  }
  
@@ -30,10 +30,10 @@ index a47ad7f..478e8c4 100644
 +    }
 +}
 +
- /// Everything in the Start menu's app list.
- pub fn installed() -> Vec<App> {
-     let read = || -> Result<Vec<(App, bool)>> {
-@@ -359,6 +383,9 @@ pub fn file_manager() -> Option<String> {
+ /// The shortcuts on the desktop, the user's own and those for everybody.
+ fn shortcuts(dir: &Path) -> Vec<PathBuf> {
+     let ours = |p: &PathBuf| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("lnk") || e.eq_ignore_ascii_case("url"));
+@@ -569,6 +593,9 @@ pub fn file_manager() -> Option<String> {
  }
  
  pub fn launch(id: &str, admin: bool) -> bool {
@@ -44,19 +44,19 @@ index a47ad7f..478e8c4 100644
          let exe = Path::new(id);
          if winrust_common::launch::admin_only_desktop() {
 diff --git a/crates/shell/src/jobs.rs b/crates/shell/src/jobs.rs
-index f6873e1..a2e8986 100644
+index 9b6d624..2f39e79 100644
 --- a/crates/shell/src/jobs.rs
 +++ b/crates/shell/src/jobs.rs
-@@ -234,6 +234,7 @@ pub fn apps(link: &Link) {
+@@ -302,6 +302,7 @@ pub fn apps(link: &Link, folders: bool) {
          // Quick to read, so the bar does not wait for the list of apps to have its pins.
          link.send(Msg::Pins(os::apps::taskbar_pins()));
          let mut v = os::apps::installed();
 +        os::apps::include_settings(&mut v);
-         for g in os::apps::steam() {
-             // Keep the Start shortcut and let the manifest supply the game folder.
-             if let Some(a) = v.iter_mut().find(|a| smooth_core::tasks::same_steam_game(&a.id, &a.name, &g.id, &g.name)) {
+         if folders {
+             os::apps::sort_into_folders(&mut v);
+         }
 diff --git a/crates/shell/src/search.rs b/crates/shell/src/search.rs
-index 2a1217e..f8da8d9 100644
+index ce18944..ec7d69e 100644
 --- a/crates/shell/src/search.rs
 +++ b/crates/shell/src/search.rs
 @@ -3,6 +3,7 @@ use crate::state::*;
@@ -65,41 +65,41 @@ index 2a1217e..f8da8d9 100644
  use smooth_core::removal::Remove;
 +use smooth_platform::apps::SETTINGS;
  use smooth_core::{calc, quickadd, search};
+ use smooth_platform::apps::App;
  
- /// Pages of Windows settings people look for, with words they might type.
-@@ -41,6 +42,12 @@ pub fn app_hit(st: &State, id: &str, score: i32) -> Hit {
-     let key = st.cfg.bar.icons.get(id).cloned().unwrap_or(id.into());
+@@ -74,6 +75,12 @@ fn app_hit(st: &State, app: &App, score: i32) -> Hit {
+     let id = app.id.as_str();
      let game = id.starts_with("steam:");
-     let mut h = hit(&st.app_name(id), "", IconRef::App(key), if game { tr("Game") } else { tr("App") }, Act::Launch(id.into()), score);
+     let mut h = hit(&app.name, "", IconRef::App(id.into()), if game { tr("Game") } else { tr("App") }, Act::Launch(id.into()), score);
 +    if id.eq_ignore_ascii_case(SETTINGS) {
 +        h.sub = tr("Windows settings").into();
 +        if !st.cfg.bar.icons.contains_key(id) {
 +            h.icon = IconRef::Glyph(g::SETTINGS);
 +        }
 +    }
-     h.more = with_app(st, id).concat();
+     h.more = app_actions(st, id, Some(app)).concat();
      h
  }
-@@ -59,11 +66,11 @@ pub fn place(st: &State, id: &str) -> Option<(char, &'static str, Act)> {
- /// What else can be done with an app: to run it, to have it at hand, to be rid of it.
- pub fn with_app(st: &State, id: &str) -> [Vec<(char, &'static str, Act)>; 3] {
+@@ -97,11 +104,11 @@ pub fn with_app(st: &State, id: &str) -> [Vec<(char, &'static str, Act)>; 3] {
+ }
+ fn app_actions(st: &State, id: &str, app: Option<&App>) -> [Vec<(char, &'static str, Act)>; 3] {
      let mut run = vec![];
 -    if !id.starts_with("steam:") {
 +    if !id.starts_with("steam:") && !id.eq_ignore_ascii_case(SETTINGS) {
          run.push((g::SHIELD, tr("Run as administrator"), Act::Admin(id.into())));
      }
-     run.extend(place(st, id));
+     run.extend(app_place(id, app));
 -    if let Some((family, _)) = id.split_once('!') {
 +    if let Some((family, _)) = id.split_once('!').filter(|_| !id.eq_ignore_ascii_case(SETTINGS)) {
          run.push((g::SETTINGS, tr("App settings"), Act::Url(format!("ms-settings:appsfeatures-app?{family}"))));
      }
      let mut v = vec![];
-@@ -114,7 +121,15 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
-         v.push(hit(&format!("{}: {}", name, words[1..].join(" ")), "", IconRef::Glyph(g::GLOBE), tr("Web"), Act::Url(url), 950));
-     }
+@@ -169,7 +176,15 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
+     let habits = st.habits.lifts(q);
+     let habit = |what: &str| habits.get(what).copied().unwrap_or(0);
      for a in &st.apps {
--        if let Some(s) = search::score(q, &a.name) {
-+        let mut score = search::score(q, &a.name);
+-        if let Some(s) = score(&a.name).max(search::program_score(q, &a.target)) {
++        let mut score = score(&a.name).max(search::program_score(q, &a.target));
 +        if a.id.eq_ignore_ascii_case(SETTINGS) {
 +            // English aliases work on localized desktops too.
 +            for name in ["Settings", "Windows Settings", tr("Settings")] {
@@ -110,8 +110,8 @@ index 2a1217e..f8da8d9 100644
 +        if let Some(s) = score {
              // Something already open or pinned is more likely to be meant.
              let known = st.tasks.iter().any(|t| t.id == a.id) as i32 * 25;
-             v.push(app_hit(st, &a.id, s + known));
-@@ -191,6 +206,19 @@ mod tests {
+             v.push(app_hit(st, a, s + known + habit(&a.id)));
+@@ -276,6 +291,19 @@ mod tests {
          st
      }
      #[test]
@@ -132,13 +132,13 @@ index 2a1217e..f8da8d9 100644
          let st = state();
          let first = |q: &str| results(&st, q)[0].title.clone();
 diff --git a/crates/shell/src/state.rs b/crates/shell/src/state.rs
-index 9ca4198..e5228df 100644
+index 531625a..0b1ae4f 100644
 --- a/crates/shell/src/state.rs
 +++ b/crates/shell/src/state.rs
-@@ -451,7 +451,12 @@ impl State {
-             accent,
-             now,
+@@ -828,7 +828,12 @@ impl State {
              user: String::new(),
+             fonts: vec![],
+             user_picture: None,
 -            apps: vec![],
 +            // The first Start query can precede the AppsFolder worker.
 +            apps: {
@@ -147,5 +147,5 @@ index 9ca4198..e5228df 100644
 +                apps
 +            },
              wins: vec![],
+             away: vec![],
              owner: Default::default(),
-             names: Default::default(),
