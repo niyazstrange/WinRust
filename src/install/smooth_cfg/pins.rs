@@ -61,7 +61,7 @@ fn parse_toml_string_array(rhs: &str) -> Option<Vec<String>> {
     Some(items)
 }
 
-fn rewrite_bar_pins(text: &str, mut map_item: impl FnMut(&str) -> String) -> String {
+fn rewrite_bar_pins(text: &str, target: &str, matches: impl Fn(&str) -> bool) -> String {
     let eol = if text.contains("\r\n") { "\r\n" } else { "\n" };
     let mut out: Vec<String> = Vec::new();
     let mut in_bar = false;
@@ -77,7 +77,13 @@ fn rewrite_bar_pins(text: &str, mut map_item: impl FnMut(&str) -> String) -> Str
         if in_bar && is_key(trimmed, "pins") {
             if let Some((_, rhs)) = trimmed.split_once('=') {
                 if let Some(items) = parse_toml_string_array(rhs) {
-                    let next: Vec<String> = items.iter().map(|i| map_item(i)).collect();
+                    let mut seen = false;
+                    let next: Vec<String> = items.iter().filter_map(|i| {
+                        if matches(i) || i.eq_ignore_ascii_case(target) {
+                            return (!std::mem::replace(&mut seen, true)).then(|| target.to_owned());
+                        }
+                        Some(i.clone())
+                    }).collect();
                     if next != items {
                         changed = true;
                         let rendered: Vec<String> = next.iter().map(|s| toml_escape_str(s)).collect();
@@ -97,26 +103,21 @@ fn rewrite_bar_pins(text: &str, mut map_item: impl FnMut(&str) -> String) -> Str
     result
 }
 
-/// Replaces `Microsoft.Windows.Explorer` or `explorer.exe` entries in an existing `[bar] pins = [...]` array.
+const EXPLORER: &str = "Microsoft.Windows.Explorer";
+
+fn installed(item: &str) -> bool {
+    let path = item.replace('/', "\\").to_ascii_lowercase();
+    path.ends_with(r"\rust-explorer\rust-explorer.exe") || path.ends_with(r"\winrust-files\rs-files.exe")
+}
+
 pub(crate) fn retarget_bar_pins_toml(text: &str, explorer_exe: &str) -> String {
-    rewrite_bar_pins(text, |item| {
-        let low = item.to_ascii_lowercase();
-        if low == "microsoft.windows.explorer" || low == "explorer.exe" || low.ends_with("\\explorer.exe") {
-            explorer_exe.to_string()
-        } else {
-            item.to_string()
-        }
+    rewrite_bar_pins(text, explorer_exe, |item| {
+        let file = item.rsplit(['\\', '/']).next().unwrap_or_default();
+        item.eq_ignore_ascii_case(EXPLORER) || file.eq_ignore_ascii_case("explorer.exe")
+            || file.eq_ignore_ascii_case("File Explorer.lnk") || installed(item)
     })
 }
 
-/// Restores `rust-explorer.exe` / `rs-files.exe` entries in `[bar] pins` back to `Microsoft.Windows.Explorer`.
 pub(crate) fn restore_bar_pins_toml(text: &str) -> String {
-    rewrite_bar_pins(text, |item| {
-        let low = item.to_ascii_lowercase();
-        if low.ends_with("\\rust-explorer.exe") || low.ends_with("\\rs-files.exe") {
-            "Microsoft.Windows.Explorer".to_string()
-        } else {
-            item.to_string()
-        }
-    })
+    rewrite_bar_pins(text, EXPLORER, installed)
 }

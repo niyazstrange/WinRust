@@ -209,7 +209,7 @@ pub(crate) fn smooth_install() -> Result<(), String> {
                 es: "no se creó la tarea smooth: se inicia mediante Run"
             ).into());
             run("reg", &["add", RUN_KEY, "/v", "smooth", "/t", "REG_SZ", "/d", &format!("\"{}\"", dst.display()), "/f"])?;
-            let _ = winrust_common::launch::program(&dst.to_string_lossy());
+            let _ = winrust_common::launch::executable_args(&dst, &[]);
         }
         soft(t!(
             "профиль PowerShell не записан",

@@ -242,10 +242,19 @@ index dee63cb..5ed8e11 100644
      fn win_b_skips_controls_and_hidden_icons() {
          let controls = [(Place::Chrome(0), &Act::Wifi(true))];
 diff --git a/crates/shell/src/layout.rs b/crates/shell/src/layout.rs
-index 4fb5aad..c63ea80 100644
+index 4fb5aad..6d74403 100644
 --- a/crates/shell/src/layout.rs
 +++ b/crates/shell/src/layout.rs
-@@ -118,6 +118,24 @@ mod tests {
+@@ -64,7 +64,7 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
+     let bottom = st.cfg.bar.edge == Edge::Bottom;
+     let line = if bottom { ctx.h - MARGIN - bar::PILL_H / 2.0 } else { MARGIN + bar::PILL_H / 2.0 };
+     let place = |p: Placed<Island>| {
+-        let rest = if p.kind == Island::Pill { bar::PILL_H } else { bar::H };
++        let rest = if p.kind == Island::Pill { bar::pill_height(st).min(bar::PILL_H) } else { bar::H };
+         let h = match grown {
+             Some((i, s)) if i == p.kind => s.1,
+             _ if p.kind == Island::Pill => bar::pill_height(st),
+@@ -118,6 +118,27 @@ mod tests {
      fn shared() -> Shared {
          Gfx::fonts().unwrap()
      }
@@ -258,6 +267,9 @@ index 4fb5aad..c63ea80 100644
 +            st.cfg.bar.split_chip = true;
 +            assert!(bar::size(&st, &sh, ctx, Island::Status).0 < status.0);
 +            let before = islands(&st, &sh, &mut ctx, None);
++            let rect = |id| before.iter().find(|(i, _)| *i == id).unwrap().1;
++            assert_eq!(rect(Island::Pill).h, bar::H);
++            assert_eq!(rect(Island::Pill).cy(), rect(Island::Status).cy());
 +            assert!(before.iter().all(|(_, r)| r.x >= 0.0 && r.right() <= w));
 +            assert!(before.windows(2).all(|a| a[0].1.right() <= a[1].1.x));
 +            st.volume_until = Some(std::time::Instant::now() + std::time::Duration::from_secs(2));
@@ -284,7 +296,7 @@ index 893990d..2eecfa9 100644
          } else {
              Pill::Idle
 diff --git a/crates/shell/src/views/bar.rs b/crates/shell/src/views/bar.rs
-index 428ec70..9bfabab 100644
+index 428ec70..89ca3d0 100644
 --- a/crates/shell/src/views/bar.rs
 +++ b/crates/shell/src/views/bar.rs
 @@ -12,6 +12,7 @@ use smooth_core::i18n::{plural, span, tr, weekday_short};
@@ -295,27 +307,31 @@ index 428ec70..9bfabab 100644
  
  pub const H: f32 = 40.0;
  pub const PILL_H: f32 = 46.0;
-@@ -58,6 +59,9 @@ impl<'a, 'p> Flow<'_, 'a, 'p> {
- 
- pub fn size(st: &State, sh: &Shared, ctx: Ctx, i: Island) -> (f32, f32) {
-     let h = if i == Island::Pill { pill_height(st) } else { H };
-+    if i == Island::Pill && split::visible(st) {
-+        return (split::width(ctx.w), h);
-+    }
-     let mut f = Flow { ui: None, sh, c: st.pal, x: 0.0, h };
-     island(&mut f, st, ctx, i);
-     (f.x.ceil(), h)
-@@ -71,6 +75,9 @@ pub fn pill_height(st: &State) -> f32 {
- pub fn draw(ui: &mut Ui, i: Island) {
-     let (st, ctx, c, h) = (ui.st, ui.ctx, ui.c, ui.p.area().h);
-     let sh = ui.p.shared();
-+    if i == Island::Pill && split::visible(st) {
-+        return split::draw(ui);
-+    }
-     if let Some(whole) = whole(st, i) {
-         let a = ui.p.area();
-         let s = ui.spot(a, &whole.0, a.h / 2.0, whole.1);
-@@ -313,12 +320,14 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
+@@ -65,6 +66,7 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, i: Island) -> (f32, f32) {
+ pub fn pill_height(st: &State) -> f32 {
+     match st.pill() {
+         Pill::Toast => 62.0,
++        _ if split::visible(st) => H,
+         _ => PILL_H,
+     }
+ }
+@@ -112,6 +114,7 @@ fn detail(st: &State, i: Island) -> String {
+ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
+     let w = |s: &'static str| Some((tr(s).to_string(), Act::Toggle(What::Widget(i))));
+     match i {
++        Island::Pill if split::visible(st) => None,
+         Island::Pill => Some(match st.pill() {
+             Pill::Toast => {
+                 let t = st.toast.as_ref()?;
+@@ -267,6 +270,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
+     let c = f.c;
+     let day = Date::of(st.now);
+     match i {
++        Island::Pill if split::visible(st) => return split::row(f, st, ctx.w),
+         Island::Pill => return pill(f, st),
+         Island::Apps => return apps(f, st, ctx),
+         Island::Tray => return tray(f, st, ctx),
+@@ -313,12 +317,14 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                      f.sized(&smooth_core::i18n::percent(b.percent), "88%", 12.5, 400, c.dim);
                  }
              });
@@ -336,114 +352,79 @@ index 428ec70..9bfabab 100644
              f.gap(6.0);
              return;
          }
-@@ -535,14 +544,19 @@ pub fn doing(p: Phase) -> &'static str {
-         Phase::Working | Phase::Idle => tr("At work"),
-     }
- }
--pub fn greeting(st: &State) -> String {
--    let hello = match minutes(st.now) / 60 {
-+fn salutation(st: &State) -> &'static str {
-+    match minutes(st.now) / 60 {
-         5..=11 => tr("Good morning"),
-         12..=17 => tr("Good afternoon"),
-         18..=22 => tr("Good evening"),
-         _ => tr("Good night"),
--    };
--    let name = if st.cfg.general.name.is_empty() { st.user.split(' ').next().unwrap_or("") } else { &st.cfg.general.name };
-+    }
-+}
-+fn first_name(st: &State) -> &str {
-+    if st.cfg.general.name.is_empty() { st.user.split(' ').next().unwrap_or("") } else { &st.cfg.general.name }
-+}
-+pub fn greeting(st: &State) -> String {
-+    let (hello, name) = (salutation(st), first_name(st));
-     if name.is_empty() {
-         hello.into()
-     } else {
 diff --git a/crates/shell/src/views/bar/split.rs b/crates/shell/src/views/bar/split.rs
 new file mode 100644
-index 0000000..050973e
+index 0000000..3ff076a
 --- /dev/null
 +++ b/crates/shell/src/views/bar/split.rs
-@@ -0,0 +1,79 @@
-+//! Two independent hit regions inside the existing pill surface.
+@@ -0,0 +1,68 @@
++//! The same measured row supplies both hit targets and the island width.
 +use super::*;
 +
 +pub(super) fn visible(st: &State) -> bool {
-+    // Calls, messages, timers and other priority content keep the whole pill.
 +    st.cfg.bar.split_chip && matches!(st.pill(), Pill::Idle | Pill::Media | Pill::Volume)
 +}
 +
-+pub(super) fn width(screen: f32) -> f32 {
-+    // Stable even when the track or clock changes. Use logical units after DPI scaling.
-+    2.0 * (screen * 0.15).round().clamp(108.0, 160.0)
-+}
-+
-+fn lines(r: Rect) -> (Rect, Rect) {
-+    (rect(r.x, r.cy() - 18.0, r.w, 19.0), rect(r.x, r.cy() + 1.0, r.w, 17.0))
-+}
-+
-+fn left(ui: &mut Ui, mut r: Rect) -> String {
-+    let (st, c) = (ui.st, ui.c);
-+    if st.pill() == Pill::Volume {
-+        let level = percent(if st.sound.muted { 0.0 } else { st.sound.volume });
-+        let mut readout = r.center(78.0, 28.0);
-+        ui.p.icon(volume_glyph(st), readout.cut_left(22.0), 16.0, c.text);
-+        ui.center(&level, readout, 14.0, 600, c.text);
-+        return level;
-+    }
-+    if let Some(t) = st.track.as_ref().filter(|t| t.playing) {
-+        r.cut_left(8.0);
-+        let cover = r.cut_left(30.0).center(30.0, 30.0);
-+        if let Some(k) = &st.cover {
-+            ui.p.image(&k.1, cover, 9.0, 1.0);
-+        } else {
-+            ui.picture(&IconRef::App(t.app.clone()), cover);
-+        }
-+        // Keep both lines inside the left half. DirectWrite elides long titles.
-+        let (title, artist) = lines(r.inset(8.0, 0.0));
-+        let name = if t.title.is_empty() { &t.app } else { &t.title };
-+        if t.artist.is_empty() {
-+            ui.text(name, r.inset(8.0, 0.0), 13.0, 600, c.text);
-+            return name.clone();
-+        }
-+        ui.text(name, title, 13.0, 600, c.text);
-+        ui.text(&t.artist, artist, 11.5, 400, c.dim);
-+        return format!("{name} – {}", t.artist);
-+    }
-+    let r = r.inset(9.0, 0.0);
-+    let name = first_name(st);
-+    if name.is_empty() {
-+        ui.center(salutation(st), r, 13.0, 600, c.text);
-+    } else {
-+        let (top, bottom) = lines(r);
-+        ui.center(salutation(st), top, 12.5, 600, c.text);
-+        ui.center(name, bottom, 12.0, 400, c.dim);
-+    }
-+    greeting(st)
-+}
-+
-+pub(super) fn draw(ui: &mut Ui) {
-+    let (st, c) = (ui.st, ui.c);
-+    let mut clock = ui.p.area();
-+    let main = clock.cut_left(clock.w / 2.0);
-+    let detail = left(ui, main);
-+    let day = st.today();
++pub(super) fn row(f: &mut Flow, st: &State, screen: f32) {
++    let (day, c) = (st.today(), f.c);
 +    let time = st.clock(minutes(st.now));
 +    let date = format!("{} {}", weekday_short(day.weekday()), day.d);
-+    let (top, bottom) = lines(clock.inset(8.0, 0.0));
-+    ui.center(&time, top, 14.0, 600, c.text);
-+    ui.center(&date, bottom, 12.0, 500, c.dim);
-+    ui.p.fill(rect(clock.x, clock.cy() - 12.0, 1.0, 24.0), 0.5, c.text.alpha(0.32));
-+
-+    // Calendar is a section of Home, not a selectable tab. Both targets use
-+    // Home's toggle so they also replace a soft media preview on click.
-+    let when = format!("{}, {time}", smooth_core::i18n::long_date(day));
-+    for (r, label, info) in [(main, tr("Home"), detail), (clock, tr("Date and time"), when)] {
-+        let spot = ui.spot(r, label, 16.0, Act::Toggle(What::Home));
-+        spot.alt = Act::Open(What::Menu(Menu::Bar));
-+        spot.detail = info;
-+    }
++    let measure = |s: &str, size, weight| f.sh.measure(s, size, weight, None).0.ceil() + 1.0;
++    // DirectWrite uses tabular figures. Reserve both hour digits for the entire day.
++    let time_w = measure(&time, 13.0, 600).max(measure(&st.clock(12 * 60), 13.0, 600));
++    let chip_w = time_w + 14.0 + measure(&date, 12.5, 400) + 20.0;
++    let track = st.track.as_ref().filter(|t| t.playing);
++    let label = match track {
++        Some(t) if t.title.is_empty() => t.app.clone(),
++        Some(t) => t.title.clone(),
++        None => greeting(st),
++    };
++    // Keep the row steady during volume feedback. Only the left label can elide.
++    let inset = if track.is_some() { 40.0 } else { 25.0 };
++    let max = (screen * 0.48 - chip_w - 5.0).clamp(96.0, 242.0);
++    let width = (inset + measure(&label, 13.0, 600) + 11.0).clamp(96.0, max);
++    f.add(width, |ui, r| {
++        let mut text = r;
++        let detail = if st.pill() == Pill::Volume {
++            let level = percent(if st.sound.muted { 0.0 } else { st.sound.volume });
++            let mut readout = r.center(78.0, 28.0);
++            ui.p.icon(volume_glyph(st), readout.cut_left(22.0), 16.0, c.text);
++            ui.center(&level, readout, 14.0, 600, c.text);
++            level
++        } else {
++            let lead = text.cut_left(inset);
++            if let Some(t) = track {
++                let cover = lead.center(26.0, 26.0);
++                if let Some(k) = &st.cover {
++                    ui.p.image(&k.1, cover, 7.0, 1.0);
++                } else {
++                    ui.picture(&IconRef::App(t.app.clone()), cover);
++                }
++            } else {
++                ui.p.circle(lead.right() - 10.0, lead.cy(), 3.5, c.accent);
++            }
++            text.cut_right(11.0);
++            ui.text(&label, text, 13.0, 600, c.text);
++            label
++        };
++        let s = ui.spot(r, tr("Home"), 16.0, Act::Toggle(What::Home));
++        s.alt = Act::Open(What::Menu(Menu::Bar));
++        s.detail = detail;
++    });
++    f.add(chip_w + 5.0, |ui, r| {
++        let chip = rect(r.x, r.y + 5.0, chip_w, r.h - 10.0);
++        let radius = chip.h / 2.0;
++        ui.p.fill(chip, radius, Color::WHITE.alpha(if c.dark { 0.11 } else { 0.48 }));
++        ui.p.stroke(chip, radius, 1.0, c.text.alpha(if c.dark { 0.20 } else { 0.14 }));
++        let mut row = chip.inset(10.0, 0.0);
++        ui.right(&time, row.cut_left(time_w), 13.0, 600, c.text);
++        ui.center("·", row.cut_left(14.0), 14.0, 600, c.dim);
++        ui.text(&date, row, 12.5, 400, c.dim);
++        // Calendar lives inside Home. Keep the full outer edge clickable.
++        let s = ui.spot(r, tr("Date and time"), radius, Act::Toggle(What::Home));
++        s.alt = Act::Open(What::Menu(Menu::Bar));
++        s.detail = format!("{}, {time}", smooth_core::i18n::long_date(day));
++    });
 +}
 diff --git a/crates/shell/src/views/settings.rs b/crates/shell/src/views/settings.rs
 index 072c8b2..aacbeed 100644

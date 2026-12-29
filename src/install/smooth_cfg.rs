@@ -237,6 +237,18 @@ mod tests {
     }
 
     #[test]
+    fn merges_legacy_explorer_aliases_without_reordering_other_pins() {
+        let src = r#"[bar]
+pins = ['A', 'C:\Windows\EXPLORER.EXE', 'B', 'Microsoft.Windows.Explorer', 'C:\Program Files\rust-explorer\rust-explorer.exe', 'File Explorer.lnk', 'C']
+"#;
+        let exe = r"C:\Program Files\rust-explorer\rust-explorer.exe";
+        let got = retarget_bar_pins_toml(src, exe);
+        assert_eq!(got.matches("rust-explorer.exe").count(), 1);
+        assert_eq!(retarget_bar_pins_toml(&got, exe), got);
+        assert_eq!(restore_bar_pins_toml(&got), "[bar]\npins = [\"A\", \"Microsoft.Windows.Explorer\", \"B\", \"C\"]\n");
+    }
+
+    #[test]
     fn leaves_config_without_bar_pins_unchanged() {
         let src = "[general]\nupdates = false\n";
         assert_eq!(retarget_bar_pins_toml(src, r"C:\Program Files\rust-explorer\rust-explorer.exe"), src);
