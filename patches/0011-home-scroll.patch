@@ -1,0 +1,135 @@
+diff --git a/crates/shell/src/views/home.rs b/crates/shell/src/views/home.rs
+index a7beca8..3dda466 100644
+--- a/crates/shell/src/views/home.rs
++++ b/crates/shell/src/views/home.rs
+@@ -11,6 +11,8 @@ use smooth_core::{rect, Rect};
+ const W: f32 = 456.0;
+ const PAD: f32 = 18.0;
+ const LIST: f32 = 186.0;
++const WEEK: f32 = 40.0;
++const HEADER: f32 = 50.0 + 12.0;
+ 
+ fn tabs(st: &State) -> Vec<Tab> {
+     let h = &st.cfg.home;
+@@ -38,27 +40,37 @@ fn agenda_height(st: &State) -> f32 {
+     }
+ }
+ 
+-pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
++fn list_height(st: &State, t: Tab) -> f32 {
++    let footer = if t == Tab::Todo { 42.0 } else { 34.0 };
++    (rows(st, t) as f32 * row_height(t) + footer).max(LIST)
++}
++
++// Measure the entire body independently of the space left on the monitor.
++fn content_height(st: &State) -> f32 {
+     let h = &st.cfg.home;
+-    let mut y = PAD + 50.0 + 12.0;
++    let mut y = 0.0;
+     if h.media && st.track.is_some() {
+         y += 116.0 + 10.0;
+     }
+     if h.timer {
+         y += 52.0 + 10.0;
+     }
+-    if tab(st).is_some() {
+-        y += 36.0 + 10.0 + LIST + 10.0;
++    if let Some(t) = tab(st) {
++        y += 36.0 + 10.0 + list_height(st, t) + 10.0;
+     }
+     if h.calendar {
+-        y += 34.0 + 22.0 + weeks(st) as f32 * 40.0 + 8.0 + agenda_height(st) + 8.0 + 40.0 + PAD - 4.0;
++        y += 34.0 + 22.0 + weeks(st) as f32 * WEEK + 8.0 + agenda_height(st) + 8.0 + 40.0;
+     }
+-    (W, y.min(ctx.h - 24.0))
++    y
++}
++
++pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
++    let height = PAD * 2.0 + HEADER + content_height(st);
++    (W, height.min(ctx.h - 24.0))
+ }
+ 
+ pub fn draw(ui: &mut Ui) {
+     let (st, c) = (ui.st, ui.c);
+-    let h = &st.cfg.home;
+     let mut a = ui.p.area().inset(PAD, PAD);
+     let mut head = a.cut_top(50.0);
+     a.cut_top(12.0);
+@@ -78,6 +90,17 @@ pub fn draw(ui: &mut Ui) {
+     ui.text(&greeting(st), rect(head.x, head.y + 2.0, head.w, 26.0), 19.0, 600, c.text);
+     ui.text(&capital(&long_date(st.today())), rect(head.x, head.y + 28.0, head.w, 18.0), 12.5, 400, c.dim);
+ 
++    // Page owns one clipped, spring-scrolled body. Only the heading stays fixed.
++    let total = content_height(st);
++    if total > 0.0 && a.h > 0.0 {
++        ui.out.body = Some((a, total));
++    }
++}
++
++pub fn body(ui: &mut Ui) {
++    let st = ui.st;
++    let h = &st.cfg.home;
++    let mut a = ui.p.area();
+     if h.media && st.track.is_some() {
+         media(ui, a.cut_top(116.0));
+         a.cut_top(10.0);
+@@ -100,7 +123,7 @@ pub fn draw(ui: &mut Ui) {
+             .collect();
+         ui.segments(a.cut_top(36.0), &items);
+         a.cut_top(10.0);
+-        let mut list = a.cut_top(LIST);
++        let mut list = a.cut_top(list_height(st, on));
+         a.cut_top(10.0);
+         if on == Tab::Todo {
+             ui.field(list.cut_bottom(36.0), Field::Todo, tr("Add a to-do"), Some(g::ADD), 13.0);
+@@ -120,7 +143,7 @@ pub fn draw(ui: &mut Ui) {
+             }
+         } else {
+             let extra = if on == Tab::Todo { 0.0 } else { 34.0 };
+-            ui.out.body = Some((list, rows as f32 * row_height(on) + extra));
++            draw_items(ui, on, list.cut_top(rows as f32 * row_height(on) + extra));
+         }
+     }
+     if h.calendar {
+@@ -278,10 +301,8 @@ pub fn ago(st: &State, utc: i64) -> String {
+     }
+ }
+ 
+-pub fn body(ui: &mut Ui) {
++fn draw_items(ui: &mut Ui, t: Tab, mut a: Rect) {
+     let (st, c) = (ui.st, ui.c);
+-    let Some(t) = tab(st) else { return };
+-    let mut a = ui.p.area();
+     let h = row_height(t);
+     match t {
+         Tab::Stash => {
+@@ -375,7 +396,7 @@ fn calendar(ui: &mut Ui, mut a: Rect) {
+         ui.center(weekday_short(first.add(i as i64).weekday()).trim_end_matches('.'), r, 11.5, 400, c.faint);
+     }
+     for week in 0..weeks(st) {
+-        for (i, r) in a.cut_top(40.0).inset(0.0, 1.0).columns(7, 4.0).into_iter().enumerate() {
++        for (i, r) in a.cut_top(WEEK).inset(0.0, 1.0).columns(7, 4.0).into_iter().enumerate() {
+             let d = first.add((week * 7 + i) as i64);
+             let on = d == st.day;
+             let q = r.center(36.0, 36.0);
+@@ -429,3 +450,19 @@ fn calendar(ui: &mut Ui, mut a: Rect) {
+     let hint = if st.day == today { tr("Add to today: lunch 13:00") } else { tr("Add to this day: lunch 13:00") };
+     ui.field(a.cut_top(40.0), Field::Agenda, hint, Some(g::ADD), 13.0);
+ }
++
++#[test]
++fn short_screens_limit_the_viewport_only() {
++    let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
++    let mut st = State::new(Default::default(), look);
++    st.cfg.home.calendar = true;
++    st.cfg.home.stash = true;
++    st.day = smooth_core::date::Date::new(2026, 8, 1);
++    st.month = true;
++    assert_eq!(weeks(&st), 6);
++    let full = content_height(&st);
++    let screen = Ctx { apps: 0, monitor: 0, w: 800.0, h: 480.0 };
++    assert!(size(&st, screen).1 < full);
++    st.month = false;
++    assert_eq!(full - content_height(&st), 5.0 * WEEK);
++}
