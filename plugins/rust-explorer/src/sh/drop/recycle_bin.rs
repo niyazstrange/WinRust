@@ -1,7 +1,7 @@
 use super::*;
 
 /// The dragged files are items of the Recycle Bin.
-pub(in super::super) fn from_bin(paths: &[PathBuf]) -> bool { paths.iter().all(|p| crate::recycle::bin_item(p).is_some()) }
+pub(in super::super) fn from_bin(paths: &[PathBuf]) -> bool { !paths.is_empty() && paths.iter().all(|p| crate::recycle::bin_item(p).is_some()) }
 
 /// Puts the bin's items `paths` into `to` under their own names: a plain move would bring the raw "$R..." files.
 pub(in super::super) fn restore_dropped(main: isize, paths: &[PathBuf], to: &Path) -> Result<()> {

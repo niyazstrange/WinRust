@@ -2,77 +2,8 @@
 
 use super::*;
 
-/// The modifiers Windows holds around the F22 it injects for a three-finger tap set to "Search": exactly Win+Ctrl+Shift.
-pub(super) fn touchpad_search_tap(mods: u32) -> bool {
-    mods == sc::MOD_WIN | sc::MOD_CONTROL | sc::MOD_SHIFT
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum TouchpadGesture { Search, ShowDesktop, TaskView }
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum InjectedAction { Pass, Swallow, Trigger(TouchpadGesture), MaskWinRelease }
-
-/// Matches synthetic Win chords Windows' Precision Touchpad driver injects for multi-finger gestures:
-/// 3/4-finger tap (`Win+Ctrl+Shift+F22`), swipe down (`Win+D`), and swipe up (`Win+Tab` when Explorer is absent).
-pub(super) fn match_touchpad_gesture(
-    vk: u32,
-    mods: u32,
-    remote_fg: bool,
-    explorer_up: bool,
-    own_probe: bool,
-) -> Option<TouchpadGesture> {
-    if remote_fg || own_probe {
-        return None;
-    }
-    if vk == VK_F22 as u32 && touchpad_search_tap(mods) {
-        Some(TouchpadGesture::Search)
-    } else if vk == b'D' as u32 && mods == sc::MOD_WIN {
-        Some(TouchpadGesture::ShowDesktop)
-    } else if vk == VK_TAB as u32 && mods == sc::MOD_WIN && !explorer_up {
-        Some(TouchpadGesture::TaskView)
-    } else {
-        None
-    }
-}
-
-/// Tracks the held key and Win-release masking for injected Precision Touchpad gestures so repeats do not re-fire,
-/// matching key-ups are swallowed even if Win releases first, and the injected Win release does not open stock Start.
-pub(super) fn step_injected_gesture(
-    swallowed: &AtomicU32,
-    mask_win: &AtomicBool,
-    vk: u32,
-    down: bool,
-    gesture: Option<TouchpadGesture>,
-) -> InjectedAction {
-    let is_win = matches!(vk as u16, VK_LWIN | VK_RWIN);
-    if !down {
-        if is_win && mask_win.swap(false, Relaxed) {
-            return InjectedAction::MaskWinRelease;
-        }
-        let matched = vk != 0 && swallowed.compare_exchange(vk, 0, Relaxed, Relaxed).is_ok();
-        return if matched || gesture.is_some() { InjectedAction::Swallow } else { InjectedAction::Pass };
-    }
-    if is_win {
-        swallowed.store(0, Relaxed);
-        mask_win.store(false, Relaxed);
-        return InjectedAction::Pass;
-    }
-    match gesture {
-        Some(g) if swallowed.swap(vk, Relaxed) != vk => {
-            mask_win.store(true, Relaxed);
-            InjectedAction::Trigger(g)
-        }
-        Some(_) => InjectedAction::Swallow,
-        None => {
-            if vk != 0 {
-                let _ = swallowed.compare_exchange(vk, 0, Relaxed, Relaxed);
-            }
-            InjectedAction::Pass
-        }
-    }
-}
-
+mod gesture;
+pub(super) use gesture::*;
 /// Ctrl+Esc and nothing else held (Ctrl+Shift+Esc is the Task Manager), unless the user gave it to an action of their own.
 pub(super) fn ctrl_esc_start(table: &sc::Table, mods: u32, vk: u32) -> bool {
     mods == sc::MOD_CONTROL && vk == VK_ESCAPE as u32 && !sc::ALL.iter().any(|a| a.global() && table[*a as usize].matches(mods, vk))
@@ -130,6 +61,17 @@ pub(super) fn match_window_mgmt_hook(table: &i18n::shortcuts::Table, cur: u32, v
         }
     }
     None
+}
+
+/// Default Win+Q closes the foreground window, but yields to any other global action the user explicitly bound
+/// to that chord (e.g. `search.win_s = Win+Q`): the launcher skips Win global hotkeys while the bar runs, so
+/// shadowing it here would silently retarget the user's configured search. An explicit close remap wins on its chord.
+pub(super) fn matches_close_foreground(table: &sc::Table, cur: u32, vk: u32) -> bool {
+    let configured = table[Action::BarCloseWindow as usize];
+    configured.matches(cur, vk)
+        && (configured != Action::BarCloseWindow.default()
+            || !sc::ALL.iter().any(|&a| a != Action::BarCloseWindow && a.global()
+                && table[a as usize] != a.default() && table[a as usize].matches(cur, vk)))
 }
 
 pub(super) fn matches_win_q_fallback(table: &i18n::shortcuts::Table, cur: u32, vk: u32) -> bool {
@@ -193,7 +135,18 @@ pub(super) fn held_after(held: u32, vk: u32, down: bool) -> u32 {
 
 /// The Alt keys Windows still holds down although their release already went by.
 pub(super) fn stuck_alt(seen: u8, system: u8) -> u8 {
-    system & !seen
+    let mut stuck = system & !seen;
+    if seen != 0 { stuck &= !4; }
+    stuck
+}
+
+/// System Alt state as recovery bits: LAlt (1), RAlt (2), and generic `VK_MENU` (4) when neither L/R key reports
+/// down. Windows keeps the generic `VK_MENU` state set by injected Alt-down apart from L/R; an L/R release or
+/// L/R-only recovery never clears it, so a game that exits fullscreen mid-injection leaves every key Alt+key (#4387).
+/// Windows can set generic `VK_MENU` just before L/R for a real press, so bit 4 is only reported when L/R are up.
+pub(super) fn alt_system_bits(lmenu_down: bool, rmenu_down: bool, generic_down: bool) -> u8 {
+    let lr = lmenu_down as u8 | (rmenu_down as u8) << 1;
+    lr | ((generic_down && lr == 0) as u8) << 2
 }
 
 /// Tracks LAlt (1) and RAlt (2) from events the hook sees.
@@ -209,10 +162,18 @@ pub(super) fn win_recovery_mask(seen: u8, system: u8, remote_fg: bool) -> u8 {
 }
 
 /// Stuck Alt keys to release on a non-Alt key-down, skipping AltGr (`Ctrl+RAlt`), remote desktop, and active Alt+Tab.
+/// Generic `VK_MENU` (4) is also masked under Ctrl: Windows may set it just before RAlt for a real AltGr chord.
 pub(super) fn alt_recovery_mask(seen: u8, system: u8, ctrl_down: bool, remote_fg: bool, switching: bool) -> u8 {
     if remote_fg || switching { return 0; }
     let stuck = stuck_alt(seen, system);
-    if ctrl_down { stuck & !2 } else { stuck }
+    if ctrl_down { stuck & !(2 | 4) } else { stuck }
+}
+
+/// `(vk, extended)` releases for the bits `alt_recovery_mask` returns: LAlt (1), RAlt (2), generic Alt (4).
+pub(super) fn alt_release_targets(stuck: u8) -> impl Iterator<Item = (u16, bool)> {
+    [(1, VK_LMENU, false), (2, VK_RMENU, true), (4, VK_MENU, false)]
+        .into_iter()
+        .filter_map(move |(bit, vk, ext)| (stuck & bit != 0).then_some((vk, ext)))
 }
 
 /// Only swallow a key-down during stuck-modifier recovery when a synthetic release was actually queued and the key

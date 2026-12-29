@@ -8,39 +8,8 @@ thread_local! {
     static NOFG_HOOK: Cell<HHOOK> = const { Cell::new(null_mut()) };
 }
 
-pub(super) unsafe fn point_in_window(w: HWND, pt: POINT) -> bool {
-    if w.is_null() || IsWindowVisible(w) == 0 {
-        return false;
-    }
-    // MSLLHOOKSTRUCT.pt is in physical per-monitor coordinates; query GetWindowRect in PMv2 to match.
-    let ctx = windows_sys::Win32::UI::HiDpi::SetThreadDpiAwarenessContext(-4isize as _);
-    let mut r: RECT = zeroed();
-    let ok = GetWindowRect(w, &mut r) != 0;
-    windows_sys::Win32::UI::HiDpi::SetThreadDpiAwarenessContext(ctx);
-    ok && pt.x >= r.left && pt.x < r.right && pt.y >= r.top && pt.y < r.bottom
-}
-
-pub(super) unsafe fn point_in_any_bar(pt: POINT) -> bool {
-    point_in_window(BAR.load(Relaxed) as HWND, pt)
-        || crate::second::bars().into_iter().any(|(b, _)| point_in_window(b, pt))
-}
-
-unsafe extern "system" fn nofg_mouse_hook(n: i32, w: WPARAM, l: LPARAM) -> LRESULT {
-    if n >= 0 && l != 0 && matches!(w as u32, WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN) {
-        let hw = FH.get();
-        if hw.is_null() || FLY.get().is_none() || GetForegroundWindow() == hw {
-            unfocused_unwatch();
-        } else {
-            let pt = (*(l as *const MSLLHOOKSTRUCT)).pt;
-            if !point_in_window(hw, pt) && !point_in_any_bar(pt) {
-                unfocused_unwatch();
-                PostMessageW(hw, FLY_DISMISS, 0, 0);
-            }
-        }
-    }
-    CallNextHookEx(null_mut(), n, w, l)
-}
-
+mod hit;
+pub(super) use hit::*;
 /// Fallback outside-click watcher used only when a flyout opens without acquiring foreground.
 pub(super) unsafe fn unfocused_watch() {
     if NOFG_HOOK.get().is_null() {
@@ -102,8 +71,10 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             FH.set(null_mut()); RECLAIM_TRIES.set(0);
             START_HW.store(0, Release); READ_TARGET.store(0, Relaxed);
             match FLY.replace(None) {
-                Some(Kind::Start) => start_changed(),
-                Some(Kind::Menu) => { MPICK.take(); MBACK.take(); }
+                Some(k @ (Kind::Start | Kind::Menu)) => {
+                    if k == Kind::Menu { MPICK.take(); MBACK.take(); }
+                    flyout_changed();
+                }
                 Some(Kind::Mixer) => mixer::on_close(),
                 _ => {}
             }
@@ -205,6 +176,10 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             InvalidateRect(hw, null(), 0);
         }
         FLY_DISMISS => close(),
+        WM_ACTIVATE if wp & 0xffff != 0 && GetFocus() != hw && !PREVIEW.load(Relaxed) => {
+            unfocused_unwatch();
+            SetFocus(hw); // owner-drawn fields have no child edit control: activation may not focus them (#1744)
+        }
         WM_ACTIVATE if wp & 0xffff != 0 => unfocused_unwatch(),
         WM_ACTIVATE if wp & 0xffff == 0 && !PREVIEW.load(Relaxed) => {
             // A file drag that began elsewhere (desktop icon, folder window) deactivates this panel with the button still
@@ -287,6 +262,7 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             }
             return wnd_mouse::on_mouse(hw, msg, wp, lp, k, x, y);
         }
+        WM_CONTEXTMENU if k == Kind::Mixer && lp == -1 => mixer::context::keyboard(hw),
         WM_KEYDOWN | WM_CHAR => {
             return wnd_key::on_key(hw, msg, wp, lp, k);
         }

@@ -16,7 +16,42 @@ pub(crate) unsafe fn covers_own_monitor(w: HWND) -> bool {
     window_covers_monitor(w, mi.rcMonitor, GetWindowLongW(w, GWL_STYLE) as u32, IsZoomed(w) != 0)
 }
 
-pub(super) unsafe fn window_covers_monitor(w: HWND, monitor: RECT, style: u32, zoomed: bool) -> bool {
+/// Every monitor, in the caller's DPI context, like the one-monitor queries above; the `fallback` monitor if the
+/// enumeration gives none (a display mode switch in flight), so detection never loses the monitor it had.
+pub(super) unsafe fn all_monitors(fallback: HMONITOR) -> Vec<RECT> {
+    let mut v: Vec<RECT> = crate::barmon::all().into_iter().map(|(_, m, _)| second::rect(m)).collect();
+    if v.is_empty() {
+        let mut mi: MONITORINFO = zeroed();
+        mi.cbSize = size_of::<MONITORINFO>() as u32;
+        if GetMonitorInfoW(fallback, &mut mi) != 0 {
+            v.push(mi.rcMonitor);
+        }
+    }
+    v
+}
+
+/// Every monitor `w` covers whole, by its own rect and style: the per-monitor form of `window_covers_monitor`.
+pub(super) unsafe fn window_covered_monitors(w: HWND, monitors: &[RECT]) -> Vec<RECT> {
+    let style = GetWindowLongW(w, GWL_STYLE) as u32;
+    let zoomed = IsZoomed(w) != 0;
+    if zoomed && !bare(style) {
+        return Vec::new();
+    }
+    let mut outer: RECT = zeroed();
+    if GetWindowRect(w, &mut outer) == 0 {
+        return Vec::new();
+    }
+    let mut client: RECT = zeroed();
+    let mut origin = POINT { x: 0, y: 0 };
+    let client = if GetClientRect(w, &mut client) == 0 || ClientToScreen(w, &mut origin) == 0 {
+        None
+    } else {
+        Some(RECT { left: origin.x, top: origin.y, right: origin.x + client.right, bottom: origin.y + client.bottom })
+    };
+    covered_monitors(outer, style & WS_CAPTION == WS_CAPTION, zoomed, client, monitors)
+}
+
+unsafe fn window_covers_monitor(w: HWND, monitor: RECT, style: u32, zoomed: bool) -> bool {
     if zoomed && !bare(style) {
         return false;
     }

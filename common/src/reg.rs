@@ -26,7 +26,12 @@ fn w(s: &str) -> Vec<u16> {
 }
 
 /// The names of a key's subkeys, read natively (empty when it has none or cannot be opened).
-pub fn subkeys(path: &str) -> Vec<String> {
+pub fn subkeys(path: &str) -> Vec<String> { subkeys_up_to(path, u32::MAX) }
+
+/// True if the first subkey can be enumerated. False for empty, missing or unreadable keys.
+pub fn has_subkeys(path: &str) -> bool { !subkeys_up_to(path, 1).is_empty() }
+
+fn subkeys_up_to(path: &str, limit: u32) -> Vec<String> {
     use windows_sys::Win32::System::Registry::*;
     let Some((root, sub)) = split(path) else { return vec![] };
     let mut out = vec![];
@@ -36,7 +41,7 @@ pub fn subkeys(path: &str) -> Vec<String> {
         if RegOpenKeyExW(root, sub.as_ptr(), 0, KEY_READ, &mut k) != 0 {
             return out;
         }
-        for i in 0.. {
+        for i in 0..limit {
             let mut len = name.len() as u32;
             if RegEnumKeyExW(k, i, name.as_mut_ptr(), &mut len, std::ptr::null(), std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut()) != 0 {
                 break;
@@ -187,6 +192,11 @@ pub fn set_str_err(path: &str, name: &str, value: &str, expand: bool) -> Result<
     set_value(path, name, if expand { REG_EXPAND_SZ } else { REG_SZ }, &bytes)
 }
 
+/// Writes an empty REG_NONE value natively (used for `OpenWithProgids` entries).
+pub fn set_none_err(path: &str, name: &str) -> Result<(), u32> {
+    set_value(path, name, windows_sys::Win32::System::Registry::REG_NONE, &[])
+}
+
 /// Writes a REG_SZ value natively (`name` "" = the key's default value). true when the write worked.
 pub fn set_text(path: &str, name: &str, value: &str) -> bool {
     set_str_err(path, name, value, false).is_ok()
@@ -270,27 +280,8 @@ pub fn dword(out: &str) -> Option<u32> {
 /// administrator): the SID of the signed-in user. Per-user keys then go to `HKU\<sid>`, not to the elevated account's HKCU.
 pub const SID_ENV: &str = "WINRUST_SID";
 
-pub fn valid_sid(s: &str) -> bool {
-    s.strip_prefix("S-1-").is_some_and(|rest| {
-        rest.split('-').all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
-    })
-}
-
-/// A reg.exe key argument aimed at the user `sid`: `HKCU\x` becomes `HKU\<sid>\x`. Anything else (HKLM, values, flags) is unchanged.
-pub fn for_user(arg: &str, sid: &str) -> String {
-    let rest = ["HKCU", "HKEY_CURRENT_USER"].iter().find_map(|p| {
-        (arg.len() >= p.len() && arg.is_char_boundary(p.len()) && arg[..p.len()].eq_ignore_ascii_case(p))
-            .then(|| &arg[p.len()..])
-            .filter(|r| r.is_empty() || r.starts_with('\\'))
-    });
-    rest.map_or_else(|| arg.to_string(), |r| format!("HKU\\{sid}{r}"))
-}
-
-/// `for_user` for the SID the installer passed in the environment; the arguments as they are when it passed none.
-pub fn user_args(args: &[&str]) -> Vec<String> {
-    let sid = std::env::var(SID_ENV).ok().filter(|s| valid_sid(s));
-    args.iter().map(|a| sid.as_deref().map_or_else(|| a.to_string(), |s| for_user(a, s))).collect()
-}
+mod sid;
+pub use sid::*;
 
 #[cfg(test)]
 mod tests {
@@ -372,6 +363,8 @@ mod tests {
         assert_eq!(query_typed(k, "exp"), Ok(Some(("REG_EXPAND_SZ".into(), "%SystemRoot%\\cmd.exe".into()))));
         assert_eq!(set_str_err(sub, "", "default-val", false), Ok(()));
         assert_eq!(query_typed(sub, ""), Ok(Some(("REG_SZ".into(), "default-val".into()))));
+        assert!(has_subkeys(k));
+        assert!(!has_subkeys(sub), "a value alone does not make a key expandable");
         assert_eq!(delete_tree(k), Ok(()));
         assert!(!exists(k, None));
         assert_eq!(delete_tree(k), Ok(()), "deleting an already missing tree succeeds");

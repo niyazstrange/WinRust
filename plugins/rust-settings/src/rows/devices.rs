@@ -45,25 +45,30 @@ fn portal_row() -> Row {
     )
 }
 
+fn connection_status_label() -> String {
+    t!(
+        "Состояние подключения…",
+        "Connection status…",
+        ar: "حالة الاتصال…",
+        ja: "接続の状態…",
+        pt: "Status da conexão…",
+        zh: "连接状态…",
+        cs: "Stav připojení…",
+        es: "Estado de la conexión…",
+        de: "Verbindungsstatus …",
+        fr: "État de la connexion…",
+        tr: "Bağlantı durumu…",
+        tw: "連線狀態…",
+        ko: "연결 상태…",
+        uk: "Стан підключення…",
+        pl: "Stan połączenia…"
+    )
+    .into()
+}
+
 fn adapter_status_row(guid: String, up: bool) -> Row {
     let label = if up {
-        t!(
-            "Состояние подключения…",
-            "Connection status…",
-            ar: "حالة الاتصال…",
-            ja: "接続の状態…",
-            pt: "Status da conexão…",
-            zh: "连接状态…",
-            cs: "Stav připojení…",
-            es: "Estado de la conexión…",
-            de: "Verbindungsstatus …",
-            fr: "État de la connexion…",
-            tr: "Bağlantı durumu…",
-            tw: "連線狀態…",
-            ko: "연결 상태…",
-            uk: "Стан підключення…",
-            pl: "Stan połączenia…"
-        )
+        connection_status_label()
     } else {
         t!(
             "Свойства адаптера…",
@@ -82,8 +87,9 @@ fn adapter_status_row(guid: String, up: bool) -> Row {
             uk: "Властивості адаптера…",
             pl: "Właściwości karty…"
         )
+        .into()
     };
-    Row::Item(label.into(), String::new(), Cmd::AdapterStatus(guid, up))
+    Row::Item(label, String::new(), Cmd::AdapterStatus(guid, up))
 }
 
 fn push_adapter_rows(rows: &mut Vec<Row>, adapters: Vec<net::Adapter>, expanded: Option<&str>) {
@@ -113,6 +119,23 @@ fn push_wifi_rows(rows: &mut Vec<Row>, networks: Vec<wifi::Net>, has_portal: boo
     }
 }
 
+/// The direct action for the active connection: Disconnect for each connected Wi-Fi network, otherwise the native
+/// connection status/properties dialog of the first connected Ethernet adapter (it has Disable and Properties).
+fn push_connection_rows(rows: &mut Vec<Row>, adapters: &[net::Adapter], networks: &[wifi::Net]) {
+    let connected: Vec<&wifi::Net> = networks.iter().filter(|n| n.connected).collect();
+    if !connected.is_empty() {
+        for n in connected {
+            rows.push(Row::Item(
+                t!("Отключиться от сети", "Disconnect from network", ar: "قطع الاتصال بالشبكة", ja: "ネットワークから切断", pt: "Desconectar da rede", zh: "断开网络连接", cs: "Odpojit od sítě", es: "Desconectarse de la red", de: "Vom Netzwerk trennen", fr: "Se déconnecter du réseau", tr: "Ağ bağlantısını kes", tw: "中斷網路連線", ko: "네트워크 연결 끊기", uk: "Відключитися від мережі", pl: "Rozłącz się z siecią").into(),
+                n.ssid.clone(),
+                Cmd::DisconnectWifi(n.clone()),
+            ));
+        }
+    } else if let Some(a) = adapters.iter().find(|a| !a.wifi && a.up && net::status::is_braced_guid(&a.guid)) {
+        rows.push(Row::Item(connection_status_label(), a.name.clone(), Cmd::AdapterStatus(a.guid.clone(), a.up)));
+    }
+}
+
 /// Adapters with their addresses, Wi-Fi on/off, the visible networks, then the system pages for VPN and proxy.
 pub(crate) fn network_rows() -> Vec<Row> {
     let Some(data) = netdata::get() else {
@@ -123,16 +146,19 @@ pub(crate) fn network_rows() -> Vec<Row> {
     let adapters = data.adapters;
     if !adapters.is_empty() {
         rows.push(Row::Header(t!("Подключения", "Connections", ar: "الاتصالات", ja: "接続", pt: "Conexões", zh: "连接", es: "Conexiones", de: "Verbindungen", fr: "Connexions", tr: "Bağlantılar", tw: "連線", uk: "Підключення", pl: "Połączenia").into()));
+        push_connection_rows(&mut rows, &adapters, &data.networks);
     }
     let multi_ad = adapters.len() > 1;
     let dns_hint = net::dns::selected_adapter_from(&adapters).map(|ad| net::dns::preset_hint(ad, !multi_ad));
     let expanded = EXPANDED.with_borrow(|e| e.clone());
     push_adapter_rows(&mut rows, adapters, expanded.as_deref());
     if let Some(hint) = dns_hint {
-        rows.push(Row::Header("DNS".into()));
+        rows.push(Row::Header(t!("IP и DNS", "IP & DNS", ar: "IP وDNS", ja: "IP と DNS", pt: "IP e DNS", zh: "IP 与 DNS", cs: "IP a DNS", es: "IP y DNS", de: "IP & DNS", fr: "IP et DNS", tr: "IP ve DNS", tw: "IP 與 DNS", ko: "IP 및 DNS", uk: "IP та DNS", pl: "IP i DNS").into()));
         if multi_ad {
             rows.push(Row::Cycle(t!("Адаптер", "Adapter", ar: "المحوّل", ja: "アダプター", pt: "Adaptador", zh: "适配器", cs: "Adaptér", es: "Adaptador", de: "Adapter", fr: "Carte réseau", tr: "Bağdaştırıcı", tw: "介面卡", ko: "어댑터", uk: "Адаптер", pl: "Karta").into(), net::dns::adapter_text, Op::DnsAdapter));
         }
+        rows.push(Row::Cycle(t!("Адрес IP", "IP assignment", ar: "تعيين IP", ja: "IP の割り当て", pt: "Atribuição de IP", zh: "IP 分配", cs: "Přiřazení IP", es: "Asignación de IP", de: "IP-Zuweisung", fr: "Attribution IP", tr: "IP ataması", tw: "IP 指派", ko: "IP 할당", uk: "Призначення IP", pl: "Przypisanie IP").into(), net::ip::mode_text, Op::IpMode));
+        rows.push(Row::Cycle(t!("Адрес IPv4", "IPv4 address", ar: "عنوان IPv4", ja: "IPv4 アドレス", pt: "Endereço IPv4", zh: "IPv4 地址", cs: "Adresa IPv4", es: "Dirección IPv4", de: "IPv4-Adresse", fr: "Adresse IPv4", tr: "IPv4 adresi", tw: "IPv4 位址", ko: "IPv4 주소", uk: "Адреса IPv4", pl: "Adres IPv4").into(), net::ip::address_text, Op::IpCustom));
         let preset_row = Row::Cycle(t!("DNS-сервер", "DNS server", ar: "خادم DNS", ja: "DNS サーバー", pt: "Servidor DNS", zh: "DNS 服务器", cs: "Server DNS", es: "Servidor DNS", de: "DNS-Server", fr: "Serveur DNS", tr: "DNS sunucusu", tw: "DNS 伺服器", ko: "DNS 서버", uk: "DNS-сервер", pl: "Serwer DNS").into(), net::dns::preset_text, Op::DnsPreset);
         rows.push(Row::Hint(Box::new(preset_row), hint));
         rows.push(Row::Cycle(t!("Адреса DNS", "DNS addresses", ar: "عناوين DNS", ja: "DNS アドレス", pt: "Endereços DNS", zh: "DNS 地址", cs: "Adresy DNS", es: "Direcciones DNS", de: "DNS-Adressen", fr: "Adresses DNS", tr: "DNS adresleri", tw: "DNS 位址", ko: "DNS 주소", uk: "Адреси DNS", pl: "Adresy DNS").into(), net::dns::addresses_text, Op::DnsCustom));
@@ -168,15 +194,17 @@ pub(crate) fn network_rows() -> Vec<Row> {
         rows.push(Row::Info(t!("VPN-подключения", "VPN connections", ar: "اتصالات VPN", ja: "VPN 接続", pt: "Conexões VPN", zh: "VPN 连接", es: "Conexiones VPN", de: "VPN-Verbindungen", fr: "Connexions VPN", tr: "VPN bağlantıları", tw: "VPN 連線", uk: "VPN-підключення", pl: "Połączenia VPN").into(), t!("не настроены", "none set up", ar: "لم يُعدّ أي شيء", ja: "未設定", pt: "nenhuma configurada", zh: "尚未设置", es: "ninguna configurada", de: "keine eingerichtet", fr: "aucune configuration", tr: "henüz ayarlanmamış", tw: "尚未設定", uk: "не налаштовано", pl: "brak skonfigurowanych").into()));
     }
     for v in vpns {
-        let state = if v.on { t!("Подключено", "Connected", ar: "متصل", ja: "接続済み", pt: "Conectado", zh: "已连接", es: "Conectado", de: "Verbunden", fr: "Connecté", tr: "Bağlı", tw: "已連線", uk: "Підключено", pl: "Połączono") } else { t!("Отключено", "Disconnected", ar: "منقطع الاتصال", ja: "切断", pt: "Desconectado", zh: "已断开", es: "Desconectado", de: "Getrennt", fr: "Déconnecté", tr: "Bağlı değil", tw: "已中斷連線", uk: "Відключено", pl: "Rozłączono") };
+        let state = if v.on { t!("Подключено", "Connected", ar: "متصل", ja: "接続済み", pt: "Conectado", zh: "已连接", cs: "Připojeno", es: "Conectado", de: "Verbunden", fr: "Connecté", tr: "Bağlı", tw: "已連線", ko: "연결됨", uk: "Підключено", pl: "Połączono") } else { t!("Отключено", "Disconnected", ar: "منقطع الاتصال", ja: "切断", pt: "Desconectado", zh: "已断开", es: "Desconectado", de: "Getrennt", fr: "Déconnecté", tr: "Bağlı değil", tw: "已中斷連線", uk: "Відключено", pl: "Rozłączono") };
         rows.push(Row::Item(v.name.clone(), state.into(), Cmd::Vpn(v)));
     }
     rows.push(Row::Header(t!("Прокси-сервер", "Proxy", ar: "الوكيل", ja: "プロキシ", pt: "Proxy", zh: "代理", es: "Proxy", tw: "Proxy", uk: "Проксі-сервер", fr: "Proxy", de: "Proxy", tr: "Proxy", pl: "Serwer proxy").into()));
-    rows.push(toggle_row(t!("Использовать прокси-сервер", "Use a proxy server", ar: "استخدام خادم وكيل", ja: "プロキシ サーバーを使う", pt: "Usar um servidor proxy", zh: "使用代理服务器", es: "Usar un servidor proxy", de: "Proxyserver verwenden", fr: "Utiliser un serveur proxy", tr: "Proxy sunucusu kullan", tw: "使用 Proxy 伺服器", uk: "Використовувати проксі-сервер", pl: "Używaj serwera proxy"), ext::INET, "ProxyEnable", 1, 0));
+    rows.push(hinted(toggle_row(t!("Использовать прокси-сервер", "Use a proxy server", ar: "استخدام خادم وكيل", ja: "プロキシ サーバーを使う", pt: "Usar um servidor proxy", zh: "使用代理服务器", es: "Usar un servidor proxy", de: "Proxyserver verwenden", fr: "Utiliser un serveur proxy", tr: "Proxy sunucusu kullan", tw: "使用 Proxy 伺服器", uk: "Використовувати проксі-сервер", pl: "Używaj serwera proxy"), ext::INET, "ProxyEnable", 1, 0), t!("Направляет веб-трафик через указанный прокси-сервер", "Routes web traffic through a manual proxy address", ar: "يوجّه حركة الويب عبر عنوان وكيل يدوي", ja: "Web 通信を手動指定のプロキシ経由で送ります", pt: "Encaminha o tráfego da web por um endereço proxy manual", zh: "通过手动指定的代理地址路由网页流量", cs: "Směruje webový provoz přes ručně zadanou adresu proxy", es: "Dirige el tráfico web mediante una dirección proxy manual", de: "Leitet Webverkehr über eine manuelle Proxyadresse", fr: "Achemine le trafic web via une adresse proxy manuelle", tr: "Web trafiğini elle girilen proxy adresinden yönlendirir", tw: "透過手動指定的 Proxy 位址路由網頁流量", ko: "웹 트래픽을 수동 프록시 주소로 전달합니다", uk: "Спрямовує вебтрафік через указану адресу проксі", pl: "Kieruje ruch sieciowy przez ręcznie podany adres proxy")));
     rows.push(Row::Cycle(t!("Адрес прокси-сервера", "Proxy address", ar: "عنوان الوكيل", ja: "プロキシ アドレス", pt: "Endereço do proxy", zh: "代理地址", es: "Dirección del proxy", de: "Proxyadresse", fr: "Adresse du proxy", tr: "Proxy adresi", tw: "Proxy 位址", uk: "Адреса проксі-сервера", pl: "Adres proxy").into(), ext::proxy_text, Op::Proxy));
-    rows.push(Row::Cycle(t!("Скрипт настройки (PAC)", "Setup script (PAC)", ar: "برنامج الإعداد النصي (PAC)", ja: "セットアップ スクリプト (PAC)", pt: "Script de configuração (PAC)", zh: "设置脚本 (PAC)", es: "Script de configuración (PAC)", de: "Konfigurationsskript (PAC)", fr: "Script de configuration (PAC)", tr: "Kurulum betiği (PAC)", tw: "設定指令碼 (PAC)", uk: "Скрипт налаштування (PAC)", pl: "Skrypt konfiguracji (PAC)").into(), ext::pac_text, Op::Pac));
+    rows.push(hinted(Row::Cycle(t!("Скрипт настройки (PAC)", "Setup script (PAC)", ar: "برنامج الإعداد النصي (PAC)", ja: "セットアップ スクリプト (PAC)", pt: "Script de configuração (PAC)", zh: "设置脚本 (PAC)", es: "Script de configuración (PAC)", de: "Konfigurationsskript (PAC)", fr: "Script de configuration (PAC)", tr: "Kurulum betiği (PAC)", tw: "設定指令碼 (PAC)", uk: "Скрипт налаштування (PAC)", pl: "Skrypt konfiguracji (PAC)").into(), ext::pac_text, Op::Pac), t!("URL скрипта, который автоматически выбирает прокси для каждого сайта", "URL of a script that chooses a proxy per site automatically", ar: "رابط نص برمجي يختار الوكيل تلقائياً لكل موقع", ja: "サイトごとにプロキシを自動で選ぶスクリプトの URL", pt: "URL de um script que escolhe um proxy por site automaticamente", zh: "按网站自动选择代理的脚本网址", cs: "URL skriptu, který automaticky vybere proxy pro každý web", es: "URL de un script que elige un proxy por sitio automáticamente", de: "URL eines Skripts, das je Website automatisch einen Proxy wählt", fr: "URL d’un script qui choisit automatiquement un proxy par site", tr: "Her site için proxy'yi otomatik seçen betik URL'si", tw: "依網站自動選擇 Proxy 的指令碼網址", ko: "사이트마다 프록시를 자동으로 선택하는 스크립트 URL", uk: "URL скрипта, який автоматично вибирає проксі для кожного сайту", pl: "Adres URL skryptu automatycznie dobierającego proxy dla stron")));
     rows
 }
+
+pub(crate) fn hinted(row: Row, hint: &str) -> Row { Row::Hint(Box::new(row), hint.into()) }
 
 pub(crate) fn toggle_row(label: &str, key: &'static str, name: &'static str, on_when: u32, default: u32) -> Row {
     Row::Toggle { label: label.into(), key, name, on_when, default }
@@ -202,27 +230,24 @@ pub(super) fn display_rows_for(monitors: usize, sensor: Option<bool>) -> Vec<Row
         Row::Cycle(t!("Основной дисплей", "Main display", ar: "الشاشة الرئيسية", ja: "メイン ディスプレイ", pt: "Tela principal", zh: "主显示器", es: "Pantalla principal", de: "Hauptbildschirm", fr: "Écran principal", tr: "Ana ekran", tw: "主顯示器", ko: "기본 디스플레이", uk: "Основний дисплей", pl: "Ekran główny").into(), primary_text, Op::Primary),
         head(t!("Выбранный дисплей", "Selected display", ar: "الشاشة المحددة", ja: "選択したディスプレイ", pt: "Tela selecionada", zh: "所选显示器", es: "Pantalla seleccionada", de: "Ausgewählter Bildschirm", fr: "Écran sélectionné", tr: "Seçili ekran", tw: "選取的顯示器", ko: "선택한 디스플레이", uk: "Вибраний дисплей", pl: "Wybrany ekran")),
         Row::Cycle(t!("Разрешение", "Resolution", ar: "الدقة", ja: "解像度", pt: "Resolução", zh: "分辨率", es: "Resolución", de: "Auflösung", fr: "Résolution", tr: "Çözünürlük", tw: "解析度", ko: "해상도", uk: "Роздільна здатність", pl: "Rozdzielczość").into(), res_text, Op::Res),
-        Row::Cycle(t!("Частота обновления", "Refresh rate", ar: "معدل التحديث", ja: "リフレッシュ レート", pt: "Taxa de atualização", zh: "刷新率", es: "Frecuencia de actualización", de: "Bildwiederholrate", fr: "Fréquence de rafraîchissement", tr: "Yenileme hızı", tw: "重新整理率", ko: "새로 고침 빈도", uk: "Частота оновлення", pl: "Częstotliwość odświeżania").into(), hz_text, Op::Hz),
+        hinted(Row::Cycle(t!("Частота обновления", "Refresh rate", ar: "معدل التحديث", ja: "リフレッシュ レート", pt: "Taxa de atualização", zh: "刷新率", es: "Frecuencia de actualización", de: "Bildwiederholrate", fr: "Fréquence de rafraîchissement", tr: "Yenileme hızı", tw: "重新整理率", ko: "새로 고침 빈도", uk: "Частота оновлення", pl: "Częstotliwość odświeżania").into(), hz_text, Op::Hz), t!("Более высокая частота Гц делает движение плавнее, но расходует больше заряда", "Higher Hz makes motion smoother but uses more battery", ar: "التردد الأعلى يجعل الحركة أسلس لكنه يستهلك طاقة أكبر", ja: "Hz が高いほど動きが滑らかになりますがバッテリー消費が増えます", pt: "Mais Hz deixa o movimento mais fluido, mas consome mais bateria", zh: "更高的刷新率画面更流畅，但会消耗更多电量", cs: "Vyšší Hz zajišťují plynulejší pohyb, ale spotřebují více baterie", es: "Más Hz hacen el movimiento más fluido, pero consumen más batería", de: "Höhere Hz sorgen für flüssigere Bewegungen, verbrauchen aber mehr Akku", fr: "Une fréquence en Hz plus élevée rend l’image plus fluide mais consomme plus", tr: "Daha yüksek Hz hareketi akıcılaştırır ancak daha fazla pil harcar", tw: "較高的重新整理率讓畫面更流暢，但會消耗更多電力", ko: "Hz가 높을수록 화면이 부드럽지만 배터리를 더 사용합니다", uk: "Вища частота Гц робить рух плавнішим, але витрачає більше заряду", pl: "Wyższa częstotliwość Hz zapewnia płynniejszy obraz, ale zużywa więcej baterii")),
         Row::Cycle(t!("Масштаб", "Scale", ar: "المقياس", ja: "拡大縮小", pt: "Escala", zh: "缩放", es: "Escala", de: "Skalierung", fr: "Échelle", tr: "Ölçek", tw: "縮放比例", ko: "배율", uk: "Масштаб", pl: "Skala").into(), scale_text, Op::Scale),
         Row::Cycle(t!("Ориентация", "Orientation", ar: "الاتجاه", ja: "向き", pt: "Orientação", zh: "方向", es: "Orientación", de: "Ausrichtung", tr: "Yön", tw: "顯示方向", ko: "화면 방향", uk: "Орієнтація", fr: "Orientation", de: "Ausrichtung", tr: "Yönlendirme", pl: "Orientacja").into(), orient_text, Op::Orient),
-        Row::Switch(t!("HDR", "HDR", ar: "HDR", ja: "HDR", pt: "HDR", zh: "HDR", es: "HDR", tw: "HDR", uk: "HDR", fr: "HDR", de: "HDR", tr: "HDR", pl: "HDR").into(), hdr_on, Op::Hdr),
+        hinted(Row::Switch(t!("HDR", "HDR", ar: "HDR", ja: "HDR", pt: "HDR", zh: "HDR", es: "HDR", tw: "HDR", uk: "HDR", fr: "HDR", de: "HDR", tr: "HDR", pl: "HDR").into(), hdr_on, Op::Hdr), t!("Расширенный диапазон яркости и цвета на поддерживаемых экранах", "Wider brightness and color range on supported displays", ar: "نطاق أوسع للسطوع والألوان على الشاشات المدعومة", ja: "対応ディスプレイでより広い輝度と色域を表示します", pt: "Maior alcance de brilho e cores em telas compatíveis", zh: "在支持的显示器上提供更广的亮度和色彩范围", cs: "Širší rozsah jasu a barev na podporovaných monitorech", es: "Mayor rango de brillo y color en pantallas compatibles", de: "Größerer Helligkeits- und Farbumfang auf unterstützten Bildschirmen", fr: "Plage de luminosité et de couleurs étendue sur les écrans compatibles", tr: "Desteklenen ekranlarda daha geniş parlaklık ve renk aralığı", tw: "在支援的顯示器上呈現更廣的亮度與色彩範圍", ko: "지원되는 디스플레이에서 더 넓은 밝기와 색 영역을 표시합니다", uk: "Ширший діапазон яскравості й кольорів на підтримуваних екранах", pl: "Szerszy zakres jasności i kolorów na obsługiwanych ekranach")),
     ]);
     if bright::level().is_some() {
         rows.push(Row::Slider(brightness_text().into(), Dial::Bright, None));
     }
     let adaptive = Row::Switch(t!("Адаптивная яркость", "Adaptive brightness", ar: "السطوع التكيفي", ja: "自動輝度調整", pt: "Brilho adaptável", zh: "自适应亮度", cs: "Adaptivní jas", es: "Brillo adaptable", de: "Adaptive Helligkeit", fr: "Luminosité adaptative", tr: "Uyarlanabilir parlaklık", tw: "自動調整亮度", ko: "자동 밝기 조절", uk: "Адаптивна яскравість", pl: "Jasność adaptacyjna").into(), adaptive_brightness_on, Op::AdaptiveBrightness);
-    if sensor == Some(false) {
-        rows.push(Row::Hint(Box::new(adaptive), t!("Датчик освещённости не найден", "No ambient light sensor detected", ar: "لم يتم العثور على مستشعر الإضاءة المحيطة", ja: "環境光センサーが検出されません", pt: "Nenhum sensor de luz ambiente detectado", zh: "未检测到环境光传感器", cs: "Nebyl nalezen senzor okolního světla", es: "No se detectó ningún sensor de luz ambiental", de: "Kein Umgebungslichtsensor erkannt", fr: "Aucun capteur de lumière ambiante détecté", tr: "Ortam ışığı sensörü algılanmadı", tw: "未偵測到環境光感應器", ko: "주변광 센서가 감지되지 않음", uk: "Датчик освітленості не знайдено", pl: "Nie wykryto czujnika światła otoczenia").into()));
-    } else {
-        rows.push(adaptive);
-    }
+    let adaptive_hint = if sensor == Some(false) { t!("Датчик освещённости не найден", "No ambient light sensor detected", ar: "لم يتم العثور على مستشعر الإضاءة المحيطة", ja: "環境光センサーが検出されません", pt: "Nenhum sensor de luz ambiente detectado", zh: "未检测到环境光传感器", cs: "Nebyl nalezen senzor okolního světla", es: "No se detectó ningún sensor de luz ambiental", de: "Kein Umgebungslichtsensor erkannt", fr: "Aucun capteur de lumière ambiante détecté", tr: "Ortam ışığı sensörü algılanmadı", tw: "未偵測到環境光感應器", ko: "주변광 센서가 감지되지 않음", uk: "Датчик освітленості не знайдено", pl: "Nie wykryto czujnika światła otoczenia") } else { t!("Автоматически подстраивает яркость экрана под освещение вокруг", "Adjusts screen brightness automatically from ambient light", ar: "يضبط سطوع الشاشة تلقائياً حسب الإضاءة المحيطة", ja: "周囲の明るさに合わせて画面の輝度を自動調整します", pt: "Ajusta o brilho da tela automaticamente conforme a luz ambiente", zh: "根据环境光线自动调节屏幕亮度", cs: "Automaticky upravuje jas obrazovky podle okolního světla", es: "Ajusta el brillo de la pantalla automáticamente según la luz ambiental", de: "Passt die Bildschirmhelligkeit automatisch an das Umgebungslicht an", fr: "Adapte automatiquement la luminosité de l’écran à la lumière ambiante", tr: "Ekran parlaklığını ortam ışığına göre otomatik ayarlar", tw: "依據環境光線自動調整螢幕亮度", ko: "주변 빛에 따라 화면 밝기를 자동으로 조절합니다", uk: "Автоматично підлаштовує яскравість екрана під освітлення навколо", pl: "Automatycznie dopasowuje jasność ekranu do światła otoczenia") };
+    rows.push(hinted(adaptive, adaptive_hint));
     // the topbar's bar on a second display, or none there; the main display always keeps its own
     if multi && topbar_installed() {
         rows.push(Row::Switch(t!("Панель задач на этом дисплее", "Taskbar on this display", ar: "شريط المهام على هذه الشاشة", ja: "このディスプレイにタスクバーを表示", pt: "Barra de tarefas nesta tela", zh: "在此显示器上显示任务栏", es: "Barra de tareas en esta pantalla", de: "Taskleiste auf diesem Bildschirm", fr: "Barre des tâches sur cet écran", tr: "Bu ekranda görev çubuğu", tw: "在此顯示器上顯示工作列", ko: "이 디스플레이에 작업 표시줄 표시", uk: "Панель завдань на цьому дисплеї", pl: "Pasek zadań na tym ekranie").into(), bar_here_on, Op::BarHere));
     }
     rows.extend([
         head(t!("Цвет", "Colour", ar: "اللون", ja: "色", pt: "Cor", zh: "颜色", es: "Color", de: "Farbe", fr: "Couleur", tr: "Renk", tw: "色彩", ko: "색상", uk: "Колір", pl: "Kolor")),
-        Row::Cycle(t!("Ночной свет", "Night light", ar: "الإضاءة الليلية", ja: "夜間モード", pt: "Luz noturna", zh: "夜间模式", es: "Luz nocturna", de: "Nachtlicht", fr: "Éclairage nocturne", tr: "Gece ışığı", tw: "夜間光線", ko: "야간 모드", uk: "Нічне світло", pl: "Tryb nocny").into(), ext::night_text, Op::Night),
+        hinted(Row::Cycle(t!("Ночной свет", "Night light", ar: "الإضاءة الليلية", ja: "夜間モード", pt: "Luz noturna", zh: "夜间模式", es: "Luz nocturna", de: "Nachtlicht", fr: "Éclairage nocturne", tr: "Gece ışığı", tw: "夜間光線", ko: "야간 모드", uk: "Нічне світло", pl: "Tryb nocny").into(), ext::night_text, Op::Night), t!("Делает цвета теплее, снижая синий свет вечером", "Uses warmer colors to reduce blue light at night", ar: "يستخدم ألواناً أدفأ لتقليل الضوء الأزرق ليلاً", ja: "暖色にして夜間のブルーライトを抑えます", pt: "Usa cores mais quentes para reduzir a luz azul à noite", zh: "使用更暖的色调以减少夜间蓝光", cs: "Používá teplejší barvy pro omezení modrého světla v noci", es: "Usa colores más cálidos para reducir la luz azul por la noche", de: "Nutzt wärmere Farben, um blaues Licht nachts zu reduzieren", fr: "Utilise des couleurs plus chaudes pour réduire la lumière bleue la nuit", tr: "Gece mavi ışığı azaltmak için daha sıcak renkler kullanır", tw: "使用較暖的色調以減少夜間藍光", ko: "밤에 블루라이트를 줄이기 위해 따뜻한 색상을 사용합니다", uk: "Робить кольори теплішими, зменшуючи синє світло вночі", pl: "Używa cieplejszych kolorów, aby ograniczyć niebieskie światło w nocy")),
         Row::Cycle(t!("Расписание ночного света", "Night light schedule", ar: "جدولة الإضاءة الليلية", ja: "夜間モードのスケジュール", pt: "Horário da luz noturna", zh: "夜间模式定时", cs: "Plán nočního světla", es: "Programación de la luz nocturna", de: "Nachtlicht-Zeitplan", fr: "Programmation de l’éclairage nocturne", tr: "Gece ışığı zamanlaması", tw: "夜間光線排程", ko: "야간 모드 일정", uk: "Розклад нічного світла", pl: "Harmonogram trybu nocnego").into(), ext::schedule_text, Op::NightSchedule),
     ]);
     rows
@@ -259,41 +284,16 @@ pub(crate) fn sound_rows() -> Vec<Row> {
 fn push_advanced_sound_rows(rows: &mut Vec<Row>) {
     rows.extend([
         Row::Header(t!("Дополнительно", "Advanced", ar: "متقدم", ja: "詳細設定", pt: "Avançado", zh: "高级", cs: "Pokročilé", es: "Avanzado", de: "Erweitert", fr: "Avancé", tr: "Gelişmiş", tw: "進階", ko: "고급", uk: "Додатково", pl: "Zaawansowane").into()),
-        Row::Item(t!("Дополнительные параметры звука…", "More sound settings…", ar: "المزيد من إعدادات الصوت…", ja: "サウンドの詳細設定…", pt: "Mais configurações de som…", zh: "更多声音设置…", cs: "Další nastavení zvuku…", es: "Más opciones de configuración de sonido…", de: "Weitere Soundeinstellungen …", fr: "Autres paramètres audio…", tr: "Diğer ses ayarları…", tw: "更多音效設定…", ko: "기타 소리 설정…", uk: "Додаткові параметри звуку…", pl: "Więcej ustawień dźwięku…").into(), "mmsys.cpl".into(), Cmd::ControlApplet("mmsys.cpl")),
-        Row::Item(t!("Параметры звука Windows…", "Windows sound settings…", ar: "إعدادات الصوت في Windows…", ja: "Windows のサウンド設定…", pt: "Configurações de som do Windows…", zh: "Windows 声音设置…", cs: "Nastavení zvuku Windows…", es: "Configuración de sonido de Windows…", de: "Windows-Soundeinstellungen …", fr: "Paramètres audio de Windows…", tr: "Windows ses ayarları…", tw: "Windows 音效設定…", ko: "Windows 소리 설정…", uk: "Параметри звуку Windows…", pl: "Ustawienia dźwięku Windows…").into(), String::new(), Cmd::NativeSettings(winrust_common::settings::native_uri("sound"))),
+        hinted(Row::Item(t!("Дополнительные параметры звука…", "More sound settings…", ar: "المزيد من إعدادات الصوت…", ja: "サウンドの詳細設定…", pt: "Mais configurações de som…", zh: "更多声音设置…", cs: "Další nastavení zvuku…", es: "Más opciones de configuración de sonido…", de: "Weitere Soundeinstellungen …", fr: "Autres paramètres audio…", tr: "Diğer ses ayarları…", tw: "更多音效設定…", ko: "기타 소리 설정…", uk: "Додаткові параметри звуку…", pl: "Więcej ustawień dźwięku…").into(), "mmsys.cpl".into(), Cmd::ControlApplet("mmsys.cpl")), t!("Классическая панель «Звук»: свойства устройств, форматы и улучшения", "Classic Sound panel: device properties, formats and enhancements", ar: "لوحة الصوت الكلاسيكية: خصائص الأجهزة والتنسيقات والتحسينات", ja: "従来のサウンド設定: デバイスのプロパティ、形式、拡張機能", pt: "Painel clássico de Som: propriedades, formatos e aprimoramentos", zh: "经典声音面板：设备属性、采样格式和音效增强", cs: "Klasický panel Zvuk: vlastnosti zařízení, formáty a vylepšení", es: "Panel clásico de Sonido: propiedades, formatos y mejoras", de: "Klassisches Sound-Fenster: Geräteeigenschaften, Formate und Verbesserungen", fr: "Panneau Son classique : propriétés des périphériques, formats et améliorations", tr: "Klasik Ses paneli: aygıt özellikleri, biçimler ve geliştirmeler", tw: "傳統音效控制台：裝置內容、格式與音訊增強", ko: "기존 소리 제어판: 장치 속성, 형식 및 오디오 향상 기능", uk: "Класична панель «Звук»: властивості пристроїв, формати й покращення", pl: "Klasyczny panel Dźwięk: właściwości urządzeń, formaty i ulepszenia")),
+        hinted(Row::Item(t!("Параметры звука Windows…", "Windows sound settings…", ar: "إعدادات الصوت في Windows…", ja: "Windows のサウンド設定…", pt: "Configurações de som do Windows…", zh: "Windows 声音设置…", cs: "Nastavení zvuku Windows…", es: "Configuración de sonido de Windows…", de: "Windows-Soundeinstellungen …", fr: "Paramètres audio de Windows…", tr: "Windows ses ayarları…", tw: "Windows 音效設定…", ko: "Windows 소리 설정…", uk: "Параметри звуку Windows…", pl: "Ustawienia dźwięku Windows…").into(), String::new(), Cmd::NativeSettings(winrust_common::settings::native_uri("sound"))), t!("Системная страница звука: пространственный звук, диагностика и микшер", "System Sound page: spatial sound, troubleshooting and mixer", ar: "صفحة صوت النظام: الصوت المكاني واستكشاف الأخطاء والمازج", ja: "システム サウンド画面: 立体音響、トラブルシューティング、ミキサー", pt: "Página de Som do sistema: áudio espacial, solução de problemas e mixer", zh: "系统声音页面：空间音效、疑难解答和音量合成器", cs: "Systémová stránka Zvuk: prostorový zvuk, řešení potíží a směšovač", es: "Página de Sonido del sistema: audio espacial, diagnóstico y mezclador", de: "Systemseite Sound: Raumklang, Problembehandlung und Mixer", fr: "Page Son système : son spatial, dépannage et mélangeur", tr: "Sistem Ses sayfası: uzamsal ses, sorun giderme ve karıştırıcı", tw: "系統音效頁面：空間音效、疑難排解與音量混音程式", ko: "시스템 소리 페이지: 공간 음향, 문제 해결 및 볼륨 믹서", uk: "Системна сторінка звуку: просторовий звук, діагностика та мікшер", pl: "Systemowa strona Dźwięk: dźwięk przestrzenny, diagnostyka i mikser")),
     ]);
 }
 
 mod power_page;
 pub(crate) use power_page::power_rows;
 
-pub(crate) fn bt_rows() -> Vec<Row> {
-    let s = bt::state();
-    let head = |x: &str| Row::Header(x.into());
-    let label = if s.bt.is_some() { "Bluetooth".into() } else { t!("Bluetooth: адаптера нет", "Bluetooth: no adapter", ar: "Bluetooth: لا يوجد محوّل", ja: "Bluetooth: アダプターなし", pt: "Bluetooth: sem adaptador", zh: "蓝牙：没有适配器", es: "Bluetooth: no hay adaptador", de: "Bluetooth: kein Adapter", fr: "Bluetooth\u{00a0}: aucun adaptateur", tr: "Bluetooth: bağdaştırıcı yok", tw: "藍牙：找不到介面卡", uk: "Bluetooth: адаптера немає", pl: "Bluetooth: brak karty").into() };
-    let mut rows = vec![head("Bluetooth"), Row::Switch(label, bt_on, Op::Bt), Row::Switch(t!("Режим «в самолёте»", "Airplane mode", ar: "وضع الطيران", ja: "機内モード", pt: "Modo avião", zh: "飞行模式", es: "Modo avión", de: "Flugzeugmodus", fr: "Mode avion", tr: "Uçak modu", tw: "飛航模式", uk: "Режим польоту", pl: "Tryb samolotowy").into(), air_on, Op::Air)];
-    if s.bt == Some(true) {
-        rows.push(head(t!("Сопряжённые устройства", "Paired devices", ar: "الأجهزة المقترنة", ja: "ペアリング済みデバイス", pt: "Dispositivos pareados", zh: "已配对设备", es: "Dispositivos emparejados", de: "Gekoppelte Geräte", fr: "Appareils associés", tr: "Eşleştirilmiş aygıtlar", tw: "已配對裝置", uk: "Сполучені пристрої", pl: "Sparowane urządzenia")));
-        if s.paired.is_empty() {
-            rows.push(Row::Info(t!("Устройства", "Devices", ar: "الأجهزة", ja: "デバイス", pt: "Dispositivos", zh: "设备", es: "Dispositivos", de: "Geräte", fr: "Appareils", tr: "Aygıtlar", tw: "裝置", uk: "Пристрої", pl: "Urządzenia").into(), t!("нет", "none", ar: "لا شيء", ja: "なし", pt: "nenhum", zh: "无", es: "ninguno", de: "keine", fr: "aucun", tr: "yok", tw: "無", uk: "немає", pl: "brak").into()));
-        }
-        for d in &s.paired {
-            let st = if d.connected { t!("Подключено", "Connected", ar: "متصل", ja: "接続済み", pt: "Conectado", zh: "已连接", es: "Conectado", de: "Verbunden", fr: "Connecté", tr: "Bağlı", tw: "已連線", uk: "Підключено", pl: "Połączono") } else { t!("Сопряжено", "Paired", ar: "مقترن", ja: "ペアリング済み", pt: "Pareado", zh: "已配对", es: "Emparejado", de: "Gekoppelt", fr: "Associé", tr: "Eşleştirildi", tw: "已配對", uk: "Сполучено", pl: "Sparowano") };
-            rows.push(Row::Item(d.name.clone(), st.into(), Cmd::BtDevice(d.id.clone())));
-        }
-        rows.push(head(t!("Устройства поблизости", "Nearby devices", ar: "الأجهزة القريبة", ja: "近くのデバイス", pt: "Dispositivos próximos", zh: "附近的设备", es: "Dispositivos cercanos", de: "Geräte in der Nähe", fr: "Appareils à proximité", tr: "Yakındaki aygıtlar", tw: "附近的裝置", uk: "Пристрої поблизу", pl: "Urządzenia w pobliżu")));
-        rows.push(Row::Item(t!("Найти устройства", "Find devices", ar: "البحث عن الأجهزة", ja: "デバイスを検索", pt: "Procurar dispositivos", zh: "查找设备", es: "Buscar dispositivos", de: "Geräte suchen", fr: "Rechercher des appareils", tr: "Aygıtları bul", tw: "尋找裝置", uk: "Знайти пристрої", pl: "Znajdź urządzenia").into(), if s.scanning { t!("поиск…", "searching…", ar: "جارٍ البحث…", ja: "検索中…", pt: "procurando…", zh: "正在搜索…", es: "buscando…", de: "Suche läuft …", fr: "recherche…", tr: "aranıyor…", tw: "正在搜尋…", uk: "пошук…", pl: "wyszukiwanie…").into() } else { String::new() }, Cmd::BtScan));
-        for d in s.nearby.iter().filter(|d| !s.paired.iter().any(|p| p.same_device(d))) {
-            rows.push(Row::Item(d.name.clone(), t!("Сопрячь", "Pair", ar: "إقران", ja: "ペアリング", pt: "Parear", zh: "配对", es: "Emparejar", de: "Koppeln", fr: "Associer", tr: "Eşleştir", tw: "配對", uk: "Сполучити", pl: "Sparuj").into(), Cmd::BtPair(d.id.clone())));
-        }
-        // Explorer's tray icon for this is gone without Explorer (#341)
-        rows.push(head(t!("Передача файлов", "File transfer", ar: "نقل الملفات", ja: "ファイル転送", pt: "Transferência de arquivos", zh: "文件传输", es: "Transferencia de archivos", de: "Dateiübertragung", fr: "Transfert de fichiers", tr: "Dosya aktarımı", tw: "檔案傳輸", uk: "Передача файлів", pl: "Transfer plików")));
-        rows.push(Row::Item(t!("Отправить файлы", "Send files", ar: "إرسال الملفات", ja: "ファイルを送信", pt: "Enviar arquivos", zh: "发送文件", es: "Enviar archivos", de: "Dateien senden", fr: "Envoyer des fichiers", tr: "Dosya gönder", tw: "傳送檔案", uk: "Надіслати файли", pl: "Wyślij pliki").into(), String::new(), Cmd::BtFiles("-send")));
-        rows.push(Row::Item(t!("Получить файлы", "Receive files", ar: "تلقّي الملفات", ja: "ファイルを受信", pt: "Receber arquivos", zh: "接收文件", es: "Recibir archivos", de: "Dateien empfangen", fr: "Recevoir des fichiers", tr: "Dosya al", tw: "接收檔案", uk: "Отримати файли", pl: "Odbierz pliki").into(), String::new(), Cmd::BtFiles("-receive")));
-    }
-    rows
-}
-
+mod bluetooth;
+pub(crate) use bluetooth::*;
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -307,8 +307,12 @@ mod tests {
         }
     }
 
+    fn wifi_net_on(connected: bool, iface: u128) -> wifi::Net {
+        wifi::Net { ssid: "Campus".into(), raw: b"Campus".to_vec(), quality: 80, connected, profile: Some("Campus".into()), sec: Some(wifi::Sec::Open), eap: None, iface: windows_sys::core::GUID::from_u128(iface) }
+    }
+
     fn wifi_net(connected: bool) -> wifi::Net {
-        wifi::Net { ssid: "Campus".into(), raw: b"Campus".to_vec(), quality: 80, connected, profile: Some("Campus".into()), sec: Some(wifi::Sec::Open), eap: None, iface: windows_sys::core::GUID::from_u128(1) }
+        wifi_net_on(connected, 1)
     }
 
     #[test]
@@ -342,8 +346,8 @@ mod tests {
         push_advanced_sound_rows(&mut rows);
         assert_eq!(rows.len(), 3);
         assert!(matches!(rows[0], Row::Header(_)));
-        assert!(matches!(rows[1], Row::Item(_, ref val, Cmd::ControlApplet("mmsys.cpl")) if val == "mmsys.cpl"));
-        assert!(matches!(rows[2], Row::Item(_, _, Cmd::NativeSettings("ms-settings:sound"))));
+        assert!(matches!(rows[1], Row::Hint(ref inner, ref h) if !h.is_empty() && matches!(inner.as_ref(), Row::Item(_, val, Cmd::ControlApplet("mmsys.cpl")) if val == "mmsys.cpl")));
+        assert!(matches!(rows[2], Row::Hint(ref inner, ref h) if !h.is_empty() && matches!(inner.as_ref(), Row::Item(_, _, Cmd::NativeSettings("ms-settings:sound")))));
     }
 
     #[test]
@@ -372,5 +376,41 @@ mod tests {
         let mut expanded_bad = vec![];
         push_adapter_rows(&mut expanded_bad, vec![bad_guid], Some("Net"));
         assert!(expanded_bad.iter().all(|r| !matches!(r, Row::Item(_, _, Cmd::AdapterStatus(..)))));
+    }
+
+    #[test]
+    fn connection_rows_disconnect_wifi_else_open_ethernet_status() {
+        // A connected Wi-Fi network gets a Disconnect row with its SSID and that adapter's GUID, even with Ethernet up.
+        let mut rows = vec![];
+        push_connection_rows(&mut rows, &[adapter(true, true, Some(true)), adapter(false, true, Some(true))], &[wifi_net_on(true, 7)]);
+        assert_eq!(rows.len(), 1);
+        let want7 = windows_sys::core::GUID::from_u128(7);
+        assert!(matches!(&rows[0], Row::Item(_, ssid, Cmd::DisconnectWifi(n)) if ssid == "Campus" && n.connected && n.ssid == "Campus" && wifi::same_iface(&n.iface, &want7)));
+
+        // Two adapters connected to the same SSID give one row per adapter, each with its own GUID.
+        let (want1, want2) = (windows_sys::core::GUID::from_u128(1), windows_sys::core::GUID::from_u128(2));
+        let mut rows = vec![];
+        push_connection_rows(&mut rows, &[adapter(true, true, Some(true))], &[wifi_net_on(true, 1), wifi_net_on(true, 2)]);
+        assert_eq!(rows.len(), 2);
+        assert!(matches!(&rows[0], Row::Item(_, _, Cmd::DisconnectWifi(n)) if wifi::same_iface(&n.iface, &want1)));
+        assert!(matches!(&rows[1], Row::Item(_, _, Cmd::DisconnectWifi(n)) if wifi::same_iface(&n.iface, &want2)));
+
+        // Without connected Wi-Fi, a wired connection opens the native status/properties dialog.
+        let mut rows = vec![];
+        push_connection_rows(&mut rows, &[adapter(false, true, Some(true))], &[wifi_net(false)]);
+        assert_eq!(rows.len(), 1);
+        assert!(matches!(&rows[0], Row::Item(label, name, Cmd::AdapterStatus(g, true)) if label == "Состояние подключения…" && name == "Net" && g == "{00000000-0000-0000-0000-000000000001}"));
+
+        // Ethernet with a non-GUID adapter id is not offered as a dead status row.
+        let mut bad = adapter(false, true, Some(true));
+        bad.guid = "not-a-guid".into();
+        let mut rows = vec![];
+        push_connection_rows(&mut rows, &[bad], &[]);
+        assert!(rows.is_empty());
+
+        // No active connection: no action rows.
+        let mut rows = vec![];
+        push_connection_rows(&mut rows, &[adapter(false, false, None)], &[wifi_net(false)]);
+        assert!(rows.is_empty());
     }
 }

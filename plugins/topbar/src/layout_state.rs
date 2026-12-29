@@ -238,34 +238,8 @@ pub(crate) unsafe fn appbar_new(hwnd: HWND) {
 
 pub(crate) const ATTENTION_CHANGED: u32 = WM_APP + 38;
 
-pub(crate) fn attention_mode() -> attention::Mode {
-    if quiet::on() { attention::Mode::Off } else { attention::Mode::from_opt(opt(Opt::Attention)) }
-}
-
-pub(crate) fn flash_phase() -> bool { attention_mode().lit(FLASH_ON.get()) }
-
-pub(crate) fn blink_pending() -> bool {
-    attention_mode().needs_timer(FLASH.with_borrow(|f| !f.is_empty()))
-}
-
-pub(crate) unsafe fn redraw_attention(hwnd: HWND) {
-    InvalidateRect(hwnd, null(), 0);
-    second::invalidate();
-    let fly = TRAYFLY.get();
-    if !fly.is_null() { InvalidateRect(fly, null(), 0); }
-}
-
-pub(crate) unsafe fn sync_attention(hwnd: HWND) {
-    FLASH_ON.set(true);
-    if blink_pending() {
-        SetTimer(hwnd, FLASH_TIMER, 500, None);
-    } else {
-        KillTimer(hwnd, FLASH_TIMER);
-    }
-    redraw_attention(hwnd);
-}
-
-
+mod flashing;
+pub(crate) use flashing::*;
 /// PID of a window; 0 when it is gone.
 pub(crate) unsafe fn pid_of(w: HWND) -> u32 {
     let mut pid = 0u32;

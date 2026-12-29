@@ -115,6 +115,7 @@ pub(super) unsafe fn on_create(h: HWND) -> LRESULT {
             col(list, 1, t!("Дата изменения", "Date modified", ar: "تاريخ التعديل", ja: "更新日時", pt: "Data de modificação", zh: "修改日期", es: "Fecha de modificación", de: "Änderungsdatum", fr: "Date de modification", tr: "Değiştirilme tarihi", tw: "修改日期", uk: "Дата змінення", pl: "Data modyfikacji"), ui::sc(160));
             col(list, 2, t!("Тип", "Type", ar: "النوع", ja: "種類", pt: "Tipo", zh: "类型", es: "Tipo", de: "Typ", tr: "Tür", tw: "類型", ko: "유형", uk: "Тип", pl: "Typ"), ui::sc(140));
             col(list, 3, t!("Размер", "Size", ar: "الحجم", ja: "サイズ", pt: "Tamanho", zh: "大小", es: "Tamaño", de: "Größe", fr: "Taille", tr: "Boyut", tw: "大小", ko: "크기", uk: "Розмір", pl: "Rozmiar"), ui::sc(96));
+            col(list, 4, crate::availability::label(), ui::sc(160));
             ui::style_browser_list(list, edit);
             if single_click() { put(list, LVM_SETEXTENDEDLISTVIEWSTYLE, LVS_EX_ONECLICKACTIVATE as usize, LVS_EX_ONECLICKACTIVATE as isize); }
             preview::attach(list);
@@ -158,7 +159,7 @@ pub(super) unsafe fn on_create(h: HWND) -> LRESULT {
 pub(super) unsafe fn on_ui(h: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT {
         match wp {
             1 => { let n = ST.with_borrow(|st| st.tabs.len()); if (lp as usize) < n { tab_select(h, lp as usize); } }
-            2 => tab_close_at(h, lp as usize),
+            2 => if lp == 0 && ST.with_borrow(|st| st.tabs.len()) == 1 { tab_close(h) } else { tab_close_at(h, lp as usize) }, // the only tab: close the window
             3 => tab_new(h),
             4 => nav(h, true),
             5 => nav(h, false),
@@ -213,73 +214,16 @@ pub(super) unsafe fn on_ui(h: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT {
             27 => tab_move((lp as usize) & 0xffff, ((lp as usize) >> 16) & 0xffff), // a tab was dragged to a new place on the bar
             28 => tab_detach(h, lp as usize), // a tab was dragged out of the bar: open it in a new window
             29 => tab_give(h, lp as usize), // a tab was dropped on another explorer window: remove it, or close this window if it was the last
-            30 => { if let Some(p) = ui::nav_path(lp as usize).filter(|p| ui::can_open_nav_in_tab(p)) { tab_open(p); } } // middle click on a folder in the left pane: open it in a new tab
+            30 => { if let Some(p) = ui::nav_path(lp as usize).filter(|p| ui::can_open_nav_in_tab(p)) { tab_open(p); } }
+            31..=34 => tab_menu_cmd(h, wp, lp as usize),
             21 => { if let Some(p) = ui::crumb_path(lp as usize) { go(h, p); } } // a part of the path in the address pill
             _ => {}
         }
         0
 }
 
-pub(super) fn bad_name_text() -> &'static str { t!("Имя файла не может содержать ни один из следующих символов:\n\\ / : * ? \" < > |", "A file name can't contain any of the following characters:\n\\ / : * ? \" < > |", ar: "لا يمكن أن يحتوي اسم ملف على أي من الأحرف التالية:\n\\ / : * ؟ \" < > |", ja: "ファイル名に次の文字を含めることはできません:\n\\ / : * ? \" < > |", pt: "Um nome de arquivo não pode conter nenhum dos seguintes caracteres:\n\\ / : * ? \" < > |", zh: "文件名不能包含以下任何字符:\n\\ / : * ? \" < > |", es: "Un nombre de archivo no puede contener ninguno de los siguientes caracteres:\n\\ / : * ? \" < > |", de: "Ein Dateiname darf keines der folgenden Zeichen enthalten:\n\\ / : * ? \" < > |", fr: "Un nom de fichier ne peut contenir aucun des caractères suivants :\n\\ / : * ? \" < > |", tr: "Dosya adı aşağıdaki karakterlerden hiçbirini içeremez:\n\\ / : * ? \" < > |", tw: "檔案名稱不能包含以下任何字元:\n\\ / : * ? \" < > |", uk: "Ім'я файлу не може містити жодного з таких символів:\n\\ / : * ? \" < > |", pl: "Nazwa pliku nie może zawierać żadnego z następujących znaków:\n\\ / : * ? \" < > |") }
-
-/// A rename typed with bad characters was refused: say why (as Explorer does), then reopen the editor on the same row;
-/// LVN_BEGINLABELEDIT puts the typed text back and selects it (#683).
-pub(super) unsafe fn retry_rename(h: HWND) {
-    let Some((i, _, _)) = RETRY.with_borrow(|r| r.clone()) else { return };
-    warn(h, bad_name_text());
-    let list = ST.with_borrow(|st| st.list);
-    SetFocus(list);
-    put(list, LVM_EDITLABELW, i, 0); // LVN_BEGINLABELEDIT consumes RETRY and restores the text
-    RETRY.with_borrow_mut(|r| *r = None); // still there: the editor never opened, do not restore it on a later rename
-}
-
-/// A rename finished in a folder window: change that row where it stands (name, label, icon), as Explorer does,
-/// so the list keeps its order and the selection. Only the row is repainted once the label box is gone (`WM_RENAMED`).
-unsafe fn renamed(h: HWND, old: &str, from: &Path, new: &str, dir: &Path, is_dir: bool) {
-    // while the shell asks about a taken name, rows can move and another folder can open: go by folder and old name, never by the index
-    let row = ST.with_borrow(|st| if st.dir == dir { st.rows.iter().position(|r| !r.hdr && r.name == old) } else { None });
-    let Some(i) = row else { PostMessageW(h, WM_APP, 0, 0); return; };
-    let stored = if Path::new(old).is_absolute() { from.with_file_name(new).to_string_lossy().into_owned() } else { new.to_string() };
-    let ext = |n: &str| Path::new(n).extension().map(|e| e.to_string_lossy().to_lowercase());
-    let retype = ext(old) != ext(new);
-    let known_size = ST.with_borrow_mut(|st| {
-        let r = st.rows.get_mut(i)?;
-        r.name = stored.clone();
-        r.icon = -1; // another extension is another file type: ask for its icon again
-        let freed = if retype || r.thumb == -1 || r.thumb == listing::pictures::NO_THUMB {
-            let old_slot = std::mem::replace(&mut r.thumb, -2);
-            (old_slot >= 0).then_some(old_slot)
-        } else { None };
-        if let Some(l) = st.labels.get_mut(i) { l.clear(); }
-        Some((r.time, r.size, freed))
-    });
-    let Some((time, size, freed)) = known_size else { return };
-    if let Some(slot) = freed { listing::pictures::release(vec![slot]); }
-    listing::pictures::forget_paths(&[from.to_path_buf(), crate::exact::row_path(dir, &stored)]);
-    SEEN_CHANGE.set(changed_at(dir)); // the folder's own change is this rename: do not reload and re-sort for it
-    ABSORB_POLLS.set(2); // the folder's write time can land after the rename returns: take it late without a reload
-    if is_dir && size != SIZE_UNKNOWN { remember_size(&dir.join(&stored), time, size); }
-    if let Err(payload) = wm::RENAMED.post(h as isize, (i, stored)) { show_renamed(payload); }
-}
-
-/// Shows the new name of row `i` after the rename box closed: the grouped icon list keeps its items' text outside
-/// the callback, the rest ask for the text themselves on the repaint caused by `LVM_REDRAWITEMS`.
-pub(super) unsafe fn show_renamed((i, name): (usize, String)) {
-    let (list, grouped) = ST.with_borrow(|st| (st.list, st.grouped_icons));
-    if !ST.with_borrow(|st| st.rows.get(i).is_some_and(|r| r.name == name)) { return; }
-    if grouped {
-        let name = shown_name(&name, false);
-        let mut text = w(&name);
-        icon_group_label(i, name);
-        let mut it: LVITEMW = std::mem::zeroed();
-        it.mask = LVIF_TEXT;
-        it.iItem = i as i32;
-        it.pszText = text.as_mut_ptr();
-        put(list, LVM_SETITEMTEXTW, i, &it as *const _ as isize);
-    }
-    put(list, LVM_REDRAWITEMS, i, i as isize);
-    details::refresh(); // the pane shows the name too
-}
+mod rename;
+pub(super) use rename::*;
 
 thread_local! {
     /// The folder and name the open name box belongs to.
@@ -304,7 +248,7 @@ mod tests {
     #[test]
     fn a_rename_lands_on_its_own_row_when_the_rows_moved_meanwhile() {
         let dir = Path::new(r"C:\folder");
-        let row = |name: &str| Row { display_date: None, name: name.into(), dir: false, size: 0, time: 0, icon: -1, thumb: -2, hdr: false, grp: 0 };
+        let row = |name: &str| Row { avail: 0, display_date: None, name: name.into(), dir: false, size: 0, time: 0, icon: -1, thumb: -2, hdr: false, grp: 0 };
         ST.with_borrow_mut(|st| { st.dir = dir.into(); st.rows = ["b.txt", "c.txt"].map(row).into(); }); // a.txt above them was deleted while the question was open
         let names = || ST.with_borrow(|st| st.rows.iter().map(|r| r.name.clone()).collect::<Vec<_>>());
         unsafe { renamed(ptr::null_mut(), "b.txt", &dir.join("b.txt"), "c (2).txt", dir, false) };

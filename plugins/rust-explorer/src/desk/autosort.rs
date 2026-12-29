@@ -51,44 +51,8 @@ pub(crate) fn note_sort(col: Option<usize>, asc: bool) {
     store(&p);
 }
 
-fn encode(p: &Prefs) -> String {
-    let mut s = String::from("# desktop-autosort v1\n");
-    s.push_str(if p.enabled { "enabled\t1\n" } else { "enabled\t0\n" });
-    s.push_str(&format!("rule\t{}\t{}\n", p.rule.col, u8::from(p.rule.asc)));
-    s.push_str(if p.manual { "manual\t1\n" } else { "manual\t0\n" });
-    let mut pins: Vec<_> = p.pins.iter().collect();
-    pins.sort_by(|a, b| a.0.cmp(b.0));
-    // px under a word of their own: an older build skips these lines and does not take them for columns and rows
-    let word = if p.slots { "pin" } else { "pin-px" };
-    for (name, &(x, y)) in pins { s.push_str(&format!("{word}\t{x}\t{y}\t{name}\n")); }
-    s
-}
-
-fn parse(text: &str) -> Prefs {
-    let mut p = Prefs::default();
-    for line in text.lines() {
-        let mut f = line.splitn(4, '\t');
-        match f.next() {
-            Some("enabled") => p.enabled = f.next() == Some("1"),
-            Some("manual") => p.manual = f.next() == Some("1"),
-            Some("rule") => {
-                let col = f.next().and_then(|s| s.parse::<usize>().ok());
-                let asc = f.next() == Some("1");
-                if let Some(col) = col.filter(|c| *c < 4) { p.rule = Rule { col, asc }; }
-            }
-            Some(word @ ("pin" | "pin-px")) => {
-                let x = f.next().and_then(|s| s.parse::<i32>().ok());
-                let y = f.next().and_then(|s| s.parse::<i32>().ok());
-                if let (Some(x), Some(y), Some(name)) = (x, y, f.next()) {
-                    if !name.is_empty() { p.pins.insert(name.to_owned(), (x, y)); p.slots = word == "pin"; }
-                }
-            }
-            _ => {}
-        }
-    }
-    p
-}
-
+mod prefs;
+use prefs::*;
 /// Desktop namespace rows and the user's home folder are not files of the desktop folder; leave their cells alone.
 /// Match their names here so auto-sort works on main without depending on a separate system-icons branch.
 fn special(name: &str) -> bool {
@@ -149,6 +113,27 @@ fn write_targets(list: HWND, names: &[String], grid: &Grid, targets: &HashMap<St
     let before = snapshot(list).0;
     for (i, name) in names.iter().enumerate() { if let Some(&cell) = targets.get(name) { set_pos(list, grid, i, cell); } }
     snapshot(list).0 != before
+}
+
+/// While auto-sort is on, a right-click-created item holds its clicked cell as a pinned outlier: the queue
+/// layout in after_reload then leaves it exactly where it was placed, so creating lands like on an
+/// auto-sorted-off desktop. The pin drops with the next enable / Sort by, like every outlier mark.
+pub(crate) fn pin_new_item(list: HWND, name: &str, cell: (i32, i32)) {
+    let mut p = load();
+    if !p.enabled { return; }
+    p.pins_in_px(spacing(list));
+    p.pins.insert(name.to_owned(), cell);
+    store(&p);
+}
+
+/// The layout_grid hook: pin the right-click-created item of this pass, when there was one.
+pub(crate) fn hold_new_at(list: HWND, pending_name: Option<&str>, new_entries: &[(String, (i32, i32))]) {
+    let Some(name) = pending_name else { return };
+    // Pin under the entry's own spelling: `p.pins` is looked up by the exact list names, so the pending
+    // name's casing would silently miss when it differs.
+    if let Some((actual, cell)) = new_entries.iter().find(|(n, _)| n.eq_ignore_ascii_case(name)) {
+        pin_new_item(list, actual, *cell);
+    }
 }
 
 /// After a desktop refresh: in rule mode the queue is sorted again; in ordinary sequence mode only its current order is kept.
