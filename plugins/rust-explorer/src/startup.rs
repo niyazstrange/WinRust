@@ -11,7 +11,12 @@ const FORWARDED: &str = "--wr-session-child";
 /// may otherwise start chat clients with elevated rights as well.
 /// Return true whenever this process must stop, even if the handoff failed.
 pub(super) fn stop_for_forwarding() -> bool {
-    match forward_file_window_with(admin_membership(), winrust_common::launch::args().skip(1), |args| {
+    let admin = admin_membership();
+    // A full, unsplit desktop token cannot be reduced by restarting under the same shell.
+    if admin == Some(true) && winrust_common::launch::admin_only_desktop() {
+        return false;
+    }
+    match forward_file_window_with(admin, winrust_common::launch::args().skip(1), |args| {
         env::current_exe().is_ok_and(|exe| winrust_common::launch::executable_args(&exe, args))
     }) {
         Forward::Continue => false,

@@ -220,8 +220,8 @@ pub(crate) fn hotkey_loop() {
             match (m.message == WM_HOTKEY).then_some(m.wParam) {
                 Some(1) => winrust_common::desktop::toggle_shortcut(), // primary-only when the user opted in
                 Some(2) => {
-                    let fm = find_explorer_exe().unwrap_or_else(|| "explorer.exe".into());
-                    let _ = quiet(fm).spawn();
+                    let fm = find_explorer_exe().unwrap_or_else(|| PathBuf::from(winrust_common::launch::windows_dir()).join("explorer.exe"));
+                    let _ = winrust_common::launch::executable_args(&fm, &[]);
                 }
                 _ => { TranslateMessage(&m); DispatchMessageW(&m); }
             }

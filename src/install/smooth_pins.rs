@@ -123,7 +123,7 @@ pub(crate) fn sync_smooth_explorer_pin(restart_smooth: bool) {
         let exe = smooth_exe();
         smooth_stop_exe(&exe);
         if crate::task::run("smooth").is_err() {
-            let _ = winrust_common::launch::program(&exe.to_string_lossy());
+            let _ = winrust_common::launch::executable_args(&exe, &[]);
         }
     }
 }

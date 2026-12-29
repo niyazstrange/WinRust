@@ -14,6 +14,7 @@
 //! borrowed; unelevated callers start executables directly (with ShellExecuteW for apps that ask UAC).
 
 mod as_user;
+mod desktop;
 mod env;
 mod job;
 mod lnk;
@@ -22,6 +23,7 @@ mod session;
 mod url;
 
 pub use as_user::{as_user, user_profile};
+pub use desktop::admin_only_desktop;
 pub use env::{system_modules, trust_env};
 pub use job::leave_job;
 pub use lnk::shortcut_arguments;

@@ -80,11 +80,14 @@ pub(crate) fn active_bar_exe() -> &'static str {
 /// Starts the active bar via its registered scheduled task (Smooth runs unelevated; classic topbar runs elevated).
 pub(crate) fn start_topbar_fast() {
     if bar_up() { return; }
-    let (task, exe) = if smooth_mode() { ("smooth", "smooth.exe") } else { ("topbar", "topbar.exe") };
+    let smooth = smooth_mode();
+    let (task, exe) = if smooth { ("smooth", "smooth.exe") } else { ("topbar", "topbar.exe") };
     let task_ok = quiet("schtasks.exe").args(["/Run", "/TN", task]).creation_flags(NO_WINDOW).status().map(|s| s.success()).unwrap_or(false);
     log(&format!("{task} scheduled task run -> {task_ok}"));
     if !task_ok && !bar_up() {
-        log(&format!("{exe} spawn -> {:?}", quiet(find_exe(exe)).spawn().map(|_| ())));
+        let path = find_exe(exe);
+        let started = if smooth { winrust_common::launch::executable_args(&path, &[]) } else { quiet(path).spawn().is_ok() };
+        log(&format!("{exe} spawn -> {started}"));
     }
 }
 

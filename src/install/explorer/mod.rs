@@ -193,14 +193,13 @@ pub(crate) fn rx_install() -> Result<(), String> {
         }
         // the bar's Start panel and the search list Start Menu shortcuts only: without one rust-explorer has no entry (and no icon) there
         soft(t!("ярлык «Rust Explorer» в меню Пуск не создан", "Start menu shortcut 'Rust Explorer' was not created", ar: "لم يُنشأ اختصار قائمة ابدأ 'Rust Explorer'", ja: "スタート メニューのショートカット「Rust Explorer」を作成できませんでした", pt: "O atalho 'Rust Explorer' do menu Iniciar não foi criado", zh: "开始菜单快捷方式「Rust Explorer」未创建", es: "no se creó el acceso directo «Rust Explorer» del menú Inicio", de: "Die Startmenü-Verknüpfung „Rust Explorer“ wurde nicht erstellt", fr: "le raccourci « Rust Explorer » du menu Démarrer n’a pas été créé", tr: "Başlat menüsünde 'Rust Explorer' oluşturamadım", tw: "未建立「開始」功能表捷徑「Rust Explorer」", uk: "ярлик «Rust Explorer» у меню «Пуск» не створено", pl: "nie utworzono skrótu „Rust Explorer” w menu Start"), shortcut(&start_lnk("Rust Explorer"), &fm, ""));
-        // Start it now, with the user's normal token. The logon task does exactly that (the user's limited token, --overlay);
-        // `explorer.exe <shortcut>` is only the fallback: with Explorer not the shell it shows "File system error
-        // (-2147219195)" instead of opening the shortcut.
+        // Keep the startup link for logon. Launch the overlay as the interactive user
+        // even when the task is unavailable or Windows Explorer isn't running.
         let lnk = rx_lnk();
         let _ = fs::create_dir_all(lnk.parent().unwrap());
         soft(t!("overlay не запущен сейчас: он стартует при следующем входе", "overlay is not running now: it starts at the next logon", ar: "التراكب لا يعمل الآن: سيبدأ عند تسجيل الدخول التالي", ja: "オーバーレイは現在動作していません: 次回のログオン時に起動します", pt: "o overlay não está em execução agora: ele inicia no próximo logon", zh: "rs-overlay 当前未运行：它会在下次登录时启动", es: "el overlay no está en marcha ahora: se iniciará en el próximo inicio de sesión", de: "overlay läuft derzeit nicht: Es startet bei der nächsten Anmeldung", fr: "la surcouche n’est pas active pour le moment : elle démarrera à la prochaine ouverture de session", tr: "Arayüz şuan çalışmıyor:bir sonraki açışında belki gözükür", tw: "overlay 目前未執行：它將在下次登入時啟動", uk: "overlay зараз не запущено: він стартує під час наступного входу", pl: "nakładka teraz nie działa: uruchomi się przy następnym logowaniu"), shortcut(&lnk, &sh, "--overlay"));
         if !(task_ok && crate::task::run("rs-overlay").is_ok()) {
-            let _ = Command::new(winrust_common::launch::system_program("explorer.exe")).arg(&lnk).spawn();
+            let _ = winrust_common::launch::executable_args(&sh, &["--overlay"]);
         }
         sync_smooth_explorer_pin(true);
         Ok(())
@@ -208,7 +207,7 @@ pub(crate) fn rx_install() -> Result<(), String> {
     // An update that failed after the overlay was stopped (the antivirus took the new rs-shell.exe, a registry write was
     // denied): start the installed one again instead of leaving the session without its desktop until the next sign-in.
     if r.is_err() && stopped && !first_setup && rx_dir().join("rs-shell.exe").is_file() && crate::task::run("rs-overlay").is_err() {
-        let _ = Command::new(winrust_common::launch::system_program("explorer.exe")).arg(rx_lnk()).spawn();
+        let _ = winrust_common::launch::executable_args(&rx_dir().join("rs-shell.exe"), &["--overlay"]);
     }
     r
 }
