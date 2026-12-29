@@ -18,8 +18,8 @@ struct HeadingCache {
 thread_local! {
     static HEADING_GEN: Cell<u32> = const { Cell::new(1) };
     static HEADING_CACHE: RefCell<Option<HeadingCache>> = const { RefCell::new(None) };
-    pub(crate) static COL_W: Cell<[i32; 3]> = const { Cell::new([0; 3]) }; // current widths of Date modified, Type, Size (0: not measured yet)
-    pub(crate) static COL_MIN: Cell<[i32; 3]> = const { Cell::new([0; 3]) }; // their smallest widths: the header and the widest value must fit
+    pub(crate) static COL_W: Cell<[i32; 4]> = const { Cell::new([0; 4]) }; // current widths of Date modified, Type, Size, Availability (0: not measured yet)
+    pub(crate) static COL_MIN: Cell<[i32; 4]> = const { Cell::new([0; 4]) }; // their smallest widths: the header and the widest value must fit
 }
 
 /// Invalidates cached grouped heading geometry (group fold/unfold, rebuild, view/DPI/style change).
@@ -186,55 +186,8 @@ pub(crate) unsafe fn icon_heading_bands(list: HWND) -> Vec<(usize, RECT, bool)> 
     heading_bands(list, true).into_iter().map(|(b, r, _, folded)| (b, r, folded)).collect()
 }
 
-/// Builds the heading rows from the groups' boxes: `found` holds `(bucket, group top, folded, band bottom)` in any
-/// order. Each row starts at its group's top and is one `row_h` tall, clamped by the next group and the view's bottom.
-#[cfg(test)]
-pub(crate) fn heading_rows(mut found: Vec<(usize, i32, bool, i32)>, right: i32, client_bottom: i32, row_h: i32) -> Vec<(usize, RECT, bool)> {
-    found.sort_by_key(|f| f.1);
-    let mut out = Vec::with_capacity(found.len());
-    for i in 0..found.len() {
-        let (b, top, folded, natural) = found[i];
-        let limit = found.get(i + 1).map_or(client_bottom, |n| n.1).min(client_bottom);
-        let bottom = (top + row_h).min(limit).max(natural.min(limit));
-        if bottom > top { out.push((b, rc(0, top, right, bottom), folded)); }
-    }
-    out
-}
-
-/// Number of the group whose heading is at client point `(x, y)` of the grouped icon list, if any.
-pub(crate) unsafe fn heading_at(list: HWND, x: i32, y: i32) -> Option<usize> {
-    heading_bands(list, false).into_iter().find(|(_, band, _, _)| y >= band.top && y < band.bottom && x >= band.left && x < band.right).map(|(b, _, _, _)| b)
-}
-
-/// Invalidates only the heading band of group `b` on `list` (avoids full-list repaints on heading hover changes).
-pub(crate) unsafe fn invalidate_heading(list: HWND, b: isize) {
-    if b < 0 || list.is_null() { return; }
-    if let Some((_, r, _, _)) = heading_bands(list, false).into_iter().find(|(id, _, _, _)| *id as isize == b) {
-        InvalidateRect(list, &r, 0);
-    } else {
-        InvalidateRect(list, ptr::null(), 0);
-    }
-}
-
-/// Paints a group heading in one style for both views: a chevron (folded / unfolded), the title in the accent colour,
-/// a hairline underneath and the soft hover tint. Uses the full logical heading rectangle `area` so partial clipping
-/// at the viewport edge never shifts the chevron, text, or separator line during scrolling.
-pub(crate) unsafe fn draw_group_heading(dc: HDC, area: RECT, title: &str, folded: bool, hot: bool) {
-    let bg = listbg();
-    fill_rect_solid(dc, &area, bg);
-    if hot { fill(dc, area, mix(bg, pal().text, 0.055), 0); }
-    SetBkMode(dc, TRANSPARENT as i32);
-    let h = area.bottom - area.top;
-    let x0 = area.left + sc(14);
-    let glyph = kept_font(11, 400, winrust_common::style::icon_face()) as HFONT;
-    let ofg = SelectObject(dc, glyph);
-    text(dc, if folded { "\u{E76C}" } else { "\u{E70D}" }, rc(x0, area.top + sc(7).min((h - sc(23)).max(0)), x0 + sc(18), area.bottom), pal().dim, DT_LEFT);
-    SelectObject(dc, ofg);
-    let of = SelectObject(dc, list_fonts().0 as HFONT);
-    text(dc, title, rc(x0 + sc(20), area.top + sc(8).min((h - sc(22)).max(0)), area.right, area.bottom), pal().accent, DT_LEFT);
-    SelectObject(dc, of);
-    fill(dc, rc(area.left + sc(16), area.bottom - 1, area.right - sc(16), area.bottom), pal().line, 0);
-}
+mod headings;
+pub(crate) use headings::*;
 
 /// Custom draw of the grouped icon list: suppresses layout/measurement notifications (`dwItemType != LVCDI_ITEMSLIST`
 /// or empty rects) and active view transitions, records actually painted items during `CDDS_ITEMPREPAINT`, and draws
@@ -252,8 +205,28 @@ pub(crate) unsafe fn grouped_icons_draw(lp: LPARAM) -> LRESULT {
         CDDS_ITEMPREPAINT => {
             if cd.dwItemType == overlays::LVCDI_ITEM {
                 overlays::record_painted_item(list, cd.nmcd.hdc, cd.nmcd.dwItemSpec);
+                if cd.nmcd.uItemState & CDIS_FOCUS != 0 && SendMessageW(list, LVM_GETVIEW, 0, 0) as u32 == LV_VIEW_ICON {
+                    // A focused label can grow past the next heading. Limit both the backing and the native
+                    // paint to this group, keeping the usual wrapped text and the full item name (#4359).
+                    let mut bounds = RECT { left: LVIR_BOUNDS as i32, ..Default::default() };
+                    let i = cd.nmcd.dwItemSpec;
+                    if SendMessageW(list, LVM_GETITEMRECT, i, &mut bounds as *mut _ as isize) != 0
+                        && let Some((_, band, _, _)) = heading_bands(list, false).into_iter()
+                            .find(|(_, r, _, _)| bounds.top < r.top && r.top < bounds.bottom)
+                        && SaveDC(cd.nmcd.hdc) != 0
+                    {
+                        IntersectClipRect(cd.nmcd.hdc, bounds.left, bounds.top, bounds.right, band.top);
+                        overlays::opaque_selected_backing(list, cd);
+                        return CDRF_NOTIFYPOSTPAINT as isize;
+                    }
+                }
                 overlays::opaque_selected_backing(list, cd);
             }
+            CDRF_DODEFAULT as isize
+        }
+        CDDS_ITEMPOSTPAINT => {
+            RestoreDC(cd.nmcd.hdc, -1);
+            draw_bounded_label(list, cd);
             CDRF_DODEFAULT as isize
         }
         CDDS_POSTPAINT => {
@@ -275,6 +248,7 @@ pub(crate) unsafe fn grouped_icons_draw(lp: LPARAM) -> LRESULT {
                 let title = ST.with(|c| c.try_borrow().ok().and_then(|s| s.groups.get(b).cloned())).unwrap_or_default();
                 draw_group_heading(dc, full_band, &title, folded, hot == b as isize);
             }
+            overlays::fade_cut_labels(list, dc, clip, &items);
             overlays::draw_link_arrows_for(list, dc, cr, clip, false, &items);
             if !desk() && type_badges::on() { type_badges::draw_for(list, dc, cr, clip, &items); }
             checks::draw_for(list, dc, cr, clip, &items);
@@ -291,7 +265,7 @@ pub(crate) unsafe fn draw_dimmed(himl: isize, icon: i32, dc: HDC, x: i32, y: i32
     let old = SelectObject(mdc, bmp);
     BitBlt(mdc, 0, 0, w, h, dc, x, y, SRCCOPY);
     ImageList_Draw(himl as _, icon, mdc, 0, 0, ILD_TRANSPARENT);
-    let bf = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 115, AlphaFormat: 0 };
+    let bf = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: crate::clipcue::CUT_ALPHA, AlphaFormat: 0 };
     AlphaBlend(dc, x, y, w, h, mdc, 0, 0, w, h, bf);
     SelectObject(mdc, old);
     DeleteObject(bmp);

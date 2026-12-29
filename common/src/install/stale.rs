@@ -260,6 +260,9 @@ pub fn restart_stale_component(
     Ok(())
 }
 
+mod bar;
+pub use bar::*;
+
 /// Restarts all stale installed components, restarting `rust-settings` last.
 pub fn restart_all_stale_components(
     run_task: impl Fn(&str) -> bool,

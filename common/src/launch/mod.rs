@@ -18,15 +18,18 @@ mod desktop;
 mod env;
 mod job;
 mod lnk;
+mod manifest;
 mod paths;
 mod session;
+mod uiaccess;
 mod url;
 
-pub use as_user::{as_user, user_profile};
+pub use as_user::{as_user, user_profile, with_user_rights};
 pub use desktop::admin_only_desktop;
 pub use env::{system_modules, trust_env};
-pub use job::leave_job;
+pub use job::{leave_job, uac_disabled};
 pub use lnk::shortcut_arguments;
+pub use manifest::{manifest_wants_ui_access, ui_access_exe};
 pub use paths::{desktop_dir, downloads_dir, file_command_lines, is_program, program_data_dir, program_files_dir, program_files_x86_dir, quoted_arg, system32_dir, system_program, syswow64_dir, windows_dir};
 pub use session::has_session_user_token;
 pub use url::{is_safe_http_url, url};
@@ -36,67 +39,34 @@ use session::as_session_user;
 use std::{path::Path, process::Command};
 
 /// CreateProcessW flag: no console window for the helper.
-const NO_WINDOW: u32 = 0x0800_0000;
+pub const NO_WINDOW: u32 = 0x0800_0000;
+
+/// Detaches this process from its console and clears the standard handles.
+/// `FreeConsole` closes the console's handles but leaves them registered as the std handles, so a later `Command`
+/// inherits invalid handles and fails with `ERROR_INVALID_HANDLE` (os error 6). Clearing them lets children start cleanly.
+pub fn detach_console() {
+    use windows_sys::Win32::System::Console::{FreeConsole, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, SetStdHandle};
+    unsafe {
+        FreeConsole();
+        for id in [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE] {
+            SetStdHandle(id, std::ptr::null_mut());
+        }
+    }
+}
 
 /// `std::env::args`, but a name with half a surrogate pair (NTFS allows it) does not end the program: that half becomes U+FFFD.
 pub fn args() -> impl Iterator<Item = String> {
     std::env::args_os().map(|a| a.to_string_lossy().into_owned())
 }
 
-#[derive(Debug, PartialEq, Eq)]
-enum ProgramAction {
-    /// Elevated launch: session user token first, then `runas /trustlevel:0x20000` (never `ShellExecuteW`).
-    DeElevate { cmdline: String, cwd: Option<std::path::PathBuf> },
-    /// Elevated fallback for non-program targets: hand off to `explorer.exe` via `executable_args`.
-    Explorer { exe: String, target: String },
-    /// Unelevated executable: `CreateProcessW` first, then `ShellExecuteW` for apps that ask UAC.
-    CreateProcessOrShell { cmdline: String, target: String, cwd: Option<std::path::PathBuf> },
-    /// Unelevated `ShellExecuteW("open", file, args)` (empty `args` for a direct open).
-    ShellExecute { file: String, args: String },
-}
-
-fn plan_program(target: &str, is_elevated: bool) -> Option<ProgramAction> {
-    let target = target.trim().trim_matches('"').trim();
-    if target.is_empty() {
-        return None;
-    }
-    let ext = ext_of(target);
-    if ext == "cpl" {
-        // keep the applet path as the argument: `control.exe "C:\\Windows\\System32\\appwiz.cpl"` works for a full path too
-        let cpl = cpl_target(target);
-        let control = system_program("control.exe");
-        return Some(if is_elevated {
-            ProgramAction::DeElevate { cmdline: args_cmdline(Path::new(&control), &[&cpl]), cwd: None }
-        } else {
-            ProgramAction::ShellExecute { file: control, args: cpl }
-        });
-    }
-    if matches!(ext.as_str(), "exe" | "com" | "scr") {
-        let exe = exe_target(target);
-        let dir = exe_dir(Path::new(&exe));
-        let cmdline = quoted_arg(&exe);
-        return Some(if is_elevated {
-            ProgramAction::DeElevate { cmdline, cwd: dir }
-        } else {
-            ProgramAction::CreateProcessOrShell { cmdline, target: exe, cwd: dir }
-        });
-    }
-    if matches!(ext.as_str(), "bat" | "cmd" | "msc") && is_elevated {
-        // never with the caller's admin rights: no ShellExecute fallback here
-        let line = script_line(&exe_target("cmd.exe"), &exe_target(target), ext == "msc");
-        return Some(ProgramAction::DeElevate { cmdline: line, cwd: None });
-    }
-    Some(if is_elevated {
-        ProgramAction::Explorer { exe: system_program("explorer.exe"), target: target.to_string() }
-    } else {
-        ProgramAction::ShellExecute { file: target.to_string(), args: String::new() }
-    })
-}
+mod plan;
+use plan::*;
 
 /// Starts a program with the desktop user's normal token, without a UAC prompt: true when something was started.
 /// From an elevated caller every target stays de-elevated: `.cpl` goes through `control.exe`, scripts through `cmd.exe`,
-/// executables directly via the session user token (falling back to `runas /trustlevel:0x20000`), and any other target
-/// through `explorer.exe` via [`executable_args`] — never direct elevated `ShellExecuteW`.
+/// executables directly via the session user token (falling back to `runas /trustlevel:0x20000`), any other target
+/// through `explorer.exe` via [`executable_args`], and a UIAccess exe (osk.exe, which only the shell can start) through
+/// a temporary shortcut handed to `explorer.exe` ([`uiaccess::shell_start_exe`]) — never direct elevated `ShellExecuteW`.
 /// `control.exe appwiz.cpl` finds the applet in System32 and hosts it the way the Run box does; a bare `.cpl` file
 /// handed to ShellExecuteW has no "open" verb on Windows 11 (SE_ERR_NOASSOC, returns 31), so it is mapped to `control.exe`.
 pub fn program(target: &str) -> bool {
@@ -106,12 +76,16 @@ pub fn program(target: &str) -> bool {
         Some(ProgramAction::Explorer { exe, target }) => executable_args(Path::new(&exe), &[target.as_str()]),
         Some(ProgramAction::CreateProcessOrShell { cmdline, target, cwd }) => create_process(&cmdline, cwd.as_deref()) || shell_execute(&target),
         Some(ProgramAction::ShellExecute { file, args }) => shell_execute_args(&file, &args),
+        Some(ProgramAction::UiAccess { exe }) => uiaccess::shell_start_exe(Path::new(&exe), ""),
     }
 }
 
 /// Starts an executable with arguments using the desktop user's normal token.
 pub fn executable_args(exe: &Path, args: &[&str]) -> bool {
     use std::process::Stdio;
+    if manifest::ui_access_exe(exe) {
+        return uiaccess::shell_start_exe(exe, &line_params(&args_cmdline(exe, args)));
+    }
     let dir = exe_dir(exe);
     if elevated() {
         let cmdline = args_cmdline(exe, args);
@@ -123,6 +97,15 @@ pub fn executable_args(exe: &Path, args: &[&str]) -> bool {
         c.current_dir(d);
     }
     c.spawn().is_ok()
+}
+
+/// [`executable_args`] without the `runas` fallback, which keeps the elevating account: for work on the signed-in user's
+/// own settings. From an elevated caller, false when nothing could be started as that user.
+pub fn session_user_args(exe: &Path, args: &[&str]) -> bool {
+    if elevated() {
+        return as_session_user(&args_cmdline(exe, args), exe_dir(exe).as_deref());
+    }
+    executable_args(exe, args)
 }
 
 /// Opens `path` selected in Windows Explorer using the desktop user's normal token.
@@ -221,6 +204,9 @@ fn any_machine(mut runas: impl FnMut(Option<&str>) -> Option<i32>) -> bool {
 }
 
 fn start_line(line: &str, exe: &str, params: &str, start_in: Option<&Path>) -> bool {
+    if manifest::ui_access_exe(Path::new(exe)) {
+        return uiaccess::shell_start_exe(Path::new(exe), params);
+    }
     // a shortcut's Start in wins over the program's own folder; a console program gets neither
     let dir = start_in.map(Path::to_path_buf).or_else(|| exe_dir(Path::new(exe)));
     if elevated() {
@@ -259,6 +245,9 @@ pub fn executable_cmdline(exe: &Path, args: &str) -> bool {
     use std::{os::windows::process::CommandExt, process::Stdio};
     if args.trim().is_empty() {
         return executable_args(exe, &[]);
+    }
+    if manifest::ui_access_exe(exe) {
+        return uiaccess::shell_start_exe(exe, args);
     }
     let dir = exe_dir(exe);
     if elevated() {
@@ -662,5 +651,18 @@ mod tests {
                 "unelevated target {target:?} should use ShellExecute"
             );
         }
+    }
+
+    #[test]
+    fn ui_access_programs_go_through_the_shell() {
+        let dir = std::env::temp_dir().join(format!("winrust-uiaccess-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let exe = dir.join("uiaccess.exe").to_string_lossy().into_owned();
+        std::fs::write(format!("{exe}.manifest"), r#"<requestedExecutionLevel level="asInvoker" uiAccess="true"/>"#).unwrap();
+        assert_eq!(plan_program(&exe, true), Some(ProgramAction::UiAccess { exe: exe.clone() }));
+        assert_eq!(plan_program(&exe, false), Some(ProgramAction::UiAccess { exe }));
+        let normal = dir.join("normal.exe").to_string_lossy().into_owned();
+        assert!(matches!(plan_program(&normal, true), Some(ProgramAction::DeElevate { .. })), "a normal app stays direct");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

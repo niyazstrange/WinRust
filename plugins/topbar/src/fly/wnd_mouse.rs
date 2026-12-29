@@ -2,24 +2,8 @@
 
 use super::*;
 
-/// Opens the menu of a power button of Start over the click at `at`: beside the bar of the monitor Start is on.
-unsafe fn power_menu_at(hw: HWND, mut at: POINT, open: impl FnOnce(i32)) {
-    let monitor = MonitorFromWindow(hw, MONITOR_DEFAULTTONEAREST);
-    let bar = crate::second::bars().into_iter().map(|(b, _)| b).find(|&b| MonitorFromWindow(b, MONITOR_DEFAULTTONEAREST) == monitor);
-    match bar {
-        Some(bar) => {
-            crate::second::at_monitor(bar, || ClientToScreen(hw, &mut at));
-            let anchor = if vert() { at.y } else { at.x };
-            open(anchor);
-            move_menu(anchor, bar, at_top());
-        }
-        None => {
-            ClientToScreen(hw, &mut at);
-            open(if vert() { at.y } else { at.x });
-        }
-    }
-}
-
+mod power;
+use power::*;
 pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind, x: i32, y: i32) -> LRESULT {
     match msg {
         WM_MOUSEMOVE => {
@@ -116,9 +100,9 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
                     if let Act::StartLetter(i) = a { start_bar::press_letter(hw, i, rc); }
                     run_act(a, rc, x);
                 }
-            } else if k == Kind::Start && GetActiveWindow() == hw && GetFocus().is_null() {
+            } else if k == Kind::Start && needs_focus_on_start_click(GetFocus(), hw, PREVIEW.load(Relaxed)) {
                 // Search is painted by Start itself. No edit control takes focus when the user clicks the field.
-                SetFocus(hw);
+                crate::force_fg(hw);
             }
             if FLY.get().is_some() {
                 if k == Kind::Cal && refresh_calendar() { hover_calendar(hw); }
@@ -127,6 +111,7 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
         }
         WM_RBUTTONUP => {
             match (k, act_at(k, x, y)) {
+                (Kind::Mixer, _) => mixer::context::show(hw, x, y),
                 (Kind::Start, Some((_, Act::App(i)))) => app_menu(hw, i, x, y),
                 (Kind::Start, Some((_, Act::Fav(ai)))) => app_menu_of(hw, ai, x, y), // a tile has the menu of its app
                 (Kind::Start, Some((_, Act::PinItem(idx)))) => {

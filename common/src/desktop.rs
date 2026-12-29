@@ -53,10 +53,25 @@ pub fn toggle_report() -> (usize, usize) {
     press(&HIDDEN, |st| all_press(st, &mut Live), toggle)
 }
 
+/// Only ever shows the desktop: with nothing left to minimize it does not bring the windows back like `toggle` does.
+/// The next `toggle` restores what this minimized.
+pub fn show() {
+    thread::spawn(|| press(&HIDDEN, |st| show_press(st, &mut Live), toggle));
+}
+
+fn show_press(st: &mut Shown, d: &mut impl Desk) -> (usize, usize) {
+    if brings_back(st, &d.open(), d) { (0, 0) } else { all_press(st, d) }
+}
+
+/// Nothing changed since the last press, or no window is open at all: the next press restores.
+fn brings_back(st: &Shown, open: &[isize], d: &impl Desk) -> bool {
+    let untouched = !st.hidden.is_empty() && st.hidden.iter().all(|&h| !d.exists(h) || d.iconic(h)) && open.iter().all(|h| st.stayed.contains(h));
+    untouched || open.is_empty()
+}
+
 fn all_press(st: &mut Shown, d: &mut impl Desk) -> (usize, usize) {
     let open = d.open();
-    let untouched = !st.hidden.is_empty() && st.hidden.iter().all(|&h| !d.exists(h) || d.iconic(h)) && open.iter().all(|h| st.stayed.contains(h));
-    if untouched || open.is_empty() {
+    if brings_back(st, &open, d) {
         for &h in st.hidden.iter().rev() {
             if d.exists(h) {
                 d.restore(h);
@@ -225,42 +240,8 @@ fn on_primary(h: HWND) -> bool {
     }
 }
 
-/// `%APPDATA%\winrust-desktop-primary.txt`: when it exists, the Show desktop shortcut (Win+D or its remap) shows the
-/// primary monitor's desktop only (the bar's choice). The menu, the bar's corner and the touchpad always use every
-/// monitor.
-fn primary_marker() -> Option<PathBuf> {
-    std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join("winrust-desktop-primary.txt"))
-}
-
-/// True when the Show desktop shortcut works on the primary monitor only.
-pub fn primary_only() -> bool {
-    primary_marker().is_some_and(|f| marked(&f))
-}
-
-pub fn set_primary_only(on: bool) {
-    if let Some(f) = primary_marker() {
-        mark(&f, on);
-    }
-}
-
-fn marked(f: &Path) -> bool {
-    f.exists()
-}
-
-fn mark(f: &Path, on: bool) {
-    let _ = if on { std::fs::write(f, "1") } else { std::fs::remove_file(f) };
-}
-
-/// What the Show desktop shortcut runs: every monitor, or the primary one only.
-pub fn shortcut_action(primary_only: bool) -> fn() {
-    if primary_only { toggle_primary } else { toggle }
-}
-
-/// The Show desktop shortcut. The choice is read at every press, so a change in the settings applies at the next one.
-pub fn toggle_shortcut() {
-    shortcut_action(primary_only())();
-}
-
+mod primary_settings;
+pub use primary_settings::*;
 /// Open app windows on every monitor, front first.
 fn open_windows() -> Vec<isize> {
     let mut v: Vec<isize> = vec![];
@@ -300,7 +281,7 @@ fn is_desktop_class(c: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{Desk, Duration, Instant, Mutex, Place, Shown, Toggle, all_press, press, primary_press};
+    use super::{Desk, Duration, Instant, Mutex, Place, Shown, Toggle, all_press, press, primary_press, show_press};
 
     #[test]
     fn desktop_classes() {
@@ -637,6 +618,18 @@ mod tests {
         d.ws.push(w(6, false));
         assert_eq!(primary_press(&mut st, &mut d), (0, 1));
         assert!(!d.iconic(6));
+    }
+
+    #[test]
+    fn show_only_minimizes_and_the_next_toggle_restores() {
+        let mut st = Shown::default();
+        let mut d = Fake::new(vec![w(1, true), W { stubborn: true, ..w(2, true) }, w(3, false)]);
+        assert_eq!(show_press(&mut st, &mut d), (2, 0));
+        d.take_log();
+        assert_eq!(show_press(&mut st, &mut d), (0, 0)); // the desktop is there already: nothing comes back
+        assert!(d.log.is_empty());
+        assert_eq!(all_press(&mut st, &mut d), (0, 2));
+        assert_eq!(d.take_log(), [('r', 3), ('r', 1)]);
     }
 
     #[test]

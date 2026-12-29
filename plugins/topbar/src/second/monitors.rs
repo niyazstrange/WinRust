@@ -41,32 +41,8 @@ unsafe fn per_monitor<R>(f: impl FnOnce() -> R) -> R {
     out
 }
 
-/// Every monitor but the one that hosts the main bar.
-pub unsafe fn others() -> Vec<[i32; 4]> {
-    monitors().into_iter().map(|(m, ..)| m).collect()
-}
-
-/// The monitors that show one of Explorer's own taskbars (visible): their work area is Explorer's to reserve.
-unsafe fn taskbar_monitors() -> Vec<[i32; 4]> {
-    tray().into_iter().filter(|&t| !t.is_null() && IsWindowVisible(t) != 0).filter_map(|t| {
-        let mut mi: MONITORINFO = zeroed();
-        mi.cbSize = size_of::<MONITORINFO>() as u32;
-        (GetMonitorInfoW(MonitorFromWindow(t, MONITOR_DEFAULTTONEAREST), &mut mi) != 0).then_some([mi.rcMonitor.left, mi.rcMonitor.top, mi.rcMonitor.right, mi.rcMonitor.bottom])
-    }).collect()
-}
-
-/// Monitors other than the bar's own that get no WinRust bar and no visible Explorer taskbar, with their current work
-/// area. Their work area must be the whole monitor: a stale smaller area would shrink their maximized windows.
-unsafe fn free_work_areas(barred: &[[i32; 4]]) -> Vec<([i32; 4], [i32; 4])> {
-    let taskbars = taskbar_monitors();
-    monitors().into_iter().map(|(m, w, _)| (m, w)).filter(|(m, _)| workarea::free_monitor(*m, barred, &taskbars)).collect()
-}
-
-/// The other monitors that get a bar: all but the displays without a taskbar. (monitor rect, current work area)
-unsafe fn with_bar() -> Vec<([i32; 4], [i32; 4])> {
-    let list = hidden();
-    monitors().into_iter().filter(|(.., dev)| !hidden_display(&list, dev)).map(|(m, w, _)| (m, w)).collect()
-}
+mod displays;
+pub use displays::*;
 
 pub(super) type Monitor = ([i32; 4], [i32; 4], [u16; 32]);
 
@@ -109,8 +85,12 @@ pub(crate) unsafe fn drifted(primary: Option<([i32; 4], [i32; 4])>) -> bool {
         let taskbars = taskbar_monitors();
         let others: Vec<_> = all.into_iter().filter_map(|(m, w, _)| {
             if barred.contains(&m) {
-                (!crate::placement::explorer_appbar::manages_monitor(m))
-                    .then(|| (tray::appbar::work_for(m, work_edge(m, strip(m, real_bar(m), edge), edge)), w))
+                let own = work_edge(m, strip(m, real_bar(m), edge), edge);
+                if crate::placement::explorer_appbar::manages_monitor(m) {
+                    (!crate::placement::explorer_appbar::strip_intact(m, own, w)).then_some((own, w))
+                } else {
+                    Some((tray::appbar::work_for(m, own), w))
+                }
             }
             else if workarea::free_monitor(m, &barred, &taskbars) { Some((tray::appbar::work_for(m, m), w)) }
             else { None }
@@ -127,8 +107,19 @@ pub(crate) unsafe fn repair_work_areas() {
         let barred: Vec<_> = list.iter().map(|b| b.0).collect();
         if bars().iter().map(|b| b.1).ne(barred.iter().copied()) { sync(); return; }
         for (m, current) in list {
-            if crate::placement::explorer_appbar::manages_monitor(m) { continue; }
-            let want = tray::appbar::work_for(m, work_edge(m, strip(m, real_bar(m), edge), edge));
+            let s = strip(m, real_bar(m), edge);
+            let own = work_edge(m, s, edge);
+            if crate::placement::explorer_appbar::manages_monitor(m) {
+                if !crate::placement::explorer_appbar::strip_intact(m, own, current) {
+                    if let Some((w, _)) = bars().into_iter().find(|b| b.1 == m) {
+                        crate::placement::explorer_appbar::invalidate_pos(w);
+                        if s > 0 && crate::placement::explorer_appbar::sync_bar(w, CALLBACK, m, edge, s).is_some() { continue; }
+                    }
+                    set_work_area(rect(tray::appbar::work_for(m, own)));
+                }
+                continue;
+            }
+            let want = tray::appbar::work_for(m, own);
             if current != want { set_work_area(rect(want)); }
         }
         for (m, current) in free_work_areas(&barred) {
@@ -233,13 +224,15 @@ pub(crate) unsafe fn update(main: HWND) {
             let hmon = MonitorFromPoint(POINT { x: (m[0] + m[2]) / 2, y: (m[1] + m[3]) / 2 }, MONITOR_DEFAULTTONEAREST);
             let edge_px = { let (mut dx, mut dy) = (96u32, 96u32); GetDpiForMonitor(hmon, MDT_EFFECTIVE_DPI, &mut dx, &mut dy); let s = SCALE.replace(dx as f32 / 96.0); let px = crate::edge::edge_px(); SCALE.set(s); px };
             let over = if dock { dock::over(m, b, (pt.x, pt.y), shown) || crate::shelf::under_at(w as isize, m, pt) } else { workarea::over_edge(m, b, (pt.x, pt.y), shown, edge, edge_px) };
-            let hides = match own::lend(own::id_of(m), |_, _| i18n::style::autohide_mode()) {
+            let id = crate::mon_id(hmon);
+            let hides = match own::lend(id, |_, _| i18n::style::autohide_mode()) {
                 i18n::style::AutoHide::Always => true,
                 i18n::style::AutoHide::Smart => front_covers(w, b),
                 i18n::style::AutoHide::Off => false,
             };
             dock::watch(w, dock && hides);
             let keep = crate::fullscreen::KeepOpen {
+                attention: attention_on_bar(if opt(Opt::OwnMonitor) != 0 { id } else { 0 }),
                 pointer_over_bar: over,
                 pointer_over_popup: crate::fullscreen::pointer_over_secondary_popup(w, hmon, pt),
                 flyout_open: fly::open_on(hmon),
@@ -249,10 +242,8 @@ pub(crate) unsafe fn update(main: HWND) {
                 ..Default::default()
             };
             let revealed = crate::fullscreen::bar_revealed();
-            let wanted = !hides || keep.any() || revealed;
             let fs = covered.contains(&m) && !revealed;
-            let show = !fs
-                && KEPT.with_borrow_mut(|k| k.entry(w as isize).or_default().should_show_secondary(wanted, shown, now, delay));
+            let show = !fs && KEPT.with_borrow_mut(|k| k.entry(w as isize).or_default().should_show_secondary(!hides || keep.any() || revealed, shown, now, delay));
             if dock {
                 dock_anim::set_target(w, m, show, fs);
             } else if show != shown {

@@ -1,0 +1,51 @@
+use super::*;
+
+pub(super) fn items() -> Vec<Item> {
+    use Kind::*;
+    let i = |kind: Kind, en: &'static str, pt: &'static str| Item { kind, name: t(en, pt), y: 0.0, h: 0.0 };
+    let l = |v: &[(&'static str, &'static str, &'static str)]| v.iter().map(|(e, p, k)| (t(e, p), *k)).collect::<List>();
+    vec![
+        i(Note, "With the 3D backdrop on, changes show on the desktop right away. Minimize other windows to watch them.", "Com o fundo 3D ligado, as mudanças aparecem na hora na área de trabalho. Minimize as outras janelas para acompanhar."),
+        i(Head, "General", "Geral"),
+        i(Choice("fundo", l(&[("Off", "Desligado", "desligado"), ("Calm", "Calmo", "calmo"), ("Strong", "Forte", "forte"), ("Still", "Parado", "parado")])), "3D backdrop", "Fundo 3D"),
+        i(Auto, "Color", "Cor"),
+        i(Dots, "", ""),
+        i(Write("fundo_cor", 7), "Color code", "Código da cor"),
+        i(Push(Run::Places), "Reset positions", "Voltar tudo ao lugar padrão"),
+        i(Head, "Background", "Papel de parede"),
+        i(Choice("fundo_tipo", SCENERIES.iter().zip(["paisagem", "imagem", "capa", "original"]).map(|(s, k)| (t(s.0, s.1), k)).collect()), "Type", "Tipo"),
+        i(Push(Run::Pick), "Choose picture…", "Escolher imagem…"),
+        i(Choice("fundo_ajuste", l(&[("Fill the screen", "Preencher a tela", "preencher"), ("Show it whole", "Mostrar inteira", "ajustar"), ("Actual size", "Tamanho real", "real")])), "Picture size", "Tamanho da imagem"),
+        i(Num("fundo_escurecer", 0, 0, 90), "Darken", "Escurecer"),
+        i(Num("fundo_desfoque", 0, 0, 100), "Blur", "Desfocar"),
+        i(Head, "Track title", "Nome da música"),
+        i(Note, "With the effect off, the title, ring and spheres are hidden.", "Com o efeito desligado, o nome, o anel e as esferas somem."),
+        i(Choice("fundo_efeito", TITLES.iter().zip(["desligado", "neon", "chama", "cromado", "rodizio"]).map(|(s, k)| (t(s.0, s.1), k)).collect()), "Effect", "Efeito"),
+        i(Num("nome_tamanho", 100, 50, 130), "Size", "Tamanho"),
+        i(Num("nome_x", 0, -50, 50), "Left / right", "Esquerda / direita"),
+        i(Num("nome_y", 0, -50, 50), "Up / down", "Cima / baixo"),
+        i(Num("ritmo", 100, 0, 150), "Glow with the music", "Brilho no ritmo"),
+        i(Switch("esferas"), "Metal spheres", "Esferas de metal"),
+        i(Switch("anel"), "Spinning ring", "Anel girando"),
+        i(Num("anel_velocidade", 100, 0, 300), "Ring speed", "Velocidade do anel"),
+        i(Write("anel_texto", 60), "Ring text", "Texto do anel"),
+        i(Note, "Empty: artist and album", "Vazio: artista e álbum"),
+        i(Head, "Music video", "Clipe da música"),
+        i(Note, "The full video shows here while Spotify plays it: choose Switch to video in Spotify and keep its window open, not minimized. For a sharp picture, Spotify's miniplayer opens by itself and stays out of sight. Otherwise a preview of about 30 seconds plays, from Apple Music, when there is one. With the backdrop on Still, no video plays.", "O clipe inteiro aparece aqui enquanto o Spotify o toca: escolha Mudar para vídeo no Spotify e deixe a janela dele aberta, sem minimizar. Para a imagem ficar nítida, o miniplayer do Spotify abre sozinho e fica fora da vista. Sem isso, entra uma prévia de uns 30 segundos, da Apple Music, quando houver. Com o fundo Parado, nenhum clipe toca."),
+        i(Switch("clipe"), "Show videos", "Mostrar clipes"),
+        i(Num("clipe_escurecer", 72, 0, 90), "Darken", "Escurecer"),
+        i(Num("clipe_cor", 20, 0, 100), "Album color", "Cor da capa"),
+        i(Num("clipe_fumaca", 80, 0, 100), "Edge smoke", "Fumaça nas bordas"),
+        i(Head, "Player panel", "Painel do player"),
+        i(Switch("painel"), "Show", "Mostrar"),
+        i(Num("painel_tamanho", 100, 60, 170), "Size", "Tamanho"),
+        i(Num("painel_solidez", 100, 15, 100), "Opacity", "Opacidade"),
+        i(Note, "Drag the panel on the desktop to move it.", "Para mover, arraste o painel na área de trabalho."),
+        i(Head, "Clock", "Relógio"),
+        i(Choice("relogio", l(&[("Bottom right", "Inferior direito", "inferiordireito"), ("Bottom left", "Inferior esquerdo", "inferioresquerdo"), ("Top right", "Superior direito", "superiordireito"), ("Top left", "Superior esquerdo", "superioresquerdo"), ("Hidden", "Oculto", "oculto")])), "Corner", "Canto"),
+        i(Num("relogio_tamanho", 100, 50, 200), "Size", "Tamanho"),
+        i(Head, "", ""),
+        i(Push(Run::Restore), "Restore defaults", "Restaurar o padrão"),
+        i(Note, "Keeps your background, your picture and whether videos show.", "Mantém o papel de parede, a sua imagem e a escolha de mostrar clipes."),
+    ]
+}
