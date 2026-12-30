@@ -78,7 +78,7 @@ impl App {
     pub fn refresh_system_theme(&self) {
         // Setting changes can arrive synchronously during another UI operation.
         let (Ok(data), Ok(ui)) = (self.data.try_borrow(), self.ui.try_borrow_mut()) else { return };
-        let look_changed = winrust_common::style::refresh_windows_look();
+        let look_changed = winrust_common::style::refresh_windows_look() | crate::frost::refresh();
         let current_style = winrust_common::style::style();
         let changed = look_changed || needs_theme_refresh(data.cfg.theme, ui.th.dark, ui.last_style, current_style, sys::system_dark);
         drop(ui);
@@ -106,6 +106,7 @@ impl App {
         }
         if let Some(h) = self.win.handle.hwnd() {
             sys::set_titlebar(h, th);
+            unsafe { crate::frost::frame(h.cast(), th.dark, !crate::ui::theme_fixed()); }
         }
         unsafe {
             let old = self.edit_brush.replace(winapi::um::wingdi::CreateSolidBrush(th.panel.c()) as isize);

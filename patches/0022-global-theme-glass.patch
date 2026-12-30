@@ -1,0 +1,512 @@
+diff --git a/crates/compose/src/glass.rs b/crates/compose/src/glass.rs
+index 5e6c457..c49594d 100644
+--- a/crates/compose/src/glass.rs
++++ b/crates/compose/src/glass.rs
+@@ -45,7 +45,7 @@ impl Backdrop {
+         let host = c.CreateHostBackdropBrush()?;
+         let make = |amount: Option<f32>| -> Result<CompositionEffectBrush> {
+             let src = CompositionEffectSourceParameter::Create(h!("behind"))?;
+-            let blur = Effect::blur(src.cast::<IGraphicsEffectSource>()?, 12.0 * scale);
++            let blur = Effect::blur(src.cast::<IGraphicsEffectSource>()?, 5.0 * scale);
+             let fx = match amount {
+                 Some(v) => Effect::saturation(blur.cast()?, v),
+                 None => blur,
+@@ -65,6 +65,9 @@ impl Backdrop {
+ 
+ pub struct GlassStyle {
+     pub backdrop: Backdrop,
++    /// Monitor-aligned colour behind the tint. A valid DWM host can sample
++    /// a nearly uniform frame, even while the desktop has a colourful wallpaper.
++    pub wallpaper: Option<CompositionBrush>,
+     /// None at all, if nobody wants one.
+     shadow: Option<CompositionNineGridBrush>,
+     shadow_reach: f32,
+@@ -90,7 +93,7 @@ impl GlassStyle {
+         };
+         let shadow = if strength > 0.0 { Some(make()?) } else { None };
+         let drop = (reach * 0.18).round();
+-        Ok(GlassStyle { backdrop, shadow, shadow_reach: reach, shadow_drop: (way.0 * drop, way.1 * drop) })
++        Ok(GlassStyle { backdrop, wallpaper: None, shadow, shadow_reach: reach, shadow_drop: (way.0 * drop, way.1 * drop) })
+     }
+ }
+ 
+@@ -126,6 +129,7 @@ pub struct Glass {
+     pub root: ContainerVisual,
+     props: CompositionPropertySet,
+     backdrop: SpriteVisual,
++    wallpaper: SpriteVisual,
+     tint: SpriteVisual,
+     /// Hardly a trace of white, and only while the glass is drawn anew.
+     veil: SpriteVisual,
+@@ -188,6 +192,9 @@ impl Glass {
+         body.Children()?.InsertAtTop(&content)?;
+         let above = c.CreateContainerVisual()?;
+ 
++        let wallpaper = c.CreateSpriteVisual()?;
++        wallpaper.SetSize(Vector2 { X: overlay.0, Y: overlay.1 })?;
++        body.Children()?.InsertAbove(&wallpaper, &backdrop)?;
+         let rim = c.CreateShapeVisual()?;
+         rim.SetSize(Vector2 { X: overlay.0, Y: overlay.1 })?;
+         let line = c.CreateRoundedRectangleGeometry()?;
+@@ -209,6 +216,7 @@ impl Glass {
+             root,
+             props,
+             backdrop,
++            wallpaper,
+             tint,
+             veil,
+             shadow,
+@@ -245,6 +253,7 @@ impl Glass {
+ 
+     pub fn style(&self, s: &GlassStyle, p: &Palette) -> Result<()> {
+         let c = &self.gfx.compositor;
++        self.wallpaper.SetBrush(s.wallpaper.as_ref())?;
+         match &s.backdrop {
+             Backdrop::Live { light, dark } => self.backdrop.SetBrush(if p.dark { dark } else { light })?,
+             Backdrop::Wallpaper(b) => self.backdrop.SetBrush(b)?,
+@@ -271,11 +280,14 @@ impl Glass {
+             self.backdrop.StartAnimation(h!("Offset"), &expr(h!("Vector3(g.px - g.w * g.ax, g.py - g.h * g.ay, 0)"))?)?;
+             self.backdrop.StartAnimation(h!("Size"), &expr(h!("Vector2(g.w, g.h)"))?)?;
+         }
++        let frost = |color: Color| {
++            if matches!(s.backdrop, Backdrop::Solid) { color } else { color.alpha(p.frost_alpha(color.a)) }
++        };
+         let tint = c.CreateLinearGradientBrush()?;
+         tint.SetStartPoint(Vector2 { X: 0.0, Y: 0.0 })?;
+         tint.SetEndPoint(Vector2 { X: 0.0, Y: 1.0 })?;
+-        tint.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.0, ui_color(p.tint.0))?)?;
+-        tint.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(1.0, ui_color(p.tint.1))?)?;
++        tint.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.0, ui_color(frost(p.tint.0)))?)?;
++        tint.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(1.0, ui_color(frost(p.tint.1)))?)?;
+         self.tint.SetBrush(&tint)?;
+ 
+         let rim = c.CreateLinearGradientBrush()?;
+@@ -397,7 +409,7 @@ impl Glass {
+         if self.bare.replace(on) == on {
+             return Ok(());
+         }
+-        let parts: [Visual; 4] = [self.shadow.cast()?, self.backdrop.cast()?, self.tint.cast()?, self.rim.cast()?];
++        let parts: [Visual; 5] = [self.shadow.cast()?, self.backdrop.cast()?, self.wallpaper.cast()?, self.tint.cast()?, self.rim.cast()?];
+         parts.iter().try_for_each(|v| fade(v, None, if on { 0.0 } else { 1.0 }, time, Duration::ZERO))
+     }
+     /// It ends where windows begin, so it throws no shadow on them.
+diff --git a/crates/core/src/config.rs b/crates/core/src/config.rs
+index 9b82920..7392e81 100644
+--- a/crates/core/src/config.rs
++++ b/crates/core/src/config.rs
+@@ -138,6 +138,31 @@ choice!(
+     Border { Normal, Clear, Off }
+ );
+ choice!(Theme { Dark, Light, Auto });
++
++impl Theme {
++    /// A choice in Settings, Quick Settings or Welcome. Loading a file and
++    /// following a Windows notification never write to the registry.
++    pub fn request_after(self, before: Self) -> Option<bool> {
++        (self != before && self != Self::Auto).then_some(self == Self::Dark)
++    }
++
++    pub fn follow(self, before: bool, dark: bool) -> Self {
++        if dark != before && self != Self::Auto && (self == Self::Dark) != dark { Self::Auto } else { self }
++    }
++}
++
++#[test]
++fn theme_writes_are_one_way_per_action() {
++    use Theme::*;
++    assert_eq!(Dark.request_after(Auto), Some(true));
++    assert_eq!(Light.request_after(Dark), Some(false));
++    assert_eq!(Auto.request_after(Light), None);
++    assert_eq!(Dark.request_after(Dark), None);
++    assert_eq!(Dark.follow(false, true), Dark);
++    assert_eq!(Dark.follow(true, false), Auto);
++    assert_eq!(Light.follow(false, true), Auto);
++    assert_eq!(Light.follow(true, true), Light);
++}
+ choice!(
+     /// Whether things move: as Windows is told to, in any case, or not at all.
+     Animations { Windows, On, Off }
+diff --git a/crates/platform/src/power.rs b/crates/platform/src/power.rs
+index d791c4b..5f073e7 100644
+--- a/crates/platform/src/power.rs
++++ b/crates/platform/src/power.rs
+@@ -21,6 +21,13 @@ pub struct Battery {
+     pub saver: bool,
+     pub minutes: Option<u32>,
+ }
++/// Also works on desktops, where Windows 11 can save power without a battery.
++pub fn saving() -> Option<bool> {
++    let mut status = SYSTEM_POWER_STATUS::default();
++    unsafe { GetSystemPowerStatus(&mut status).ok()? };
++    Some(status.SystemStatusFlag == 1)
++}
++
+ pub fn battery() -> Option<Battery> {
+     let mut s = SYSTEM_POWER_STATUS::default();
+     unsafe { GetSystemPowerStatus(&mut s).ok()? };
+diff --git a/crates/platform/src/util.rs b/crates/platform/src/util.rs
+index ac7fddd..9172820 100644
+--- a/crates/platform/src/util.rs
++++ b/crates/platform/src/util.rs
+@@ -240,12 +240,21 @@ const PERSONALIZE: &str = r"Software\Microsoft\Windows\CurrentVersion\Themes\Per
+ pub fn all_dark() -> bool {
+     ["SystemUsesLightTheme", "AppsUseLightTheme"].iter().all(|v| reg_u32(HKEY_CURRENT_USER, PERSONALIZE, v) == Some(0))
+ }
+-/// Make Windows and the apps dark or light, and tell them. That waits for each of them, so it needs a thread.
++/// Only a user action calls this. Keep the two small HKCU writes ordered even
++/// on rapid clicks. A hung receiver must never block the shell UI.
+ pub fn set_all_dark(dark: bool) {
+-    for v in ["SystemUsesLightTheme", "AppsUseLightTheme"] {
+-        let _ = reg_set_u32(HKEY_CURRENT_USER, PERSONALIZE, v, !dark as u32);
++    let value = u32::from(!dark);
++    let mut changed = false;
++    for name in ["SystemUsesLightTheme", "AppsUseLightTheme"] {
++        if reg_u32(HKEY_CURRENT_USER, PERSONALIZE, name) != Some(value) {
++            changed |= reg_set_u32(HKEY_CURRENT_USER, PERSONALIZE, name, value).is_ok();
++        }
++    }
++    if changed {
++        thread("theme broadcast", || unsafe {
++            SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, WPARAM(0), LPARAM(w!("ImmersiveColorSet").as_ptr() as isize), SMTO_ABORTIFHUNG, 1000, None);
++        });
+     }
+-    unsafe { SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, WPARAM(0), LPARAM(w!("ImmersiveColorSet").as_ptr() as isize), SMTO_ABORTIFHUNG, 1000, None) };
+ }
+ 
+ /// The colours of the contrast theme, while one is on.
+@@ -270,13 +279,16 @@ pub fn system_look() -> SystemLook {
+         let _ = SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, Some(&mut anim as *mut _ as _), Default::default());
+         let h24 = reg_text(HKEY_CURRENT_USER, r"Control Panel\International", "sShortTime").is_none_or(|f| f.contains('H'));
+         SystemLook {
+-            dark: reg_u32(HKEY_CURRENT_USER, PERSONALIZE, "SystemUsesLightTheme") != Some(1),
++            dark: reg_u32(HKEY_CURRENT_USER, PERSONALIZE, "SystemUsesLightTheme")
++                .or_else(|| reg_u32(HKEY_CURRENT_USER, PERSONALIZE, "AppsUseLightTheme")) == Some(0),
+             transparency: reg_u32(HKEY_CURRENT_USER, PERSONALIZE, "EnableTransparency") != Some(0),
+             animations: anim.as_bool(),
+             h24,
+             language: smooth_core::i18n::detect(&ui_language()),
+             // Kept as 0xaabbggrr.
+-            accent: reg_u32(HKEY_CURRENT_USER, r"Software\Microsoft\Windows\DWM", "AccentColor").map(|c| c.swap_bytes() >> 8),
++            accent: reg_u32(HKEY_CURRENT_USER, r"Software\Microsoft\Windows\DWM", "AccentColor")
++                .map(|c| c.swap_bytes() >> 8)
++                .or_else(|| reg_u32(HKEY_CURRENT_USER, r"Software\Microsoft\Windows\DWM", "ColorizationColor").map(|c| c & 0xffffff)),
+         }
+     }
+ }
+diff --git a/crates/shapes/src/color.rs b/crates/shapes/src/color.rs
+index 8f3c267..c88b86d 100644
+--- a/crates/shapes/src/color.rs
++++ b/crates/shapes/src/color.rs
+@@ -1,6 +1,10 @@
+ //! Colours: the accent taken from the wallpaper and the palettes built from it.
+ use serde::{Deserialize, Serialize};
+ 
++mod material {
++    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../../plugins/frost/material.rs"));
++}
++
+ #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+ pub struct Color {
+     pub r: f32,
+@@ -170,6 +174,12 @@ pub struct Palette {
+ }
+ 
+ impl Palette {
++    /// The tint slider controls the coating over an already blurred background.
++    /// Keep the endpoints and use a lighter midrange on smoked glass.
++    pub fn frost_alpha(&self, alpha: f32) -> f32 {
++        material::coating(self.dark, alpha)
++    }
++
+     pub fn new(dark: bool, accent: Color, strength: f32) -> Self {
+         let (h, _, _) = accent.hsl();
+         let strength = strength.clamp(0.3, 0.95);
+@@ -192,7 +202,7 @@ impl Palette {
+                 on_accent,
+                 tint: (base.alpha(strength), deep.alpha((strength + 0.08).min(0.97))),
+                 solid: Color::from_hsl(h, 0.10, 0.09),
+-                rim: (Color::WHITE.alpha(0.16), Color::WHITE.alpha(0.048)),
++                rim: (Color::WHITE.alpha(0.26), Color::WHITE.alpha(0.10)),
+                 edge: None,
+                 good: rgb(0x4ade80),
+                 warn: rgb(0xfbbf24),
+@@ -221,7 +231,7 @@ impl Palette {
+                 on_accent: Color::WHITE,
+                 tint: (base.alpha(strength), base.mix(Color::from_hsl(h, 0.35, 0.9), 0.6).alpha((strength + 0.06).min(0.97))),
+                 solid: Color::from_hsl(h, 0.16, 0.95),
+-                rim: (Color::WHITE.alpha(0.7), Color::WHITE.alpha(0.21)),
++                rim: (Color::WHITE.alpha(0.85), Color::WHITE.alpha(0.40)),
+                 edge: None,
+                 good: rgb(0x16a34a),
+                 warn: rgb(0xb45309),
+@@ -283,6 +293,13 @@ mod tests {
+         assert_eq!(readable(Color::WHITE), Color::WHITE);
+     }
+     #[test]
++    fn smoke_keeps_detail_and_frost_preserves_light_tint() {
++        let dark = Palette::new(true, Color::WHITE, 0.68);
++        assert!((0.52..0.55).contains(&dark.frost_alpha(0.68)));
++        assert_eq!(dark.frost_alpha(1.0), 1.0);
++        assert_eq!(Palette::new(false, Color::WHITE, 0.24).frost_alpha(0.24), 0.24);
++    }
++    #[test]
+     fn accent_follows_the_image() {
+         let img = |hex: u32, n: usize| [(hex >> 16) as u8, (hex >> 8) as u8, hex as u8, 255].repeat(n);
+         let mut px = img(0x808080, 600);
+diff --git a/crates/shell/src/acts.rs b/crates/shell/src/acts.rs
+index 6260e72..6245335 100644
+--- a/crates/shell/src/acts.rs
++++ b/crates/shell/src/acts.rs
+@@ -521,7 +521,8 @@ impl App {
+             }
+             Act::AllDark(on) => {
+                 self.st.all_dark = on;
+-                util::thread("dark mode", move || util::set_all_dark(on));
++                self.set(|c| c.look.theme = smooth_core::config::Theme::Auto);
++                util::set_all_dark(on);
+                 self.dirty |= topic::POWER;
+             }
+             Act::Bluetooth(on) => {
+@@ -675,7 +676,13 @@ impl App {
+                 self.set_field(None);
+                 self.set(|c| c.weather.town = Some(t));
+             }
+-            Act::Set(f) => self.set(|c| f(c)),
++            Act::Set(f) => {
++                let before = self.st.cfg.look.theme;
++                self.set(|c| f(c));
++                if let Some(dark) = self.st.cfg.look.theme.request_after(before) {
++                    util::set_all_dark(dark);
++                }
++            }
+             Act::Autostart(on) => {
+                 if let Err(e) = crate::install::set_autostart(on) {
+                     self.say(tr("That did not work"), &e.message());
+diff --git a/crates/shell/src/app.rs b/crates/shell/src/app.rs
+index 1f91db4..f8153da 100644
+--- a/crates/shell/src/app.rs
++++ b/crates/shell/src/app.rs
+@@ -1228,6 +1228,12 @@ impl App {
+                 }
+                 let (look, contrast) = (util::system_look(), util::contrast());
+                 if (look, contrast) != (self.st.look, self.st.contrast) {
++                    // Only an actual external switch releases a fixed selection.
++                    // Ignore our own echo and unrelated colour or language events.
++                    let choice = self.st.cfg.look.theme.follow(self.st.look.dark, look.dark);
++                    if choice != self.st.cfg.look.theme {
++                        self.set(|c| c.look.theme = choice);
++                    }
+                     (self.st.look, self.st.contrast) = (look, contrast);
+                     self.look();
+                     self.restyle();
+@@ -1245,6 +1251,10 @@ impl App {
+                 }
+                 let _ = self.to.net.send(net::Cmd::Refresh);
+                 self.device_came(3000);
++                // A transition may have been missed while the laptop slept.
++                if let Some(on) = power::saving() {
++                    self.saver(u8::from(on));
++                }
+                 self.power();
+                 self.refresh_power();
+             }
+@@ -1266,15 +1276,7 @@ impl App {
+                     self.refresh_power();
+                 }
+             }
+-            Ev::Saver(bit, on) => {
+-                let was = self.st.saving();
+-                self.st.saver = self.st.saver & !bit | if on { bit } else { 0 };
+-                if self.st.saving() != was {
+-                    self.look();
+-                    self.restyle();
+-                    self.wallpaper();
+-                }
+-            }
++            Ev::Saver(bit, on) => self.saver(self.st.saver & !bit | if on { bit } else { 0 }),
+             Ev::Plan => {
+                 let _ = self.to.power.send(power::Pick::Refresh);
+             }
+@@ -1986,7 +1988,7 @@ impl App {
+             Theme::Auto => sys.dark,
+         };
+         let accent = match cfg.look.accent.as_str() {
+-            "windows" => sys.accent.map(|c| smooth_core::color::readable(smooth_core::color::rgb(c))),
++            "" | "windows" => sys.accent.map(|c| smooth_core::color::readable(smooth_core::color::rgb(c))),
+             // The file can say any colour, also one that would be lost on dark glass.
+             c => Color::parse(c).map(|c| if dark { smooth_core::color::readable(c) } else { c }),
+         };
+@@ -2014,14 +2016,12 @@ impl App {
+     pub fn restyle(&mut self) {
+         for s in &mut self.screens {
+             let mode = Self::backdrop(&self.st, s);
+-            let wall = self.walls.get(&s.m.id).filter(|_| mode == Glass::Wallpaper);
+-            let solid = mode == Glass::Solid || mode == Glass::Wallpaper && wall.is_none();
+-            let _ = s.restyle(&self.st, self.motion, solid, wall);
++            let _ = s.restyle(&self.st, self.motion, mode, self.walls.get(&s.m.id));
+         }
+         self.dirty = topic::ALL;
+     }
+     pub fn wallpaper(&self) {
+-        let glass = self.screens.iter().any(|s| Self::backdrop(&self.st, s) == Glass::Wallpaper);
++        let glass = self.screens.iter().any(|s| Self::backdrop(&self.st, s) != Glass::Solid);
+         // The accent colour needs the main screen only.
+         let n = if glass || self.st.cfg.bar.zone(Island::Wallpaper).is_some() { self.screens.len() } else { 1 };
+         let v = self.screens.iter().take(n).map(|s| (s.m.id, s.m.x, s.m.y, s.m.w, s.m.h)).collect();
+@@ -2620,9 +2620,23 @@ impl App {
+         on_it || self.depth(s).is_some_and(|d| (d as f32) < (72.0 + self.st.cfg.bar.distance) * s.scale)
+     }
+ 
++    fn saver(&mut self, flags: u8) {
++        let was = self.st.saving();
++        self.st.saver = flags;
++        if self.st.saving() != was {
++            self.look();
++            self.restyle();
++            self.wallpaper();
++        }
++    }
++
+     fn power(&mut self) -> bool {
+         let before = self.st.battery;
+         let b = power::battery();
++        // Reconcile stale notification bits when switching between AC and battery.
++        if let Some(status) = b.filter(|_| power_source_changed(before, b)) {
++            self.saver(u8::from(status.saver));
++        }
+         if b != before {
+             self.st.battery = b;
+             self.dirty |= topic::POWER;
+diff --git a/crates/shell/src/jobs.rs b/crates/shell/src/jobs.rs
+index 4d1abee..9d283c6 100644
+--- a/crates/shell/src/jobs.rs
++++ b/crates/shell/src/jobs.rs
+@@ -756,8 +756,10 @@ pub fn wallpaper(link: &Link, screens: Vec<(isize, i32, i32, i32, i32)>, blur: b
+             }
+             small.push((id, p));
+             if blur {
+-                let mut p = os::wallpaper::pixels(&now, (w / 8).max(1) as u32, (h / 8).max(1) as u32);
+-                p.blur(9);
++                // A radius of nine at 1/8 resolution was spreading colour across
++                // 72 physical pixels on each side, erasing local detail.
++                let mut p = os::wallpaper::pixels(&now, (w / 4).max(1) as u32, (h / 4).max(1) as u32);
++                p.blur(4);
+                 blurred.push((id, p));
+             }
+         }
+diff --git a/crates/shell/src/overlay.rs b/crates/shell/src/overlay.rs
+index a8389ad..3966430 100644
+--- a/crates/shell/src/overlay.rs
++++ b/crates/shell/src/overlay.rs
+@@ -237,7 +237,7 @@ pub struct Overlay {
+     panels: ContainerVisual,
+     touch: Touch,
+     style: GlassStyle,
+-    wall: Option<Layer>,
++    wall: Option<(Rc<Bitmap>, bool, Layer)>,
+     lens: Lens,
+     thumbs: Thumbs,
+     thumbs_at: Option<Instant>,
+@@ -420,21 +420,38 @@ impl Overlay {
+         (x, y, RECT { left, top, right, bottom })
+     }
+ 
+-    /// Glass made of a blurred picture of the wallpaper; `None` for live blur or a plain colour.
+-    pub fn restyle(&mut self, st: &State, motion: Motion, solid: bool, wall: Option<&Rc<Bitmap>>) -> Result<()> {
+-        let backdrop = match wall {
+-            _ if solid => Backdrop::Solid,
+-            Some(b) => {
+-                let l = self.gfx.layer()?;
+-                l.paint(b.w as f32, b.h as f32, 1.0, |p| p.image(b, p.area(), 0.0, 1.0))?;
+-                l.stretch()?;
+-                let brush = l.brush().cast()?;
+-                self.wall = Some(l);
+-                Backdrop::Wallpaper(brush)
++    /// Live and wallpaper glass share a screen-space image. Never stretch a
++    /// whole wallpaper into an individual pill or paint outside the body clip.
++    pub fn restyle(&mut self, st: &State, motion: Motion, mode: smooth_core::config::Glass, wall: Option<&Rc<Bitmap>>) -> Result<()> {
++        use smooth_core::config::Glass as Mode;
++        let live = mode == Mode::Live;
++        if mode == Mode::Solid {
++            self.wall = None;
++        }
++        let picture = wall.filter(|_| mode != Mode::Solid).and_then(|b| {
++            // Reuse the upload on accent, tint, corner and size changes.
++            if let Some((image, was_live, layer)) = &self.wall {
++                if *was_live == live && Rc::ptr_eq(image, b) && !layer.stale() {
++                    return layer.brush().cast::<CompositionBrush>().ok();
++                }
+             }
+-            None => self.host_brush.clone().unwrap_or(Backdrop::Solid),
++            let l = self.gfx.layer().ok()?;
++            let amount = if live { 0.42 } else { 1.0 };
++            l.paint(b.w as f32, b.h as f32, 1.0, |p| p.image(b, p.area(), 0.0, amount)).ok()?;
++            l.stretch().ok()?;
++            let brush = l.brush().cast::<CompositionBrush>().ok()?;
++            self.wall = Some((b.clone(), live, l));
++            Some(brush)
++        });
++        let backdrop = if live {
++            self.host_brush.clone().unwrap_or(Backdrop::Solid)
++        } else {
++            picture.clone().map_or(Backdrop::Solid, Backdrop::Wallpaper)
+         };
+         self.style = GlassStyle::new(&self.gfx, backdrop, self.scale, Self::shadow(st), self.edge.inward(-1.0))?;
++        if live {
++            self.style.wallpaper = picture;
++        }
+         self.feel(st)?;
+         let mut done = Ok(());
+         let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
+diff --git a/crates/shell/src/state.rs b/crates/shell/src/state.rs
+index 0aaa3f3..389c4b1 100644
+--- a/crates/shell/src/state.rs
++++ b/crates/shell/src/state.rs
+@@ -955,11 +955,7 @@ impl State {
+     }
+     /// Whether things move, or are where they belong at once.
+     pub fn moves(&self) -> bool {
+-        match self.cfg.look.animations {
+-            Animations::Windows => self.look.animations,
+-            Animations::On => true,
+-            Animations::Off => false,
+-        }
++        self.look.animations && self.cfg.look.animations != Animations::Off
+     }
+     /// Whether to go easy on the battery: calm, with the wallpaper as glass, and nothing that keeps moving.
+     pub fn saving(&self) -> bool {
+@@ -1454,7 +1450,7 @@ pub mod tests {
+                 (st.moves(), st.saving())
+             };
+             assert_eq!(now(Animations::Windows, Saving::Windows), (windows, windows));
+-            assert_eq!(now(Animations::On, Saving::Always), (true, true));
++            assert_eq!(now(Animations::On, Saving::Always), (windows, true));
+             assert_eq!(now(Animations::Off, Saving::Never), (false, false));
+         }
+     }
+diff --git a/crates/shell/src/views/settings.rs b/crates/shell/src/views/settings.rs
+index 714379d..0d29a15 100644
+--- a/crates/shell/src/views/settings.rs
++++ b/crates/shell/src/views/settings.rs
+@@ -1371,7 +1371,7 @@ fn accent(l: &mut List) {
+             "windows" => "W",
+             _ => "",
+         };
+-        let own = st.look.accent.filter(|_| *hex == "windows").map(|c| smooth_core::color::readable(smooth_core::color::rgb(c)));
++        let own = st.look.accent.filter(|_| matches!(*hex, "" | "windows")).map(|c| smooth_core::color::readable(smooth_core::color::rgb(c)));
+         let col = own.or(smooth_core::color::Color::parse(hex)).unwrap_or(st.accent);
+         l.ui.p.circle(r.cx(), r.cy(), 10.0, col);
+         if *hex == "#ffffff" {
+diff --git a/crates/shell/src/win.rs b/crates/shell/src/win.rs
+index a328266..576e5b9 100644
+--- a/crates/shell/src/win.rs
++++ b/crates/shell/src/win.rs
+@@ -340,7 +340,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
+                 push(Ev::Settings(w.0 as u32));
+             }
+             // Another contrast theme, after the setting itself.
+-            WM_SYSCOLORCHANGE => push(Ev::Settings(0)),
++            WM_SYSCOLORCHANGE | WM_THEMECHANGED | WM_DWMCOLORIZATIONCOLORCHANGED => push(Ev::Settings(0)),
+             WM_DISPLAYCHANGE | WM_DPICHANGED => push(Ev::Display),
+             WM_POWERBROADCAST => match w.0 as u32 {
+                 PBT_APMRESUMEAUTOMATIC => push(Ev::Resumed),

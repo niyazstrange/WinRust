@@ -51,7 +51,7 @@ pub unsafe fn paint_status(h: HWND) {
             MapWindowPoints(list, h, &mut m as *mut RECT as *mut POINT, 2);
             draw_marquee(dc, rc(nw, top, right, bottom), m);
         }
-        BitBlt(wdc, nw, top, right - nw, bottom - top, dc, nw, top, SRCCOPY);
+        crate::frost::present(wdc, dc, rc(nw, top, right, bottom), pal().bg, listbg());
     }
 
     let strip = rc(0, cr.bottom - sc(STATUS_H), cr.right, cr.bottom);
@@ -101,7 +101,7 @@ pub unsafe fn paint_status(h: HWND) {
         SelectObject(dc, of);
         DeleteObject(f);
     }
-    BitBlt(wdc, 0, strip.top, cr.right, sc(STATUS_H), dc, 0, strip.top, SRCCOPY);
+    crate::frost::present(wdc, dc, strip, pal().bg, pill());
     EndPaint(h, &ps);
 }
 
