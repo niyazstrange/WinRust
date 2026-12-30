@@ -1,0 +1,139 @@
+diff --git a/crates/shell/src/app.rs b/crates/shell/src/app.rs
+index 94612aa..1f91db4 100644
+--- a/crates/shell/src/app.rs
++++ b/crates/shell/src/app.rs
+@@ -88,6 +88,7 @@ pub enum Tick {
+     Passing,
+     /// Put what was chosen where the user was writing.
+     Paste,
++    Snip,
+     /// The picture of a screenshot reaches the pill.
+     Land,
+     /// Does a banner that was put away have to come back?
+@@ -370,6 +371,7 @@ pub struct App {
+     /// The windows by when they were used, the last one first. Also those that are in no list right now, because they
+     /// are on another virtual desktop.
+     pub recent: Vec<isize>,
++    snipping: bool,
+     // What was copied; see `clips`.
+     pub pasting: Option<crate::clips::Pasting>,
+     pub flight: Option<crate::clips::Flight>,
+@@ -541,6 +543,7 @@ impl App {
+             starting: vec![],
+             switch_all: vec![],
+             recent: vec![],
++            snipping: false,
+             pasting: None,
+             flight: None,
+             shots: Default::default(),
+@@ -965,6 +968,7 @@ impl App {
+                 self.shot_expires();
+                 self.dirty |= topic::PILL | topic::NOTES;
+             }
++            Tick::Snip => self.look_around(),
+             Tick::Paste => self.go_on_pasting(),
+             Tick::Land => self.land(),
+             Tick::Banner => {
+@@ -1150,7 +1154,7 @@ impl App {
+             Tick::TrayClick => {
+                 self.tray_click = None;
+                 let ours = self.screens.iter().any(|s| s.input == wins::foreground());
+-                if !ours && !self.soft && self.tray_menu.is_none() && self.panel().is_some_and(|p| matches!(p, What::Quick(_) | What::Widget(Island::Tray))) {
++                if !ours && !self.snipping && !self.soft && self.tray_menu.is_none() && self.panel().is_some_and(|p| matches!(p, What::Quick(_) | What::Widget(Island::Tray))) {
+                     self.close(false);
+                 }
+             }
+@@ -1173,6 +1177,13 @@ impl App {
+                     return;
+                 }
+                 self.active = on;
++                // Windows may handle the shortcut before our posted hotkey arrives.
++                if !on && !self.snipping && keys::since_snip() == Some(0) {
++                    self.begin_snip();
++                }
++                if !on && self.snipping {
++                    return;
++                }
+                 if self.tray_menu.is_some() {
+                     self.tray_foreground(false);
+                     return;
+@@ -1497,7 +1508,35 @@ impl App {
+         }
+     }
+     /// Another window came to the front.
++    /// WM_ACTIVATE may arrive before the capture host has a window. Give the URI
++    /// launcher a bounded handoff, then follow normal foreground changes.
++    pub fn begin_snip(&mut self) {
++        if self.panel().is_some() {
++            self.snipping = true;
++            self.later(Tick::Snip, 1800);
++        }
++    }
++
++    fn finish_snip_if_away(&mut self) {
++        if !self.snipping || self.waiting(Tick::Snip) {
++            return;
++        }
++        let front = wins::foreground();
++        let ours = self.screens.iter().any(|s| s.input == front);
++        if !ours && util::process_path(wins::pid(util::hwnd(front))).is_some_and(|path| {
++            let exe = path.rsplit('\\').next().unwrap_or_default();
++            ["ScreenClippingHost.exe", "SnippingTool.exe", "ScreenSketch.exe"].iter().any(|name| exe.eq_ignore_ascii_case(name))
++        }) {
++            return;
++        }
++        self.snipping = false;
++        if !ours && !self.soft && !self.panel().is_some_and(in_the_middle) {
++            self.close(false);
++        }
++    }
++
+     fn activated(&mut self) {
++        self.finish_snip_if_away();
+         let front = wins::foreground();
+         let h = wins::root_owner(front);
+         if self.screens.iter().any(|s| s.input == h) || h == 0 {
+@@ -2421,6 +2460,12 @@ impl App {
+ 
+     /// Step aside on screens where something covers everything; respect the Start and switcher preferences in games.
+     pub fn look_around(&mut self) {
++        // Capture hosts need not generate a normal shell activation on exit.
++        self.finish_snip_if_away();
++        // The capture overlay is fullscreen but must not hide the subject of the shot.
++        if self.snipping {
++            return;
++        }
+         let foreground = wins::foreground();
+         // Start takes focus from the game. Keep checking the window it will return to.
+         let front = if self.game && self.panel().is_some() && self.before != 0 && self.screens.iter().any(|s| s.input == foreground) { self.before } else { foreground };
+@@ -2807,6 +2852,8 @@ impl App {
+     }
+     /// Close what is open. `back`: return the keyboard to whoever had it.
+     pub fn close(&mut self, back: bool) {
++        self.snipping = false;
++        self.cancel(Tick::Snip);
+         self.end_peek();
+         if matches!(self.grab, crate::input::Grab::Start { .. }) {
+             win::capture(None);
+diff --git a/crates/shell/src/input.rs b/crates/shell/src/input.rs
+index 2c2abbe..00606ff 100644
+--- a/crates/shell/src/input.rs
++++ b/crates/shell/src/input.rs
+@@ -1879,15 +1879,8 @@ impl App {
+                 return;
+             }
+             VK_S if shift => {
+-                let dismiss = self.panel().is_some();
+-                self.close(false);
+-                return util::thread("screen clip", move || {
+-                    if dismiss {
+-                        std::thread::sleep(std::time::Duration::from_millis(350));
+-                    }
+-                    util::screen_clip();
+-                });
+-
++                self.begin_snip();
++                return util::thread("screen clip", util::screen_clip);
+             }
+             VK_G => "ms-gamebar:".into(),
+             VK_I => "ms-settings:".into(),

@@ -1,0 +1,144 @@
+diff --git a/crates/compose/src/glass.rs b/crates/compose/src/glass.rs
+index c8968f3..5e6c457 100644
+--- a/crates/compose/src/glass.rs
++++ b/crates/compose/src/glass.rs
+@@ -31,18 +31,43 @@ pub fn span(d: Duration) -> TimeSpan {
+ #[derive(Clone)]
+ pub enum Backdrop {
+     /// What is behind the window, blurred live by the compositor.
+-    Live(CompositionBackdropBrush),
++    Live { light: CompositionEffectBrush, dark: CompositionEffectBrush },
+     /// The wallpaper, blurred once. Placed at the origin of the overlay.
+     Wallpaper(CompositionBrush),
+     Solid,
+ }
+ 
++impl Backdrop {
++    /// Validate the whole graph before choosing live glass. A host brush alone
++    /// can succeed even when this compositor cannot frost it. Reuse the pair
++    /// across the screen's surfaces, including after a system theme change.
++    pub fn live(c: &Compositor, scale: f32) -> Result<Self> {
++        let host = c.CreateHostBackdropBrush()?;
++        let make = |amount: Option<f32>| -> Result<CompositionEffectBrush> {
++            let src = CompositionEffectSourceParameter::Create(h!("behind"))?;
++            let blur = Effect::blur(src.cast::<IGraphicsEffectSource>()?, 12.0 * scale);
++            let fx = match amount {
++                Some(v) => Effect::saturation(blur.cast()?, v),
++                None => blur,
++            };
++            let brush = c.CreateEffectFactory(&fx)?.CreateBrush()?;
++            brush.SetSourceParameter(h!("behind"), &host)?;
++            Ok(brush)
++        };
++        if let (Ok(light), Ok(dark)) = (make(Some(1.35)), make(Some(1.55))) {
++            return Ok(Self::Live { light, dark });
++        }
++        // Saturation is optional. If even blur fails, use the wallpaper path.
++        let plain = make(None)?;
++        Ok(Self::Live { light: plain.clone(), dark: plain })
++    }
++}
++
+ pub struct GlassStyle {
+     pub backdrop: Backdrop,
+     /// None at all, if nobody wants one.
+     shadow: Option<CompositionNineGridBrush>,
+     shadow_reach: f32,
+-    blur_sigma: f32,
+     /// How far it falls, and which way.
+     shadow_drop: (f32, f32),
+ }
+@@ -65,7 +90,7 @@ impl GlassStyle {
+         };
+         let shadow = if strength > 0.0 { Some(make()?) } else { None };
+         let drop = (reach * 0.18).round();
+-        Ok(GlassStyle { backdrop, shadow, shadow_reach: reach, blur_sigma: 12.0 * scale, shadow_drop: (way.0 * drop, way.1 * drop) })
++        Ok(GlassStyle { backdrop, shadow, shadow_reach: reach, shadow_drop: (way.0 * drop, way.1 * drop) })
+     }
+ }
+ 
+@@ -221,27 +246,12 @@ impl Glass {
+     pub fn style(&self, s: &GlassStyle, p: &Palette) -> Result<()> {
+         let c = &self.gfx.compositor;
+         match &s.backdrop {
+-            Backdrop::Live(behind) => {
+-                // The host supplies the pixels. Saturation alone leaves the amount
+-                // of frosting entirely up to DWM. Blur before the adaptive tint.
+-                let frost = || -> Result<CompositionEffectBrush> {
+-                    let src = CompositionEffectSourceParameter::Create(h!("behind"))?;
+-                    let blur = Effect::blur(src.cast::<IGraphicsEffectSource>()?, s.blur_sigma);
+-                    let fx = Effect::saturation(blur.cast()?, if p.dark { 1.55 } else { 1.35 });
+-                    let brush = c.CreateEffectFactory(&fx)?.CreateBrush()?;
+-                    brush.SetSourceParameter(h!("behind"), behind)?;
+-                    Ok(brush)
+-                };
+-                match frost() {
+-                    Ok(brush) => self.backdrop.SetBrush(&brush)?,
+-                    Err(_) => self.backdrop.SetBrush(behind)?,
+-                }
+-            }
++            Backdrop::Live { light, dark } => self.backdrop.SetBrush(if p.dark { dark } else { light })?,
+             Backdrop::Wallpaper(b) => self.backdrop.SetBrush(b)?,
+             Backdrop::Solid => self.backdrop.SetBrush(&c.CreateColorBrushWithColor(ui_color(p.solid))?)?,
+         }
+         if let Some(f) = &*self.frost.borrow() {
+-            let live = matches!(s.backdrop, Backdrop::Live(_));
++            let live = matches!(s.backdrop, Backdrop::Live { .. });
+             if live {
+                 let src = CompositionEffectSourceParameter::Create(h!("below"))?;
+                 let brush = c.CreateEffectFactory(&Effect::blur(src.cast::<IGraphicsEffectSource>()?, s.shadow_reach * 0.6))?.CreateBrush()?;
+diff --git a/crates/shell/src/overlay.rs b/crates/shell/src/overlay.rs
+index b56edbc..a8389ad 100644
+--- a/crates/shell/src/overlay.rs
++++ b/crates/shell/src/overlay.rs
+@@ -214,7 +214,7 @@ pub struct Overlay {
+     pub scale: f32,
+     pub ctx: Ctx,
+     pub show: isize,
+-    pub host_brush: Option<CompositionBackdropBrush>,
++    pub host_brush: Option<Backdrop>,
+     /// How much of the screen `show` covers, from the edge of the bar.
+     reach: i32,
+     pub edge: Edge,
+@@ -316,7 +316,7 @@ impl Overlay {
+             m: m.clone(),
+             scale,
+             show,
+-            host_brush: enabled.then(|| c.CreateHostBackdropBrush().ok()).flatten(),
++            host_brush: enabled.then(|| Backdrop::live(c, scale).ok()).flatten(),
+             reach: if edge.upright() { m.w } else { m.h },
+             edge,
+             depth: layout::strip(st),
+@@ -432,7 +432,7 @@ impl Overlay {
+                 self.wall = Some(l);
+                 Backdrop::Wallpaper(brush)
+             }
+-            None => self.host_brush.clone().map_or(Backdrop::Solid, Backdrop::Live),
++            None => self.host_brush.clone().unwrap_or(Backdrop::Solid),
+         };
+         self.style = GlassStyle::new(&self.gfx, backdrop, self.scale, Self::shadow(st), self.edge.inward(-1.0))?;
+         self.feel(st)?;
+@@ -507,12 +507,12 @@ impl Overlay {
+     /// Live glass is blurred together with what lies around it, but only as far as there is glass in the same window. The
+     /// islands would get brighter or darker whenever something opens above them, so a point of it lies there at all times.
+     fn feel(&self, st: &State) -> Result<()> {
+-        let live = self.side == Side::Here && matches!(self.style.backdrop, Backdrop::Live(_));
++        let live = self.side == Side::Here && matches!(self.style.backdrop, Backdrop::Live { .. });
+         if live {
+             let (all, off) = (self.whole_screen(), (layout::strip(st) + REACH - 2.0) * self.scale);
+             let r = self.edge.place(all, Seat { at: self.edge.turn(all).0 / 2.0, off, ..Default::default() });
+             self.feeler.SetOffset(Vector3 { X: r.x.round(), Y: r.y.round(), Z: 0.0 })?;
+-            if let (Err(_), Backdrop::Live(b)) = (self.feeler.Brush(), &self.style.backdrop) {
++            if let (Err(_), Backdrop::Live { dark: b, .. }) = (self.feeler.Brush(), &self.style.backdrop) {
+                 self.feeler.SetBrush(b)?;
+             }
+         }
+@@ -1432,7 +1432,7 @@ impl Overlay {
+ 
+     /// What was open is gone, but the blur of the islands may still be the one from before.
+     fn freshen(&self) {
+-        if matches!(self.style.backdrop, Backdrop::Live(_)) {
++        if matches!(self.style.backdrop, Backdrop::Live { .. }) {
+             for (_, s) in &self.bar {
+                 let _ = s.glass.freshen();
+             }

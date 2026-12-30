@@ -2,6 +2,8 @@
 //! lock indicator for `purge`, concise micro-subtitles, hover `?` details buttons, and live summary headline.
 use super::*;
 
+mod taskbar;
+
 pub(crate) const LIT: u32 = rgb(255, 150, 125); // the accent as text on a dark ground
 pub(crate) const SOFT: u32 = rgb(222, 232, 242); // small text on the desktop and the footer
 pub(crate) const INK: u32 = rgb(52, 59, 66); // text on a grey, not chosen part
@@ -165,7 +167,7 @@ pub(super) unsafe fn paint(ui: &Ui, s: &State, hover: Option<usize>) {
         }
     }
     if let Some(i) = PLUGINS.iter().position(|p| p.name == "topbar") {
-        taskbar(ui, i, s, hover, keep_ws);
+        taskbar::draw(ui, i, s, hover, keep_ws);
     }
     let over = match hover {
         Some(ID_WT_PILL) => wt_index(),
@@ -248,41 +250,5 @@ pub(crate) fn word_color(on: bool, bad: bool) -> u32 {
         (true, false) => LIT,
         (false, true) => rgb(176, 28, 20),
         (false, false) => INK,
-    }
-}
-
-pub(crate) unsafe fn taskbar(ui: &Ui, i: usize, s: &State, hover: Option<usize>, keep_ws: bool) {
-    let (l, b, icons) = (s.look(i), part_box("topbar"), winrust_common::style::icon_face());
-    let hot = hover == Some(ID_CHECK + i) || hover == Some(ID_GEAR + i) || hover == Some(ID_HELP + i);
-    let (bg, fg) = if l.on { (rgb(21, 24, 27), LIT) } else { (rgb(227, 232, 238), INK) };
-    ui.shape(b, 0.0, argb(if hot { lerp(bg, GREY, 0.2) } else { bg }, 255));
-    ui.shape([b[0], b[1], b[0] + 3.5, b[3]], 0.0, argb(AMBER_RISK, 255));
-    if l.now {
-        ui.shape([b[0], b[1], b[2], b[1] + 3.0], 0.0, argb(rgb(255, 255, 255), 90 + (165.0 * pulse()) as u8));
-    }
-    ui.text_in(mark(&l), [14.0, b[1], 32.0, b[3]], 12.0, 400, fg, DT_CENTER | DT_VCENTER | DT_SINGLELINE, icons);
-    let bar = if !l.on { "Windows" } else if SMOOTH_SELECTED.load(Relaxed) { "Smooth" } else { "WinRust" };
-    let name = format!("{} · {bar}", PLUGINS[i].title.get());
-    ui.text(&name, [40.0, b[1] + 4.0, 380.0, b[1] + 24.0], 12.5, 600, fg, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
-    let info = plugin_info("topbar", keep_ws);
-    ui.text(info.sub, [40.0, b[1] + 23.0, 380.0, b[3] - 4.0], 10.5, 400, if l.on { SUB_ON } else { INK_MUTED }, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
-    for (k, g) in ["\u{E80A}", "\u{E721}", "\u{E8B7}", "\u{E774}", "\u{E715}"].into_iter().enumerate() {
-        let x = DESK_W / 2.0 + (k as f32 - 2.0) * 36.0;
-        ui.text_in(g, [x - 14.0, b[1], x + 14.0, b[3]], 17.0, 400, fg, DT_CENTER | DT_VCENTER | DT_SINGLELINE, icons);
-    }
-    let help = help_box("topbar");
-    let gear = gear_box("topbar");
-    if let Some((word, bad)) = l.word {
-        ui.text(word, [600.0, b[1], help[0] - 10.0, b[3]], 12.0, 600, word_color(l.on, bad), DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
-    }
-    if l.faded {
-        ui.shape(b, 0.0, argb(rgb(22, 62, 98), 170));
-    }
-    if s.page == 0 {
-        let hfg = if hover == Some(ID_HELP + i) || INFO_OPEN.get() == Some(i) { ACCENT } else { fg };
-        ui.text("?", help, 13.5, 700, hfg, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-        if !s.upd {
-            ui.text_in("\u{E713}", gear, 15.0, 400, if hover == Some(ID_GEAR + i) { ACCENT } else { fg }, DT_CENTER | DT_VCENTER | DT_SINGLELINE, icons);
-        }
     }
 }

@@ -1,0 +1,376 @@
+diff --git a/crates/core/src/config.rs b/crates/core/src/config.rs
+index f44b045..9b82920 100644
+--- a/crates/core/src/config.rs
++++ b/crates/core/src/config.rs
+@@ -188,6 +188,14 @@ pub fn site(address: &str) -> Option<&str> {
+ }
+ 
+ impl SearchCfg {
++    pub const ICON_MIN: f32 = 20.0;
++    pub const ICON_MAX: f32 = 40.0;
++
++    /// Cancel Smooth's UI zoom, keeping the monitor DPI transform and tile hit boxes.
++    pub fn icon_side(&self, zoom: f32, slot: f32) -> f32 {
++        (self.start_icon_size * 100.0 / zoom).min(slot)
++    }
++
+     /// What searches the web, and its address for `q`. Without a usable address of one's own it is the first of the known ones.
+     pub fn web(&self, q: &str) -> (&str, String) {
+         let known = Engine::KNOWN.iter().find(|k| k.0 == self.engine).map(|k| (k.1, k.2));
+@@ -961,6 +969,7 @@ pub struct SearchCfg {
+     pub windows_start: bool,
+     pub start_at: StartAt,
+     pub start_size: StartSize,
++    pub start_icon_size: f32,
+     pub pinned: bool,
+     pub recent: bool,
+     /// Buttons for the user's own folders at the bottom of Start.
+@@ -1240,6 +1249,7 @@ impl Default for SearchCfg {
+             windows_start: false,
+             start_at: StartAt::Pill,
+             start_size: StartSize::Normal,
++            start_icon_size: 28.0,
+             pinned: true,
+             recent: true,
+             places: false,
+@@ -1393,6 +1403,8 @@ impl Config {
+         }
+         let size = &mut self.general.size;
+         *size = if size.is_finite() { size.clamp(General::SIZE_MIN, General::SIZE_MAX).round() } else { 100.0 };
++        let icon = &mut self.search.start_icon_size;
++        *icon = if icon.is_finite() { icon.clamp(SearchCfg::ICON_MIN, SearchCfg::ICON_MAX).round() } else { SearchCfg::default().start_icon_size };
+         self.bar.repair();
+         let mut seen = std::collections::HashSet::new();
+         self.quick.tiles.retain(|t| seen.insert(*t));
+@@ -1897,6 +1909,16 @@ mod tests {
+         assert_eq!(Engine::KNOWN.len() + 1, Engine::ALL.len());
+     }
+     #[test]
++    fn start_icons_ignore_bar_zoom_but_fit_their_slot() {
++        let c = Config::parse("[general]\nsize = 110.0\n[bar]\nicon_size = 30.0");
++        assert!((c.search.icon_side(c.general.size, 40.0) * 1.1 - 28.0).abs() < 0.001);
++        assert_eq!(c.search.icon_side(80.0, 26.0), 26.0);
++        for (raw, want) in [("4.0", 20.0), ("34.2", 34.0), ("80.0", 40.0), ("nan", 28.0)] {
++            let config = Config::parse(&format!("[search]\nstart_icon_size = {raw}"));
++            assert_eq!(config.search.start_icon_size, want);
++        }
++    }
++    #[test]
+     fn bar_scale_and_icons_stay_in_bounds() {
+         let c = Config::parse("[general]\nsize = 'normal'\n[bar]\nicon_size = 26.0");
+         assert_eq!((c.general.size, c.bar.icon_size), (100.0, 26.0));
+diff --git a/crates/core/src/lang/cs.txt b/crates/core/src/lang/cs.txt
+index df0fc12..e0704a4 100644
+--- a/crates/core/src/lang/cs.txt
++++ b/crates/core/src/lang/cs.txt
+@@ -582,6 +582,7 @@ Where Start opens = Kde se otevírá Start
+ At the pill = U pilulky
+ In the middle = Uprostřed
+ At its button = U tlačítka
++Start menu icon size = Velikost ikon nabídky Start
+ Size of Start = Velikost nabídky Start
+ Small = Malá
+ Large = Velká
+diff --git a/crates/core/src/lang/de.txt b/crates/core/src/lang/de.txt
+index 6459bbf..72a4fe9 100644
+--- a/crates/core/src/lang/de.txt
++++ b/crates/core/src/lang/de.txt
+@@ -582,6 +582,7 @@ Where Start opens = Wo sich Start öffnet
+ At the pill = An der Pille
+ In the middle = In der Mitte
+ At its button = An der Schaltfläche
++Start menu icon size = Symbolgröße im Startmenü
+ Size of Start = Größe von Start
+ Small = Klein
+ Large = Groß
+diff --git a/crates/core/src/lang/es.txt b/crates/core/src/lang/es.txt
+index 3a2c02b..447c287 100644
+--- a/crates/core/src/lang/es.txt
++++ b/crates/core/src/lang/es.txt
+@@ -589,6 +589,7 @@ Where Start opens = Dónde se abre Inicio
+ At the pill = En la píldora
+ In the middle = En el centro
+ At its button = En su botón
++Start menu icon size = Tamaño de los iconos de Inicio
+ Size of Start = Tamaño de Inicio
+ Small = Pequeño
+ Large = Grande
+diff --git a/crates/core/src/lang/fr.txt b/crates/core/src/lang/fr.txt
+index ac85ae5..5f1b90a 100644
+--- a/crates/core/src/lang/fr.txt
++++ b/crates/core/src/lang/fr.txt
+@@ -583,6 +583,7 @@ Where Start opens = Où s’ouvre Démarrer
+ At the pill = À la pilule
+ In the middle = Au milieu
+ At its button = À son bouton
++Start menu icon size = Taille des icônes du menu Démarrer
+ Size of Start = Taille de Démarrer
+ Small = Petite
+ Large = Grande
+diff --git a/crates/core/src/lang/hu.txt b/crates/core/src/lang/hu.txt
+index 8f26a89..63e684e 100644
+--- a/crates/core/src/lang/hu.txt
++++ b/crates/core/src/lang/hu.txt
+@@ -584,6 +584,7 @@ Where Start opens = Hol nyíljon meg a Start
+ At the pill = A pirulánál
+ In the middle = Középen
+ At its button = A gombjánál
++Start menu icon size = A Start menü ikonmérete
+ Size of Start = A Start mérete
+ Small = Kicsi
+ Large = Nagy
+diff --git a/crates/core/src/lang/it.txt b/crates/core/src/lang/it.txt
+index 2ec2033..9944386 100644
+--- a/crates/core/src/lang/it.txt
++++ b/crates/core/src/lang/it.txt
+@@ -581,6 +581,7 @@ Where Start opens = Dove si apre Start
+ At the pill = Dalla pillola
+ In the middle = Al centro
+ At its button = Dal suo pulsante
++Start menu icon size = Dimensioni icone del menu Start
+ Size of Start = Dimensioni di Start
+ Small = Piccola
+ Large = Grande
+diff --git a/crates/core/src/lang/ja.txt b/crates/core/src/lang/ja.txt
+index 6fb2266..6d532cb 100644
+--- a/crates/core/src/lang/ja.txt
++++ b/crates/core/src/lang/ja.txt
+@@ -585,6 +585,7 @@ Where Start opens = スタートを開く場所
+ At the pill = ピル
+ In the middle = 中央
+ At its button = ボタンの位置
++Start menu icon size = スタート メニューのアイコン サイズ
+ Size of Start = スタートのサイズ
+ Small = 小
+ Large = 大
+diff --git a/crates/core/src/lang/ko.txt b/crates/core/src/lang/ko.txt
+index 9af2224..b15dce2 100644
+--- a/crates/core/src/lang/ko.txt
++++ b/crates/core/src/lang/ko.txt
+@@ -584,6 +584,7 @@ Where Start opens = 시작이 열리는 위치
+ At the pill = 캡슐 위치
+ In the middle = 가운데
+ At its button = 버튼 위치
++Start menu icon size = 시작 메뉴 아이콘 크기
+ Size of Start = 시작 크기
+ Small = 작게
+ Large = 크게
+diff --git a/crates/core/src/lang/pl.txt b/crates/core/src/lang/pl.txt
+index 9d927fd..4192853 100644
+--- a/crates/core/src/lang/pl.txt
++++ b/crates/core/src/lang/pl.txt
+@@ -581,6 +581,7 @@ Where Start opens = Gdzie otwiera się Start
+ At the pill = Przy pigułce
+ In the middle = Na środku
+ At its button = Przy przycisku
++Start menu icon size = Rozmiar ikon menu Start
+ Size of Start = Rozmiar Startu
+ Small = Mały
+ Large = Duży
+diff --git a/crates/core/src/lang/pt.txt b/crates/core/src/lang/pt.txt
+index 98c5559..4b78e96 100644
+--- a/crates/core/src/lang/pt.txt
++++ b/crates/core/src/lang/pt.txt
+@@ -586,6 +586,7 @@ Where Start opens = Onde o Iniciar abre
+ At the pill = Na pílula
+ In the middle = No meio
+ At its button = No botão
++Start menu icon size = Tamanho dos ícones do menu Iniciar
+ Size of Start = Tamanho do Iniciar
+ Small = Pequeno
+ Large = Grande
+diff --git a/crates/core/src/lang/ru.txt b/crates/core/src/lang/ru.txt
+index 5809a56..b93a9db 100644
+--- a/crates/core/src/lang/ru.txt
++++ b/crates/core/src/lang/ru.txt
+@@ -583,6 +583,7 @@ Where Start opens = Где открывается «Пуск»
+ At the pill = У капсулы
+ In the middle = По центру
+ At its button = У кнопки
++Start menu icon size = Размер значков меню «Пуск»
+ Size of Start = Размер меню «Пуск»
+ Small = Маленький
+ Large = Большой
+diff --git a/crates/core/src/lang/tr.txt b/crates/core/src/lang/tr.txt
+index 1df41f1..cbb95d3 100644
+--- a/crates/core/src/lang/tr.txt
++++ b/crates/core/src/lang/tr.txt
+@@ -587,6 +587,7 @@ Where Start opens = Başlat nerede açılsın
+ At the pill = Kapsülde
+ In the middle = Ortada
+ At its button = Düğmesinde
++Start menu icon size = Başlat menüsü simge boyutu
+ Size of Start = Başlat boyutu
+ Small = Küçük
+ Large = Büyük
+diff --git a/crates/core/src/lang/vi.txt b/crates/core/src/lang/vi.txt
+index fea211e..5df535c 100644
+--- a/crates/core/src/lang/vi.txt
++++ b/crates/core/src/lang/vi.txt
+@@ -587,6 +587,7 @@ Where Start opens = Nơi mở Start
+ At the pill = Tại nút trung tâm
+ In the middle = Ở giữa
+ At its button = Tại nút Start
++Start menu icon size = Kích thước biểu tượng menu Bắt đầu
+ Size of Start = Kích thước Start
+ Small = Nhỏ
+ Large = Lớn
+diff --git a/crates/core/src/lang/zh-cn.txt b/crates/core/src/lang/zh-cn.txt
+index 913699c..165a1b2 100644
+--- a/crates/core/src/lang/zh-cn.txt
++++ b/crates/core/src/lang/zh-cn.txt
+@@ -585,6 +585,7 @@ Where Start opens = “开始”在哪里打开
+ At the pill = 胶囊处
+ In the middle = 屏幕中间
+ At its button = 按钮处
++Start menu icon size = 开始菜单图标大小
+ Size of Start = “开始”的大小
+ Small = 小
+ Large = 大
+diff --git a/crates/core/src/lang/zh-tw.txt b/crates/core/src/lang/zh-tw.txt
+index 3f6e22e..bb20280 100644
+--- a/crates/core/src/lang/zh-tw.txt
++++ b/crates/core/src/lang/zh-tw.txt
+@@ -585,6 +585,7 @@ Where Start opens = 「開始」在哪裡開啟
+ At the pill = 膠囊列處
+ In the middle = 螢幕中間
+ At its button = 按鈕處
++Start menu icon size = 「開始」功能表圖示大小
+ Size of Start = 「開始」的大小
+ Small = 小
+ Large = 大
+diff --git a/crates/shell/src/input.rs b/crates/shell/src/input.rs
+index fca6a05..2c2abbe 100644
+--- a/crates/shell/src/input.rs
++++ b/crates/shell/src/input.rs
+@@ -11,7 +11,7 @@ use crate::ui::{g, Role, Spot};
+ use crate::uia::Ask;
+ use crate::views::topic;
+ use crate::win::{self, Button, Ev, Touch};
+-use smooth_core::config::{Bar, General, Island, Scrolling, TrayDrop, Wheel};
++use smooth_core::config::{Bar, General, Island, Scrolling, SearchCfg, TrayDrop, Wheel};
+ use smooth_core::edit::{Move, TextBox};
+ use smooth_core::finger::{self, Finger, Lift, Step, Under};
+ use smooth_core::i18n::{plural, tr};
+@@ -984,6 +984,7 @@ impl App {
+             Slide::Recent => self.set(|c| c.bar.recent = (Bar::RECENT_MAX as f32 * v).round() as u8),
+             Slide::Shadows => self.set(|c| c.look.shadows = (v * 20.0).round() * 5.0),
+             Slide::Corners => self.set(|c| c.look.corners = (v * 20.0).round() * 5.0),
++            Slide::StartIconSize => self.set(|c| c.search.start_icon_size = (SearchCfg::ICON_MIN + (SearchCfg::ICON_MAX - SearchCfg::ICON_MIN) * v).round()),
+             Slide::IconSize => self.set(|c| c.bar.icon_size = (Bar::ICON_SIZE_MIN + (Bar::ICON_SIZE_MAX - Bar::ICON_SIZE_MIN) * v).round()),
+         }
+     }
+diff --git a/crates/shell/src/state.rs b/crates/shell/src/state.rs
+index 0b1ae4f..0aaa3f3 100644
+--- a/crates/shell/src/state.rs
++++ b/crates/shell/src/state.rs
+@@ -192,6 +192,7 @@ pub enum Slide {
+     Shadows,
+     Corners,
+     IconSize,
++    StartIconSize,
+     Growth,
+     Recent,
+     Distance,
+diff --git a/crates/shell/src/views/settings.rs b/crates/shell/src/views/settings.rs
+index 96db054..714379d 100644
+--- a/crates/shell/src/views/settings.rs
++++ b/crates/shell/src/views/settings.rs
+@@ -434,6 +434,7 @@ fn keys_of(p: Page) -> &'static [&'static str] {
+             "search.windows_start",
+             "search.start_at",
+             "search.start_size",
++            "search.start_icon_size",
+             "search.pinned",
+             "search.recent",
+             "search.places",
+@@ -1048,6 +1049,8 @@ fn search(l: &mut List) {
+     let now = places.iter().map(|p| p.1).find(|p| *p == cfg.search.start_at).unwrap_or(StartAt::Button);
+     let put = |to: StartAt| -> Change { Rc::new(move |c: &mut Config| c.search.start_at = to) };
+     l.pick(tr("Where Start opens"), "", &places.iter().map(|(name, to)| (*name, now == *to, put(*to))).collect::<Vec<_>>());
++    let size = cfg.search.start_icon_size;
++    l.amount(tr("Start menu icon size"), &format!("{} px", size as u32), (size - SearchCfg::ICON_MIN) / (SearchCfg::ICON_MAX - SearchCfg::ICON_MIN), Slide::StartIconSize);
+     l.pick(tr("Size of Start"), "", picks!(cfg.search.start_size, search.start_size; tr("Small") => StartSize::Small, tr("Normal") => StartSize::Normal, tr("Large") => StartSize::Large));
+     l.toggle(tr("Show pinned apps"), "", cfg.search.pinned, |c| c.search.pinned ^= true);
+     if cfg.search.pinned {
+diff --git a/crates/shell/src/views/start.rs b/crates/shell/src/views/start.rs
+index 3f5bfbb..6320cb7 100644
+--- a/crates/shell/src/views/start.rs
++++ b/crates/shell/src/views/start.rs
+@@ -180,6 +180,12 @@ fn recent(st: &State) -> usize {
+     }
+ }
+ 
++fn sized(ui: &Ui, slot: Rect) -> Rect {
++    let cfg = &ui.st.cfg;
++    let side = cfg.search.icon_side(cfg.general.size, slot.w.min(slot.h));
++    slot.center(side, side)
++}
++
+ fn app_icon(ui: &Ui, r: Rect, id: &str) {
+     ui.picture(&IconRef::App(id.into()), r);
+ }
+@@ -199,7 +205,8 @@ fn miniature(r: Rect, count: usize, i: usize) -> Rect {
+     } else {
+         8.0
+     };
+-    r.center(size, size).offset(x, y)
++    let ratio = r.w / ICON_SIZE;
++    r.center(size * ratio, size * ratio).offset(x * ratio, y * ratio)
+ }
+ 
+ fn folder_icon<'a>(ui: &Ui, r: Rect, apps: impl Iterator<Item = &'a str> + Clone) {
+@@ -232,7 +239,7 @@ fn folder_icon<'a>(ui: &Ui, r: Rect, apps: impl Iterator<Item = &'a str> + Clone
+ }
+ 
+ pub fn drag_icon(ui: &Ui, tile: &Tile) {
+-    let r = ui.p.area().center(ICON_SIZE, ICON_SIZE);
++    let r = sized(ui, ui.p.area().center(ICON_SIZE, ICON_SIZE));
+     match tile {
+         Tile::App(id) => app_icon(ui, r, id),
+         Tile::Folder(id) => {
+@@ -285,7 +292,7 @@ fn tile_name(ui: &Ui, r: Rect, name: &str) {
+ /// Draw both the static tiles and their individual layers during a drag.
+ pub fn paint_tile(ui: &Ui, r: Rect, tile: &Tile, group: Option<&str>) {
+     let q = r.inset(4.0, 3.0);
+-    let icon = tile_icon(q);
++    let icon = sized(ui, tile_icon(q));
+     let pins = ui.st.cfg.bar.start_pins.as_ref();
+     match (tile, group) {
+         (Tile::App(id), None) => {
+@@ -386,7 +393,7 @@ pub fn body(ui: &mut Ui) {
+         for (app, r) in row.iter().zip(a.cut_top(TILE).columns(cols, 0.0)) {
+             let q = r.inset(4.0, 3.0);
+             ui.spot(q, &app.name, 16.0, Act::Launch(app.id.clone())).alt = Act::Open(What::Menu(Menu::StartApp(app.id.clone())));
+-            app_icon(ui, tile_icon(q), &app.id);
++            app_icon(ui, sized(ui, tile_icon(q)), &app.id);
+             tile_name(ui, r, &app.name);
+         }
+     }
+@@ -415,7 +422,7 @@ fn list(ui: &mut Ui, mut a: Rect) {
+                 let by = if inside { 32.0 } else { 0.0 };
+                 let r = rect(r.x + by, r.y, r.w - by, r.h);
+                 ui.spot(r, &app.name, 12.0, Act::Launch(app.id.clone())).alt = Act::Open(What::Menu(Menu::StartApp(app.id.clone())));
+-                app_icon(ui, pic.offset(by, 0.0), &app.id);
++                app_icon(ui, sized(ui, pic.offset(by, 0.0)), &app.id);
+                 ui.text(&app.name, rect(text.x + by, r.y, text.w - by, r.h), 13.0, 400, c.text);
+             }
+         }
+@@ -458,7 +465,8 @@ fn results(ui: &mut Ui, mut a: Rect) {
+             _ => Act::None,
+         };
+         let mut r = q.inset(10.0, 0.0);
+-        ui.picture(&h.icon, r.cut_left(30.0).center(28.0, 28.0));
++        let slot = r.cut_left(30.0).center(28.0, 28.0);
++        ui.picture(&h.icon, if matches!(h.icon, IconRef::App(_)) { sized(ui, slot) } else { slot });
+         r.cut_left(12.0);
+         let w = ui.p.measure(h.kind, 11.5, 400) + 4.0;
+         ui.right(h.kind, r.cut_right(w), 11.5, 400, c.faint);
+@@ -477,6 +485,7 @@ fn results(ui: &mut Ui, mut a: Rect) {
+     let pic = side.cut_top(if file { 76.0 } else { 62.0 });
+     match &h.icon {
+         IconRef::File(p) => ui.picture(&IconRef::File(format!("preview:{p}")), pic.center(110.0, 72.0)),
++        i @ IconRef::App(_) => ui.picture(i, sized(ui, pic)),
+         i => ui.picture(i, pic.center(58.0, 58.0)),
+     }
+     side.cut_top(10.0);
