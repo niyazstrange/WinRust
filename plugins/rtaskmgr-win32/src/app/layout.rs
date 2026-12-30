@@ -214,7 +214,8 @@ impl App {
                 self.draw_overlay(&g, ui, lay.client);
                 self.draw_run_dialog(&g, ui, lay);
                 self.keep_looks(&g, ui, &d);
-                winapi::um::wingdi::BitBlt(hdc, 0, 0, w, h, mem, 0, 0, winapi::um::wingdi::SRCCOPY);
+                let bounds = windows_sys::Win32::Foundation::RECT { left: 0, top: 0, right: w, bottom: h };
+                crate::frost::present(hdc.cast(), mem.cast(), bounds, ui.th.bg.c(), ui.th.nav.c());
                 winapi::um::wingdi::SelectObject(mem, old);
                 winapi::um::wingdi::DeleteObject(bmp as *mut _);
                 winapi::um::wingdi::DeleteDC(mem);

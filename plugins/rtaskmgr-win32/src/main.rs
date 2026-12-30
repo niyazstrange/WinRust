@@ -4,6 +4,8 @@ extern crate winrust_common;
 mod app;
 mod boost;
 mod data;
+#[path = "../../frost/mod.rs"]
+mod frost;
 mod desktop;
 mod draw;
 mod events;

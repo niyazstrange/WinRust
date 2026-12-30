@@ -4,6 +4,28 @@ use windows_sys::Win32::Graphics::Dwm::{DWMWA_CLOAK, DwmSetWindowAttribute};
 
 // ---------- window frame ----------
 
+fn adaptive() -> bool {
+    use winrust_common::style::{self, Style};
+    matches!(style::style(), Style::Win11Light | Style::Win11Dark)
+        && style::custom_colors().is_none() && style::atmos::current().is_none()
+}
+
+pub fn pal() -> winrust_common::style::Pal {
+    let mut p = *winrust_common::style::pal();
+    if ADAPTIVE.get() { p.accent = crate::frost::system().accent(p.accent); }
+    p
+}
+
+thread_local! { static ADAPTIVE: Cell<bool> = const { Cell::new(false) }; }
+
+pub(crate) unsafe fn browser_frame(h: HWND) {
+    let follow = adaptive();
+    ADAPTIVE.set(follow);
+    dark_title(h);
+    crate::frost::frame(h, !winrust_common::style::style().light(), follow);
+}
+
+
 /// Dark title bar in the bar's colours, rounded corners.
 pub fn dark_title(h: HWND) {
     unsafe {
@@ -85,7 +107,7 @@ pub unsafe fn restyle(h: HWND) {
     for f in [a, b].into_iter().filter(|&f| f != 0) {
         DeleteObject(f as HGDIOBJ);
     }
-    dark_title(h);
+    browser_frame(h);
     dark_mode();
     // the window class was registered with the old background brush (shows while a pane resizes)
     let old = SetClassLongPtrW(h, GCLP_HBRBACKGROUND, CreateSolidBrush(pal().bg) as isize);

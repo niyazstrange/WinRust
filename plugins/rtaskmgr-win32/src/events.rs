@@ -51,7 +51,7 @@ pub(crate) fn run_loop(app: Rc<App>, show: bool) {
                 a.paint(hwnd);
                 Some(0)
             }
-            WM_SETTINGCHANGE | WM_THEMECHANGED => {
+            WM_SETTINGCHANGE | WM_THEMECHANGED | WM_DWMCOLORIZATIONCOLORCHANGED => {
                 a.refresh_system_theme();
                 None
             }

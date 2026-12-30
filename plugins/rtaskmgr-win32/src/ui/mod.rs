@@ -74,7 +74,11 @@ pub fn theme_fixed_note() -> &'static str {
 
 /// What the window wears.
 pub fn current_theme(dark: bool) -> Theme {
-    if theme_fixed() { win98_theme() } else { theme(dark) }
+    if theme_fixed() { return win98_theme(); }
+    let mut t = theme(dark);
+    let [r, g, b, _] = crate::frost::system().accent(t.accent.c()).to_le_bytes();
+    t.accent = Rgb(r, g, b);
+    t
 }
 
 pub fn theme(dark: bool) -> Theme {

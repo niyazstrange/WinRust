@@ -1,0 +1,151 @@
+diff --git a/crates/shell/src/app.rs b/crates/shell/src/app.rs
+index f8153da..09651bd 100644
+--- a/crates/shell/src/app.rs
++++ b/crates/shell/src/app.rs
+@@ -3517,8 +3517,17 @@ impl App {
+         if g(&was) != g(&now) {
+             self.take_over();
+             self.look_around();
+-        } else if was.pill.changes != now.pill.changes {
+-            self.take_keys();
++        } else {
++            if was.pill.changes != now.pill.changes {
++                self.take_keys();
++            }
++            if was.bar.split_chip != now.bar.split_chip || was.pill.at_rest != now.pill.at_rest
++                || was.bar.zone(Island::Pill) != now.bar.zone(Island::Pill) || was.bar.screens != now.bar.screens
++                || was.bar.distance != now.bar.distance
++            {
++                // Coalesce slider drags using the same reservation refresh as bar sizing.
++                self.later(Tick::Settled, 300);
++            }
+         }
+         if !now.alerts.shots || !now.feeds.clipboard {
+             self.drop_shot();
+diff --git a/crates/shell/src/layout.rs b/crates/shell/src/layout.rs
+index 6a27dd5..49637e7 100644
+--- a/crates/shell/src/layout.rs
++++ b/crates/shell/src/layout.rs
+@@ -3,7 +3,7 @@ use crate::state::{Pill, State, What};
+ use crate::ui::Ctx;
+ use crate::views::bar;
+ use smooth_compose::painter::Shared;
+-use smooth_core::config::{AtRest, Bar, Corner, Edge, Island, Zone};
++use smooth_core::config::{AtRest, Backing, Bar, Corner, Edge, Island, Zone};
+ use smooth_core::layout::{fit_apps, grow, make_room, rows, Item, Placed, Seat};
+ use smooth_core::{rect, Rect};
+ use std::cmp::Ordering;
+@@ -11,11 +11,33 @@ use std::cmp::Ordering;
+ pub const GAP: f32 = 8.0;
+ /// How far panels stay from the edges of the screen at least.
+ const MARGIN: f32 = 8.0;
+-/// How deep the strip is that is kept free for the bar.
++/// Full-width glass and clearance for floating panels, including the inner padding.
+ pub fn strip(st: &State) -> f32 {
+     st.cfg.bar.distance + bar::PILL_H + 4.0
+ }
+ 
++fn island_offset(margin: f32, rest: f32) -> f32 {
++    margin + (bar::PILL_H - rest) / 2.0
++}
++
++/// Reserve only the resting bar. Toasts and open panels must never resize maximised windows.
++pub fn work_depth(st: &State, ctx: Ctx, scale: f32) -> i32 {
++    let b = &st.cfg.bar;
++    if b.backing != Backing::Off {
++        // A continuous band fills the padding when a window is maximised.
++        return (strip(st) * scale).round() as i32;
++    }
++    let tall = (!b.split_chip || b.edge.upright()) && st.cfg.pill.at_rest != AtRest::Nothing
++        && st.islands_on(ctx.monitor).any(|i| i == Island::Pill);
++    let deep = if tall { bar::PILL_H } else { bar::H };
++    // Snap the same edge as the surface. At half pixels, rounding a distance
++    // from the bottom/right can disagree with rounding the screen coordinate.
++    let seat = Seat { off: island_offset(b.distance, deep), deep, ..Default::default() };
++    let r = crate::surface::px(b.edge.place((ctx.w, ctx.h), seat), scale);
++    let screen = ((ctx.w * scale).round(), (ctx.h * scale).round());
++    b.edge.seat(screen, r).far() as i32
++}
++
+ /// Are there apps the bar of a screen has no room for?
+ pub fn more_apps(st: &State, sh: &Shared, mut ctx: Ctx) -> bool {
+     islands(st, sh, &mut ctx, None);
+@@ -92,7 +114,7 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
+             _ => rest,
+         };
+         // Panels grow away from the edge.
+-        (p.kind, edge.place((ctx.w, ctx.h), Seat { at: p.x, len: p.w, off: margin + (bar::PILL_H - rest) / 2.0, deep }))
++        (p.kind, edge.place((ctx.w, ctx.h), Seat { at: p.x, len: p.w, off: island_offset(margin, rest), deep }))
+     };
+     let mut out: Vec<_> = placed.into_iter().map(place).collect();
+     if edge.upright() && !st.pill_away(ctx.monitor) {
+@@ -693,6 +715,29 @@ mod tests {
+         let lost = no_room(&st, &sh, screen(800.0, 600.0).0);
+         assert!(lost.contains(&Island::Github) && lost.iter().all(|i| !i.fixed() && *i != Island::Tray), "{lost:?}");
+     }
++    #[test]
++    fn work_area_meets_the_innermost_pixel_of_the_resting_bar() {
++        let sh = shared();
++        for scale in [1.0, 1.1, 1.25, 1.25 * 1.1, 1.5, 1.5 * 1.1, 1.75, 2.0] {
++            let pixels = (2560.0, 1440.0);
++            let (mut ctx, mut st) = screen(pixels.0 / scale, pixels.1 / scale);
++            for edge in Edge::ALL.iter().copied() {
++                st.cfg.bar.edge = edge;
++                for (split, rest) in [(false, AtRest::Greeting), (true, AtRest::Greeting), (false, AtRest::Nothing)] {
++                    st.cfg.bar.split_chip = split;
++                    st.cfg.pill.at_rest = rest;
++                    let v = islands(&st, &sh, &mut ctx, None);
++                    let far = v.iter().map(|(_, r)| edge.seat(pixels, crate::surface::px(*r, scale)).far() as i32).max();
++                    assert_eq!(Some(work_depth(&st, ctx, scale)), far, "{edge:?} {scale} {split} {rest:?}");
++                }
++            }
++            for backing in [Backing::Always, Backing::Filled] {
++                st.cfg.bar.backing = backing;
++                assert_eq!(work_depth(&st, ctx, scale), (strip(&st) * scale).round() as i32);
++            }
++        }
++    }
++
+     #[test]
+     fn the_bar_keeps_its_distance() {
+         let sh = shared();
+@@ -707,7 +752,7 @@ mod tests {
+                 let pill = seat(v.iter().find(|i| i.0 == Island::Pill).unwrap().1);
+                 let last = edge.turn((ctx.w, ctx.h)).0 - seat(v[v.len() - 1].1).end();
+                 assert_eq!((pill.off, seat(v[0].1).at, last), (distance, distance, distance), "{edge:?}");
+-                assert_eq!(strip(&st) - pill.far(), 4.0, "the windows end just above it");
++                assert_eq!(work_depth(&st, ctx, 1.0) as f32, pill.far());
+             }
+         }
+     }
+diff --git a/crates/shell/src/overlay.rs b/crates/shell/src/overlay.rs
+index 3966430..dadbc03 100644
+--- a/crates/shell/src/overlay.rs
++++ b/crates/shell/src/overlay.rs
+@@ -475,7 +475,7 @@ impl Overlay {
+             self.forget_strip();
+             return;
+         }
+-        let deep = (layout::strip(st) * self.scale).round() as i32;
++        let deep = layout::work_depth(st, self.ctx, self.scale);
+         self.strip.get_or_insert_with(|| Strip::new(self.show, win::STRIP)).set(&self.m, self.edge, deep);
+     }
+     /// Reserve the strip again if Explorer dropped it from this screen's work area. As a new one, since the old one may still
+@@ -485,7 +485,7 @@ impl Overlay {
+         if self.strip.is_none() || !smooth_platform::taskbar::calm(Duration::from_secs(1)) {
+             return;
+         }
+-        let deep = (layout::strip(st) * self.scale).round() as i32;
++        let deep = layout::work_depth(st, self.ctx, self.scale);
+         let Some(work) = smooth_platform::taskbar::work_area(self.m.id) else { return };
+         if ask_again(&mut self.strip_tries, smooth_platform::taskbar::strip_uncovered(work, &self.m, self.edge, deep)) {
+             self.strip = None;
+@@ -494,7 +494,7 @@ impl Overlay {
+     }
+     /// The part of the monitor the bar needs, down to the edge: `left, top, right, bottom`.
+     pub fn area(&self, st: &State) -> (i32, i32, i32, i32) {
+-        let r = strip_rect(&self.m, self.edge, ((st.cfg.bar.distance + views::bar::PILL_H) * self.scale).round() as i32);
++        let r = strip_rect(&self.m, self.edge, layout::work_depth(st, self.ctx, self.scale));
+         (r.left, r.top, r.right, r.bottom)
+     }
+     pub fn forget_strip(&mut self) {

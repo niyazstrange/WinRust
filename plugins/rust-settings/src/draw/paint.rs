@@ -75,7 +75,7 @@ unsafe fn paint_sidebar(hwnd: HWND, dc: HDC, rc: RECT, update: RECT) -> bool {
                 ink.flush(mem, update, a);
             });
         }
-        let copied = clipped && BitBlt(dc, 0, 0, update.right, update.bottom, mem, 0, 0, SRCCOPY) != 0;
+        let copied = clipped && present_surface(dc, mem, update);
         SelectObject(mem, old);
         DeleteDC(mem);
         copied
@@ -101,6 +101,11 @@ pub(crate) unsafe fn prepare_large(hwnd: HWND, rc: RECT, zoomed: bool) {
     }
 }
 
+unsafe fn present_surface(dc: HDC, mem: HDC, r: RECT) -> bool {
+    let t = theme();
+    unsafe { frost::present(dc, mem, r, t.bg, t.card) }
+}
+
 unsafe fn present_ready(dc: HDC, rc: RECT) -> Option<(u32, bool, bool)> {
     let (cw, ch, hz) = READY.take().filter(|&(w, h, _)| (w, h) == (rc.right, rc.bottom))?;
     let (bmp, _, _) = SURFACE.get().filter(|&(b, w, h)| !b.is_null() && (w, h) == (cw, ch))?;
@@ -108,7 +113,7 @@ unsafe fn present_ready(dc: HDC, rc: RECT) -> Option<(u32, bool, bool)> {
         let mem = CreateCompatibleDC(dc);
         if mem.is_null() { return None; }
         let old = SelectObject(mem, bmp);
-        let copied = !old.is_null() && BitBlt(dc, 0, 0, cw, ch, mem, 0, 0, SRCCOPY) != 0;
+        let copied = !old.is_null() && present_surface(dc, mem, rc);
         if !old.is_null() { SelectObject(mem, old); }
         DeleteDC(mem);
         copied.then_some((hz, false, true))
@@ -226,63 +231,15 @@ unsafe fn render(hwnd: HWND, dc: HDC, rc: RECT, zoomed: bool, present: bool, ban
             paint_pick(mem, a, &t, cw, ch);
         });
         let pulse = mini::flash(mem, rc);
-        let copied = !present || BitBlt(dc, 0, 0, cw, ch, mem, 0, 0, SRCCOPY) != 0;
+        let copied = !present || present_surface(dc, mem, rc);
         SelectObject(mem, old);
         DeleteDC(mem);
         (hz, pulse, copied)
     }
 }
 
-/// The strip above the page: its title and, under it, what the page is about (the names of its sections).
-unsafe fn paint_header(mem: HDC, a: &App, t: &Theme, cw: i32, app_search: bool, ink: &mut Ink) {
-    let p = |v: i32| v * a.dpi / 96;
-    let rd = |v: i32| if t.square { 0 } else { p(v) };
-    let (mut l, r) = col(cw, a.dpi);
-    let mut right = r;
-    let Some(pg) = a.pages.get(a.page) else { return };
-    unsafe {
-        if show_back(a) {
-            let (b, lit) = (back_rect(cw, a.dpi), fx::FX.with_borrow_mut(|f| f.back()));
-            glass::with_canvas(mem, |g| glass::field(g, b, t, rd(36), lit));
-            ink.icon(13.0, "\u{E72B}", b, t.fg, DT_CENTER);
-            l = b.right + p(12);
-        }
-        if !a.home && a.page == APPS_PAGE && app_search {
-            let (box_r, ed) = search_rect(cw, a.dpi);
-            right = box_r.left - p(12);
-            glass::with_canvas(mem, |g| {
-                glass::field(g, box_r, t, rd(16), 0.0);
-                glass::fill_rounded_on(g, inset(box_r, 1), t.card, 1.0, rd(16) - 2); // the solid colour of the edit control in it
-            });
-            ink.icon(14.0, "\u{E721}", RECT { right: ed.left, ..box_r }, t.dim, DT_CENTER);
-        }
-        let (name, sub) = if a.home {
-            (overview::title().to_string(), overview::subtitle())
-        } else if a.page == SECURITY_PAGE && security::is_home() {
-            (pg.title.clone(), security::subtitle().to_string())
-        } else if a.page == TOPBAR_PAGE && topbar_opts::is_home() {
-            (pg.title.clone(), topbar_opts::subtitle().to_string())
-        } else {
-            let name = match a.page {
-                SECURITY_PAGE => security::page_title(),
-                TOPBAR_PAGE => topbar_opts::page_title(),
-                _ => pg.title.clone(),
-            };
-            let heads: Vec<&str> = pg.rows.iter().filter_map(|r| if let Row::Header(s) = r { Some(s.as_str()) } else { None }).filter(|s| *s != pg.title && *s != name).collect();
-            (name, heads.join(" • "))
-        };
-        if t.themed && winrust_common::style::atmos::config().scenery && (a.home || a.page != APPS_PAGE) {
-            let title_width = text_width(mem, a.fonts[1], &name);
-            if let Some(art) = landscape(cw, a.dpi, l, right, title_width) {
-                winrust_common::style::atmos::scene(mem, art.left, art.top, art.right - art.left, art.bottom - art.top);
-                right = right.min(art.left - p(12));
-            }
-        }
-        // the title ends before the caption buttons, the line under it runs below them
-        ink.bold(25.0, &name, RECT { left: l, top: p(18), right: right.min(chrome::title_right(cw, a.dpi)), bottom: p(56) }, t.fg, DT_LEFT);
-        ink.body(13.5, &sub, RECT { left: l, top: p(56), right, bottom: p(78) }, t.dim, DT_LEFT);
-    }
-}
+mod header;
+use header::paint_header;
 
 /// The content column determines whether the illustration fits. Anchor the
 /// actual bitmap to the client edge, below the caption buttons on all widths.
@@ -297,89 +254,4 @@ fn landscape(cw: i32, dpi: i32, left: i32, column_end: i32, title: i32) -> Optio
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn art_reaches_the_client_edge_without_stretching_or_covering_the_caption() {
-        for dpi in [96, 110, 120, 144, 168, 192, 240] {
-            for cw in [680, 800, 1024, 1153, 1400, 1920, 3440].map(|w| w * dpi / 96) {
-                let (l, r) = col(cw, dpi);
-                let title = 220 * dpi / 96;
-                let art = landscape(cw, dpi, l, r, title).unwrap();
-                assert_eq!(art.right, cw);
-                assert_eq!(art.bottom, HEAD * dpi / 96 - 1);
-                assert!(art.top >= 37 * dpi / 96);
-                let error = (art.right - art.left) * 44 - (art.bottom - art.top) * 120;
-                assert!(error.abs() <= 60); // at most half a device pixel in height
-                assert!(art.left >= l + title + 16 * dpi / 96);
-                assert!(landscape(cw, dpi, l, r, r - l).is_none());
-            }
-        }
-    }
-
-    #[test]
-    fn narrow_header_keeps_the_back_button_and_translated_title_first() {
-        for dpi in [96, 120, 144, 192, 240] {
-            let p = |v: i32| v * dpi / 96;
-            let cw = p(680);
-            let (l, r) = col(cw, dpi);
-            let limit = r - l - p(16) - p(120);
-            assert!(landscape(cw, dpi, l, r, limit).is_some());
-            assert!(landscape(cw, dpi, l, r, limit + 1).is_none());
-            assert!(landscape(cw, dpi, back_rect(cw, dpi).right + p(12), r, p(220)).is_none());
-        }
-    }
-
-    #[test]
-    fn scroll_damage_excludes_stationary_chrome_and_stops_on_a_wider_update() {
-        for (w, h, dpi) in [(1050, 756, 96), (1920, 1080, 96), (3840, 2160, 144)] {
-            let rc = RECT { right: w, bottom: h, ..RECT::default() };
-            let b = ScrollArea::new(w, h, dpi).unwrap();
-            let (left, right) = col(w, dpi);
-            assert!(b.rows.left > SIDE * dpi / 96 && b.rows.left < left && b.rows.right > right);
-            assert_eq!((b.damage.top, b.damage.right, b.damage.bottom), (HEAD * dpi / 96, w, h));
-            assert!(b.matches(rc, b.damage));
-            assert!(!b.matches(rc, rc));
-            assert!(!b.matches(RECT { bottom: h + 1, ..rc }, b.damage));
-            SCROLL.set(Some(b));
-            stale();
-            assert!(SCROLL.get().is_none());
-        }
-    }
-
-    #[test]
-    fn sidebar_needs_a_matching_frame_and_no_page_damage() {
-        let rc = RECT { left: 0, top: 0, right: 1280, bottom: 900 };
-        let side = RECT { right: SIDE * 144 / 96, ..rc };
-        let still = Some((1280, 900, 144));
-        assert!(sidebar_only(side, rc, 144, still));
-        assert!(!sidebar_only(rc, rc, 144, still));
-        assert!(!sidebar_only(RECT { right: side.right + 1, ..side }, rc, 144, still));
-        assert!(!sidebar_only(side, RECT { right: 1400, ..rc }, 144, still));
-        assert!(!sidebar_only(side, rc, 120, still));
-        STILL.set(still);
-        stale();
-        assert!(!sidebar_only(side, rc, 144, STILL.get()));
-    }
-
-    #[test]
-    fn prompts_countdowns_and_live_clocks_keep_the_full_paint_path() {
-        let mut a = App { page: TOPBAR_PAGE, ..App::default() };
-        a.pages.resize_with(TOPBAR_PAGE + 1, || Page { title: String::new(), rows: Vec::new() });
-        for kind in [0, 1] {
-            a.pages[TOPBAR_PAGE].rows = vec![Row::BarPreview(kind, 0), Row::BarPreview(kind, 1)];
-            assert!(!can_reuse(&a));
-        }
-        a.home = true;
-        assert!(can_reuse(&a));
-        a.prompt = Some(Prompt::Ssid);
-        assert!(!can_reuse(&a));
-        a.prompt = None;
-        a.pending = 1;
-        assert!(!can_reuse(&a));
-        a.pending = 0;
-        a.thumb = Some(0);
-        assert!(!can_reuse(&a));
-    }
-}
+mod tests;
