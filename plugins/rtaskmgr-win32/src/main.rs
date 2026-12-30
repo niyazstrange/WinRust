@@ -4,6 +4,7 @@ extern crate winrust_common;
 mod app;
 mod boost;
 mod data;
+mod desktop;
 mod draw;
 mod events;
 mod gpu;
@@ -118,10 +119,16 @@ fn main() {
         sys::start_real_taskmgr(&args[1..].join(" "), false);
         return;
     }
-    // Без прав администратора диспетчер не закроет защищённые процессы (Malwarebytes и т.п.): перезапускаемся через
-    // задачу планировщика — с правами и без UAC. "--tray" передаём файлом: у задачи нет аргументов.
+    // Check the handoff marker only after dispatching the privileged CLI actions.
+    let handed_off = args.first().is_some_and(|a| a == "--session-user");
+    let args = &args[usize::from(handed_off)..];
+    let ifeo = sys::taskmgr_args(args);
+    let mode = desktop::launch(desktop::smooth_running(), sys::is_admin(), ifeo.is_some(), handed_off);
+    if mode == desktop::Launch::SessionUser && desktop::handoff(args) {
+        return;
+    }
     let tray_flag = store::dir().join("tray.flag");
-    if !sys::is_admin() {
+    if mode == desktop::Launch::Scheduled {
         if args.iter().any(|a| a == "--tray") {
             let _ = winrust_common::user_fs::create_dir_all(store::dir());
             let _ = winrust_common::user_fs::write(&tray_flag, "");
@@ -144,7 +151,6 @@ fn main() {
         }
         return;
     }
-    let ifeo = sys::taskmgr_args(&args); // Some = нас запустили вместо taskmgr.exe
     // Мы подменяем системный диспетчер: если упадём, Ctrl+Shift+Esc не должен остаться без ответа.
     // (panic = "abort" всё равно сначала вызывает этот хук.)
     let fallback_args = ifeo.clone().unwrap_or_default();

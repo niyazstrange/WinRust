@@ -1,0 +1,168 @@
+diff --git a/crates/core/src/bubble.rs b/crates/core/src/bubble.rs
+index 361fb64..bb92c47 100644
+--- a/crates/core/src/bubble.rs
++++ b/crates/core/src/bubble.rs
+@@ -46,8 +46,23 @@ pub fn brightness(told: Option<Duration>, taken: Option<Duration>, ends: bool, s
+     within(told, TOGETHER) || slider && (ends || within(taken, GOES_ON))
+ }
+ 
++/// Registration sends a baseline even when nobody pressed a key.
++pub fn brightness_changed(previous: Option<u8>, current: u8) -> bool {
++    current <= 100 && previous.is_some_and(|v| v != current)
++}
++
+ #[cfg(test)]
+ mod tests {
++    #[test]
++    fn only_real_backlight_changes_trigger_the_pill() {
++        let changed = super::brightness_changed;
++        assert!(!changed(None, 50));
++        assert!(!changed(Some(50), 50));
++        assert!(!changed(Some(50), 255));
++        assert!(changed(Some(50), 0));
++        assert!(changed(Some(0), 100));
++    }
++
+     use super::*;
+     #[test]
+     fn only_the_brightness_stays_unseen() {
+diff --git a/crates/shell/src/app.rs b/crates/shell/src/app.rs
+index a1e4121..94612aa 100644
+--- a/crates/shell/src/app.rs
++++ b/crates/shell/src/app.rs
+@@ -1269,7 +1269,12 @@ impl App {
+             }
+             Ev::Brightness(v) => {
+                 let was = self.st.bright.replace(v);
+-                smooth_platform::indicator::told(v, was.is_some_and(|b| b != v));
++                let changed = smooth_core::bubble::brightness_changed(was, v);
++                smooth_platform::indicator::told(v, changed);
++                // A replacement shell may never get Explorer's OSD window.
++                if changed && self.tells_brightness() {
++                    self.brightness_shown(v);
++                }
+                 // The slider in the panel follows.
+                 if matches!(self.panel(), Some(What::Quick(_))) && !matches!(&self.grab, crate::input::Grab::Slide(Slide::Brightness(_), ..)) {
+                     let _ = self.to.light.send(power::Cmd::Refresh);
+@@ -1610,7 +1615,10 @@ impl App {
+             // One connection is reported many times.
+             Msg::Device => self.device_came(1500),
+             Msg::Brightness(v) => {
+-                if self.tells_brightness() {
++                // Keep the native OSD fallback at the end stops, but ignore late echoes.
++                if self.tells_brightness() && self.st.bright == Some(v)
++                    && !self.st.light.is_some_and(|(level, until)| until > Instant::now() && level == v as f32 / 100.0)
++                {
+                     self.brightness_shown(v);
+                 }
+             }
+diff --git a/crates/shell/src/views/bar/split.rs b/crates/shell/src/views/bar/split.rs
+index bacd5e9..d79cc3e 100644
+--- a/crates/shell/src/views/bar/split.rs
++++ b/crates/shell/src/views/bar/split.rs
+@@ -2,7 +2,7 @@
+ use super::*;
+ 
+ pub(super) fn visible(st: &State, monitor: isize) -> bool {
+-    st.cfg.bar.split_chip && !st.cfg.bar.edge.upright() && matches!(st.pill(monitor), Pill::Idle | Pill::Media | Pill::Volume)
++    st.cfg.bar.split_chip && !st.cfg.bar.edge.upright() && matches!(st.pill(monitor), Pill::Idle | Pill::Media | Pill::Volume | Pill::Light)
+ }
+ 
+ pub(super) fn row(f: &mut Flow, st: &State, ctx: Ctx) {
+@@ -11,10 +11,14 @@ pub(super) fn row(f: &mut Flow, st: &State, ctx: Ctx) {
+     let track = st.music().filter(|t| t.playing);
+     let mode = st.cfg.pill.at_rest;
+     let weather = st.weather.as_ref().filter(|_| track.is_none() && mode == AtRest::Weather);
+-    let volume = st.pill(ctx.monitor) == Pill::Volume;
++    let readout = match st.pill(ctx.monitor) {
++        Pill::Volume => Some((volume_glyph(st), if st.sound.muted { 0.0 } else { st.sound.volume })),
++        Pill::Light => st.light.map(|(level, _)| (g::SUN, level)),
++        _ => None,
++    };
+     // Smooth falls back to the full date while waiting for weather. Show it only once.
+     let date_left = track.is_none() && (mode == AtRest::Date || mode == AtRest::Weather && weather.is_none());
+-    let date = if date_left && !volume { None } else { Some(format!("{} {}", smooth_core::i18n::weekday_short(day.weekday()), day.d)) };
++    let date = if date_left && readout.is_none() { None } else { Some(format!("{} {}", smooth_core::i18n::weekday_short(day.weekday()), day.d)) };
+     let label = match (track, weather, mode) {
+         (Some(t), _, _) if t.title.is_empty() => t.app.clone(),
+         (Some(t), _, _) => t.title.clone(),
+@@ -29,17 +33,17 @@ pub(super) fn row(f: &mut Flow, st: &State, ctx: Ctx) {
+     let inset = if track.is_some() { 40.0 } else if weather.is_some() { 34.0 } else { 25.0 };
+     let max = (ctx.w * 0.48 - chip_w - 5.0).clamp(96.0, 242.0);
+     let width = match mode {
+-        AtRest::Nothing if track.is_none() && !volume => 0.0,
+-        AtRest::Dot if track.is_none() && !volume => 34.0,
++        AtRest::Nothing if track.is_none() && readout.is_none() => 0.0,
++        AtRest::Dot if track.is_none() && readout.is_none() => 34.0,
+         _ => (inset + measure(&label, 13.0, 600) + 11.0).clamp(96.0, max),
+     };
+     if width > 0.0 {
+         f.add(width, |ui, r| {
+             let mut text = r;
+-            let detail = if volume {
+-                let level = percent(if st.sound.muted { 0.0 } else { st.sound.volume });
++            let detail = if let Some((glyph, value)) = readout {
++                let level = percent(value);
+                 let mut readout = r.center(78.0, 28.0);
+-                ui.p.icon(volume_glyph(st), readout.cut_left(22.0), 16.0, c.text);
++                ui.p.icon(glyph, readout.cut_left(22.0), 16.0, c.text);
+                 ui.center(&level, readout, 14.0, 600, c.text);
+                 level
+             } else if mode == AtRest::Dot && track.is_none() {
+@@ -66,7 +70,7 @@ pub(super) fn row(f: &mut Flow, st: &State, ctx: Ctx) {
+             let s = ui.spot(r, tr("Home"), 16.0, Act::Toggle(What::Home));
+             s.alt = Act::Open(What::Menu(Menu::Bar));
+             s.detail = detail;
+-            s.media_preview = track.is_some() && !volume;
++            s.media_preview = track.is_some() && readout.is_none();
+         });
+     }
+     // Nothing leaves just the clock, with the same padding on both sides.
+@@ -84,7 +88,7 @@ pub(super) fn row(f: &mut Flow, st: &State, ctx: Ctx) {
+         }
+         let s = ui.spot(r, tr("Date and time"), radius, Act::Toggle(What::Home));
+         s.alt = Act::Open(What::Menu(Menu::Bar));
+-        s.detail = if date_left && !volume { time } else { format!("{}, {time}", smooth_core::i18n::long_date(day)) };
++        s.detail = if date_left && readout.is_none() { time } else { format!("{}, {time}", smooth_core::i18n::long_date(day)) };
+     });
+ }
+ 
+@@ -100,6 +104,13 @@ mod tests {
+         let easel = Easel::new();
+         let ctx = screen(1080.0);
+         let draw = |st: &State| easel.draw(st, ctx, (480.0, H), |ui| super::super::draw(ui, Island::Pill)).spots;
++        st.cfg.pill.at_rest = AtRest::Nothing;
++        st.light = Some((0.42, std::time::Instant::now() + std::time::Duration::from_secs(5)));
++        let spots = draw(&st);
++        assert_eq!(spots.len(), 2);
++        assert_eq!(spots[0].detail, percent(0.42));
++        assert!(!spots[0].media_preview);
++        st.light = None;
+         st.cfg.pill.words = "  Good day  ".into();
+         for mode in [AtRest::Greeting, AtRest::Words, AtRest::Date, AtRest::Weather, AtRest::Dot, AtRest::Nothing] {
+             st.cfg.pill.at_rest = mode;
+diff --git a/crates/shell/src/win.rs b/crates/shell/src/win.rs
+index b4696fe..a328266 100644
+--- a/crates/shell/src/win.rs
++++ b/crates/shell/src/win.rs
+@@ -351,7 +351,19 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
+                     } else if s.PowerSetting == GUID_ACTIVE_POWERSCHEME {
+                         push(Ev::Plan);
+                     } else if s.PowerSetting == GUID_DEVICE_POWER_POLICY_VIDEO_BRIGHTNESS {
+-                        push(Ev::Brightness(s.Data[0]));
++                        // Accept a byte or the full DWORD. Read the variable-length
++                        // payload from the message, not past the one-byte array field.
++                        let value = match s.DataLength {
++                            1 => s.Data[0] as u32,
++                            4 => {
++                                let msg = l.0 as *const POWERBROADCAST_SETTING;
++                                std::ptr::addr_of!((*msg).Data).cast::<u32>().read_unaligned()
++                            }
++                            _ => u32::MAX,
++                        };
++                        if value <= 100 {
++                            push(Ev::Brightness(value as u8));
++                        }
+                     } else if s.PowerSetting == GUID_POWER_SAVING_STATUS {
+                         push(Ev::Saver(1, s.Data[0] != 0));
+                     } else if s.PowerSetting == ENERGY_SAVER {
