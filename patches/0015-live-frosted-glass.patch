@@ -1,0 +1,299 @@
+diff --git a/crates/compose/src/glass.rs b/crates/compose/src/glass.rs
+index 1c6260d..c8968f3 100644
+--- a/crates/compose/src/glass.rs
++++ b/crates/compose/src/glass.rs
+@@ -31,7 +31,7 @@ pub fn span(d: Duration) -> TimeSpan {
+ #[derive(Clone)]
+ pub enum Backdrop {
+     /// What is behind the window, blurred live by the compositor.
+-    Live,
++    Live(CompositionBackdropBrush),
+     /// The wallpaper, blurred once. Placed at the origin of the overlay.
+     Wallpaper(CompositionBrush),
+     Solid,
+@@ -42,6 +42,7 @@ pub struct GlassStyle {
+     /// None at all, if nobody wants one.
+     shadow: Option<CompositionNineGridBrush>,
+     shadow_reach: f32,
++    blur_sigma: f32,
+     /// How far it falls, and which way.
+     shadow_drop: (f32, f32),
+ }
+@@ -64,7 +65,7 @@ impl GlassStyle {
+         };
+         let shadow = if strength > 0.0 { Some(make()?) } else { None };
+         let drop = (reach * 0.18).round();
+-        Ok(GlassStyle { backdrop, shadow, shadow_reach: reach, shadow_drop: (way.0 * drop, way.1 * drop) })
++        Ok(GlassStyle { backdrop, shadow, shadow_reach: reach, blur_sigma: 12.0 * scale, shadow_drop: (way.0 * drop, way.1 * drop) })
+     }
+ }
+ 
+@@ -220,23 +221,27 @@ impl Glass {
+     pub fn style(&self, s: &GlassStyle, p: &Palette) -> Result<()> {
+         let c = &self.gfx.compositor;
+         match &s.backdrop {
+-            Backdrop::Live => {
+-                if let Ok(behind) = c.CreateHostBackdropBrush() {
+-                    // Raw blur washes colours out; put some life back.
++            Backdrop::Live(behind) => {
++                // The host supplies the pixels. Saturation alone leaves the amount
++                // of frosting entirely up to DWM. Blur before the adaptive tint.
++                let frost = || -> Result<CompositionEffectBrush> {
+                     let src = CompositionEffectSourceParameter::Create(h!("behind"))?;
+-                    let fx = Effect::saturation(src.cast::<IGraphicsEffectSource>()?, if p.dark { 1.55 } else { 1.35 });
++                    let blur = Effect::blur(src.cast::<IGraphicsEffectSource>()?, s.blur_sigma);
++                    let fx = Effect::saturation(blur.cast()?, if p.dark { 1.55 } else { 1.35 });
+                     let brush = c.CreateEffectFactory(&fx)?.CreateBrush()?;
+-                    brush.SetSourceParameter(h!("behind"), &behind)?;
+-                    self.backdrop.SetBrush(&brush)?;
+-                } else {
+-                    self.backdrop.SetBrush(&c.CreateColorBrushWithColor(ui_color(p.solid))?)?;
++                    brush.SetSourceParameter(h!("behind"), behind)?;
++                    Ok(brush)
++                };
++                match frost() {
++                    Ok(brush) => self.backdrop.SetBrush(&brush)?,
++                    Err(_) => self.backdrop.SetBrush(behind)?,
+                 }
+             }
+             Backdrop::Wallpaper(b) => self.backdrop.SetBrush(b)?,
+             Backdrop::Solid => self.backdrop.SetBrush(&c.CreateColorBrushWithColor(ui_color(p.solid))?)?,
+         }
+         if let Some(f) = &*self.frost.borrow() {
+-            let live = matches!(s.backdrop, Backdrop::Live);
++            let live = matches!(s.backdrop, Backdrop::Live(_));
+             if live {
+                 let src = CompositionEffectSourceParameter::Create(h!("below"))?;
+                 let brush = c.CreateEffectFactory(&Effect::blur(src.cast::<IGraphicsEffectSource>()?, s.shadow_reach * 0.6))?.CreateBrush()?;
+diff --git a/crates/core/src/config.rs b/crates/core/src/config.rs
+index d0be9d1..f44b045 100644
+--- a/crates/core/src/config.rs
++++ b/crates/core/src/config.rs
+@@ -1082,6 +1082,14 @@ impl Default for General {
+     }
+ }
+ impl Look {
++    pub fn backdrop(&self, transparent: bool, contrast: bool, saving: bool, host: bool) -> Glass {
++        match self.glass {
++            _ if !transparent || contrast => Glass::Solid,
++            Glass::Live if saving || !host => Glass::Wallpaper,
++            mode => mode,
++        }
++    }
++
+     pub fn palette(&self, dark: bool, accent: Color) -> crate::color::Palette {
+         let mut pal = crate::color::Palette::new(dark, accent, self.tint);
+         if let Some(light) = self.light_tint.filter(|_| !dark) {
+@@ -1461,6 +1469,20 @@ impl Config {
+     }
+ }
+ 
++#[test]
++fn live_glass_requires_a_working_host_and_respects_windows_preferences() {
++    let mut look = Config::parse("[look]\nglass = 'live'\nlight_tint = 0.24\ntint = 0.68").look;
++    assert_eq!(look.backdrop(true, false, false, true), Glass::Live);
++    assert_eq!(look.backdrop(true, false, false, false), Glass::Wallpaper);
++    assert_eq!(look.backdrop(true, false, true, true), Glass::Wallpaper);
++    assert_eq!(look.backdrop(false, false, false, true), Glass::Solid);
++    assert_eq!(look.backdrop(true, true, false, true), Glass::Solid);
++    for mode in [Glass::Wallpaper, Glass::Solid] {
++        look.glass = mode;
++        assert_eq!(look.backdrop(true, false, false, true), mode);
++    }
++}
++
+ #[test]
+ fn light_tint_is_optional_and_only_affects_light_mode() {
+     let c = Config::parse("[look]\ntheme = 'auto'\nglass = 'live'\ntint = 0.68\nlight_tint = 0.24");
+diff --git a/crates/platform/src/util.rs b/crates/platform/src/util.rs
+index f053fd9..ac7fddd 100644
+--- a/crates/platform/src/util.rs
++++ b/crates/platform/src/util.rs
+@@ -3,7 +3,6 @@ use smooth_core::color::{rgb, Contrast};
+ use std::collections::HashMap;
+ use std::io::Read;
+ use std::path::{Path, PathBuf};
+-use std::sync::atomic::{AtomicBool, Ordering};
+ use std::sync::OnceLock;
+ use std::time::{SystemTime, UNIX_EPOCH};
+ use windows::core::*;
+@@ -131,13 +130,7 @@ pub fn build() -> u32 {
+     static BUILD: OnceLock<u32> = OnceLock::new();
+     *BUILD.get_or_init(|| reg_text(HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion", "CurrentBuildNumber").and_then(|s| s.parse().ok()).unwrap_or(0))
+ }
+-/// Whether glass can show the windows behind it. Windows 10 needs a call without documentation for that, see `see_behind`.
+-pub fn live_glass() -> bool {
+-    win11() || build() >= 19041 && !BLIND.load(Ordering::Relaxed)
+-}
+-/// Set when that call has failed.
+-static BLIND: AtomicBool = AtomicBool::new(false);
+-/// Let a new window of Windows 10 show what is behind it. Has to come before anything is drawn there. Says whether it worked.
++/// Windows 10 host backdrop policy, also usable if Windows 11 declines the DWM attribute.
+ pub fn see_behind(h: isize) -> bool {
+     #[repr(C)]
+     struct Accent {
+@@ -156,14 +149,11 @@ pub fn see_behind(h: isize) -> bool {
+     // WCA_ACCENT_POLICY and ACCENT_ENABLE_HOSTBACKDROP.
+     let mut accent = Accent { state: 5, flags: 0, colour: 0, animation: 0 };
+     let mut what = Attribute { which: 19, data: &mut accent, size: size_of::<Accent>() };
+-    let ok = !win11()
+-        && live_glass()
++    build() >= 19041
+         && unsafe {
+             let set = GetModuleHandleW(w!("user32.dll")).ok().and_then(|m| GetProcAddress(m, s!("SetWindowCompositionAttribute")));
+             set.is_some_and(|f| std::mem::transmute::<unsafe extern "system" fn() -> isize, Set>(f)(hwnd(h), &mut what).as_bool())
+-        };
+-    BLIND.store(!ok, Ordering::Relaxed);
+-    ok
++        }
+ }
+ pub fn reg_set_text(root: HKEY, path: &str, name: &str, value: &str) -> Result<()> {
+     let v: Vec<u16> = value.encode_utf16().chain([0]).collect();
+diff --git a/crates/shell/src/app.rs b/crates/shell/src/app.rs
+index 3a03daa..a1e4121 100644
+--- a/crates/shell/src/app.rs
++++ b/crates/shell/src/app.rs
+@@ -1961,24 +1961,20 @@ impl App {
+         }
+         self.tray_pictures();
+     }
+-    /// Without transparency in Windows there is nothing to blur, and a contrast theme wants a plain background.
+-    fn solid(&self) -> bool {
+-        !self.st.look.transparency || self.st.contrast.is_some() || self.st.cfg.look.glass == Glass::Solid
+-    }
+-    fn wallpaper_glass(&self) -> bool {
+-        self.st.cfg.look.glass == Glass::Wallpaper || (self.st.cfg.look.glass == Glass::Live && (!util::live_glass() || self.st.saving()))
++    fn backdrop(st: &State, s: &Overlay) -> Glass {
++        st.cfg.look.backdrop(st.look.transparency, st.contrast.is_some(), st.saving(), s.host_brush.is_some())
+     }
+     pub fn restyle(&mut self) {
+-        let solid = self.solid();
+-        let use_wall = self.wallpaper_glass();
+         for s in &mut self.screens {
+-            let wall = self.walls.get(&s.m.id).filter(|_| use_wall);
++            let mode = Self::backdrop(&self.st, s);
++            let wall = self.walls.get(&s.m.id).filter(|_| mode == Glass::Wallpaper);
++            let solid = mode == Glass::Solid || mode == Glass::Wallpaper && wall.is_none();
+             let _ = s.restyle(&self.st, self.motion, solid, wall);
+         }
+         self.dirty = topic::ALL;
+     }
+     pub fn wallpaper(&self) {
+-        let glass = self.wallpaper_glass();
++        let glass = self.screens.iter().any(|s| Self::backdrop(&self.st, s) == Glass::Wallpaper);
+         // The accent colour needs the main screen only.
+         let n = if glass || self.st.cfg.bar.zone(Island::Wallpaper).is_some() { self.screens.len() } else { 1 };
+         let v = self.screens.iter().take(n).map(|s| (s.m.id, s.m.x, s.m.y, s.m.w, s.m.h)).collect();
+diff --git a/crates/shell/src/overlay.rs b/crates/shell/src/overlay.rs
+index 7795417..b56edbc 100644
+--- a/crates/shell/src/overlay.rs
++++ b/crates/shell/src/overlay.rs
+@@ -214,6 +214,7 @@ pub struct Overlay {
+     pub scale: f32,
+     pub ctx: Ctx,
+     pub show: isize,
++    pub host_brush: Option<CompositionBackdropBrush>,
+     /// How much of the screen `show` covers, from the edge of the bar.
+     reach: i32,
+     pub edge: Edge,
+@@ -292,6 +293,7 @@ impl Overlay {
+     fn inside(gfx: &Rc<Gfx>, st: &State, m: &Monitor, show: isize, input: isize, covered: bool, game: bool) -> Result<Overlay> {
+         let (scale, edge) = (m.scale * st.cfg.general.size / 100.0, st.cfg.bar.edge);
+         let c = &gfx.compositor;
++        let enabled = win::enable_backdrop(show);
+         // Not the topmost layer: live pictures of windows go above it.
+         let target = unsafe { c.cast::<ICompositorDesktopInterop>()?.CreateDesktopWindowTarget(smooth_platform::util::hwnd(show), false)? };
+         let root = c.CreateContainerVisual()?;
+@@ -314,6 +316,7 @@ impl Overlay {
+             m: m.clone(),
+             scale,
+             show,
++            host_brush: enabled.then(|| c.CreateHostBackdropBrush().ok()).flatten(),
+             reach: if edge.upright() { m.w } else { m.h },
+             edge,
+             depth: layout::strip(st),
+@@ -429,7 +432,7 @@ impl Overlay {
+                 self.wall = Some(l);
+                 Backdrop::Wallpaper(brush)
+             }
+-            None => Backdrop::Live,
++            None => self.host_brush.clone().map_or(Backdrop::Solid, Backdrop::Live),
+         };
+         self.style = GlassStyle::new(&self.gfx, backdrop, self.scale, Self::shadow(st), self.edge.inward(-1.0))?;
+         self.feel(st)?;
+@@ -504,13 +507,13 @@ impl Overlay {
+     /// Live glass is blurred together with what lies around it, but only as far as there is glass in the same window. The
+     /// islands would get brighter or darker whenever something opens above them, so a point of it lies there at all times.
+     fn feel(&self, st: &State) -> Result<()> {
+-        let live = matches!(self.style.backdrop, Backdrop::Live) && self.side == Side::Here;
++        let live = self.side == Side::Here && matches!(self.style.backdrop, Backdrop::Live(_));
+         if live {
+             let (all, off) = (self.whole_screen(), (layout::strip(st) + REACH - 2.0) * self.scale);
+             let r = self.edge.place(all, Seat { at: self.edge.turn(all).0 / 2.0, off, ..Default::default() });
+             self.feeler.SetOffset(Vector3 { X: r.x.round(), Y: r.y.round(), Z: 0.0 })?;
+-            if let (Err(_), Ok(b)) = (self.feeler.Brush(), self.gfx.compositor.CreateHostBackdropBrush()) {
+-                self.feeler.SetBrush(&b)?;
++            if let (Err(_), Backdrop::Live(b)) = (self.feeler.Brush(), &self.style.backdrop) {
++                self.feeler.SetBrush(b)?;
+             }
+         }
+         self.feeler.SetIsVisible(live)
+@@ -1429,7 +1432,7 @@ impl Overlay {
+ 
+     /// What was open is gone, but the blur of the islands may still be the one from before.
+     fn freshen(&self) {
+-        if matches!(self.style.backdrop, Backdrop::Live) {
++        if matches!(self.style.backdrop, Backdrop::Live(_)) {
+             for (_, s) in &self.bar {
+                 let _ = s.glass.freshen();
+             }
+diff --git a/crates/shell/src/win.rs b/crates/shell/src/win.rs
+index f115b91..b4696fe 100644
+--- a/crates/shell/src/win.rs
++++ b/crates/shell/src/win.rs
+@@ -511,10 +511,6 @@ pub fn pair(x: i32, y: i32, w: i32, h: i32) -> Result<(isize, isize)> {
+         let hi = GetModuleHandleW(None)?;
+         let common = WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST;
+         let show = CreateWindowExW(common | WS_EX_TRANSPARENT | WS_EX_LAYERED, CLASS, w!(""), WS_POPUP, x, y, w, h, None, None, Some(hi.into()), None)?;
+-        // On Windows 10 this would take the blur away again.
+-        if !smooth_platform::util::see_behind(id(show)) {
+-            let _ = SetLayeredWindowAttributes(show, COLORREF(0), 255, LWA_ALPHA);
+-        }
+         // From Explorer, see `host`.
+         let _ = ChangeWindowMessageFilterEx(show, STRIP, MSGFLT_ALLOW, None);
+         let input = CreateWindowExW(common, CLASS, &HSTRING::from(smooth_core::APP), WS_POPUP, x, y, 1, 1, None, None, Some(hi.into()), None).inspect_err(|_| destroy(id(show)))?;
+@@ -525,13 +521,33 @@ pub fn pair(x: i32, y: i32, w: i32, h: i32) -> Result<(isize, isize)> {
+             let _ = SetPropW(h, w!("NonRudeHWND"), Some(HANDLE(1 as _)));
+             let on = BOOL(1);
+             use windows::Win32::Graphics::Dwm::*;
+-            let _ = DwmSetWindowAttribute(h, DWMWA_USE_HOSTBACKDROPBRUSH, &on as *const _ as _, 4);
+             // Neither shows up in Win+Tab, and "show desktop" leaves them alone.
+             let _ = DwmSetWindowAttribute(h, DWMWA_EXCLUDED_FROM_PEEK, &on as *const _ as _, 4);
+         }
+         Ok((id(show), id(input)))
+     }
+ }
++/// Only the visible window hosts composition. Check the actual DWM result for each
++/// new HWND rather than assuming every Windows 11 display supports host backdrops.
++pub fn enable_backdrop(show: isize) -> bool {
++    use windows::Win32::Graphics::Dwm::*;
++    unsafe {
++        let h = hwnd(show);
++        let on = BOOL(1);
++        if smooth_platform::util::win11() {
++            let _ = SetLayeredWindowAttributes(h, COLORREF(0), 255, LWA_ALPHA);
++            if DwmSetWindowAttribute(h, DWMWA_USE_HOSTBACKDROPBRUSH, &on as *const _ as _, 4).is_ok() {
++                return true;
++            }
++        }
++        // Setting layered alpha after the alternate policy cancels its blur.
++        if smooth_platform::util::see_behind(show) {
++            return true;
++        }
++        let _ = SetLayeredWindowAttributes(h, COLORREF(0), 255, LWA_ALPHA);
++        false
++    }
++}
+ fn takes_front(h: HWND) -> bool {
+     unsafe { GetWindowLongW(h, GWL_EXSTYLE) as u32 & WS_EX_NOACTIVATE.0 == 0 }
+ }

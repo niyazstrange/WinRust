@@ -6,6 +6,18 @@ pub(crate) fn selected_by_default(name: &str, installed: bool) -> bool {
     name != RUST_EXPLORER || installed
 }
 
+/// Which shell launch, if any, should wait until the last install step?
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum ShellStep { Immediate, Bar, Desktop }
+
+pub(crate) fn shell_step(name: &str, installed: bool, pending: bool, smooth: impl FnOnce() -> bool) -> ShellStep {
+    match name {
+        "topbar" if !installed && smooth() => ShellStep::Bar,
+        RUST_EXPLORER if !installed && pending => ShellStep::Desktop,
+        _ => ShellStep::Immediate,
+    }
+}
+
 /// Resolve explicit names and "all" in installer table order, regardless of the argument order.
 pub(crate) fn install_order<'a, I: Iterator<Item = usize>>(
     names: &[&'a str],
@@ -100,6 +112,18 @@ pub(crate) fn preselected(name: &str, installed: bool, fresh: bool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_new_shell_components_wait_for_batch_completion() {
+        use ShellStep::*;
+        assert_eq!(shell_step("topbar", false, false, || true), Bar);
+        assert_eq!(shell_step("topbar", false, false, || false), Immediate);
+        assert_eq!(shell_step("topbar", true, false, || true), Immediate);
+        assert_eq!(shell_step(RUST_EXPLORER, false, true, || true), Desktop);
+        assert_eq!(shell_step(RUST_EXPLORER, false, false, || true), Immediate);
+        assert_eq!(shell_step(RUST_EXPLORER, true, true, || true), Immediate);
+        assert_eq!(shell_step("rust-explorer-app", false, true, || true), Immediate);
+    }
 
     #[test]
     fn install_order_expands_defaults_and_deduplicates_in_table_order() {

@@ -2,6 +2,9 @@
 use super::*;
 use std::cell::RefCell;
 
+// Cached by refresh() so repainting the bar never reads the mode file.
+pub(crate) static SMOOTH_SELECTED: AtomicBool = AtomicBool::new(false);
+
 // clickable things
 pub(crate) const ID_MAIN: usize = 0; // the primary button of the page
 pub(crate) const ID_ROLLBACK: usize = 1;

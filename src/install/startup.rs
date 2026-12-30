@@ -1,0 +1,50 @@
+//! Only the first Smooth installation waits for the rest of the batch. An update
+//! or a mode switch must replace a running bar immediately.
+use super::*;
+
+pub(crate) fn install_plugin(i: usize) -> Result<String, String> {
+    let mut startup = ShellStartup::default();
+    let result = install_step(i, &mut startup);
+    startup.finish();
+    result
+}
+
+#[derive(Default)]
+pub(crate) struct ShellStartup {
+    // Some means setup succeeded. The bool records whether the logon task exists.
+    smooth: Option<bool>,
+    overlay: Option<bool>,
+}
+
+impl ShellStartup {
+    pub(super) fn install(&mut self, name: &str, installed: bool, normal: fn() -> Result<(), String>) -> Result<(), String> {
+        match shell_step(name, installed, self.smooth.is_some(), use_smooth) {
+            ShellStep::Bar => self.smooth = Some(prepare_smooth()?),
+            // rs-shell starts the active bar itself. Keep Windows Explorer in charge
+            // until both the replacement desktop and the rest of the batch are ready.
+            ShellStep::Desktop => {
+                self.overlay = rx_setup()?;
+                if self.overlay.is_some() {
+                    sync_smooth_explorer_pin(false);
+                }
+            }
+            ShellStep::Immediate => normal()?,
+        }
+        Ok(())
+    }
+
+    pub(crate) fn finish(self) {
+        if let Some(task) = self.smooth {
+            start_smooth(task);
+        }
+        if let Some(task) = self.overlay {
+            start_overlay(task);
+        }
+    }
+}
+
+pub(super) fn start_overlay(task: bool) {
+    if !(task && crate::task::run("rs-overlay").is_ok()) {
+        let _ = winrust_common::launch::executable_args(&rx_dir().join("rs-shell.exe"), &["--overlay"]);
+    }
+}

@@ -261,7 +261,8 @@ pub(crate) unsafe fn taskbar(ui: &Ui, i: usize, s: &State, hover: Option<usize>,
         ui.shape([b[0], b[1], b[2], b[1] + 3.0], 0.0, argb(rgb(255, 255, 255), 90 + (165.0 * pulse()) as u8));
     }
     ui.text_in(mark(&l), [14.0, b[1], 32.0, b[3]], 12.0, 400, fg, DT_CENTER | DT_VCENTER | DT_SINGLELINE, icons);
-    let name = format!("{} · {}", PLUGINS[i].title.get(), if l.on { "WinRust" } else { "Windows" });
+    let bar = if !l.on { "Windows" } else if SMOOTH_SELECTED.load(Relaxed) { "Smooth" } else { "WinRust" };
+    let name = format!("{} · {bar}", PLUGINS[i].title.get());
     ui.text(&name, [40.0, b[1] + 4.0, 380.0, b[1] + 24.0], 12.5, 600, fg, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
     let info = plugin_info("topbar", keep_ws);
     ui.text(info.sub, [40.0, b[1] + 23.0, 380.0, b[3] - 4.0], 10.5, 400, if l.on { SUB_ON } else { INK_MUTED }, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);

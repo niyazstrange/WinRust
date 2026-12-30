@@ -100,10 +100,11 @@ pub(crate) fn apply(h: isize) -> Result<String, String> {
 pub(crate) fn apply_steps(h: isize, steps: Vec<(usize, bool)>, update: bool) -> Result<String, String> {
     *STEPS.lock().unwrap() = steps.clone();
     let (mut added, mut removed, mut failed, mut warned) = (Vec::new(), Vec::new(), Vec::new(), false);
+    let mut startup = ShellStartup::default();
     for (i, install) in steps {
         JOB.store(i, Relaxed);
         unsafe { InvalidateRect(h as HWND, null(), 0) };
-        let r = if install { install_plugin(i) } else { uninstall_plugin(i) };
+        let r = if install { install_step(i, &mut startup) } else { uninstall_plugin(i) };
         match r {
             Ok(_) => {
                 warned |= !WARN.lock().unwrap().is_empty(); // each step clears the list first
@@ -119,6 +120,7 @@ pub(crate) fn apply_steps(h: isize, steps: Vec<(usize, bool)>, update: bool) -> 
         wt_sync_installed_from_disk();
     }
     STEPS.lock().unwrap().clear();
+    startup.finish();
     let mut done = vec![];
     if !added.is_empty() {
         done.push(format!("{} {}", if update { t!("Обновлено:", "Updated:", ar: "المحدّثة:", ja: "更新:", pt: "Atualizados:", zh: "已更新：", es: "Actualizado:", de: "Aktualisiert:", fr: "Mis à jour :", tr: "Güncellendi:", tw: "已更新：", uk: "Оновлено:", pl: "Zaktualizowano:") } else { t!("Установлено:", "Installed:", ar: "المثبّتة:", ja: "インストール:", pt: "Instalados:", zh: "已安装：", es: "Instalado:", de: "Installiert:", fr: "Installé :", tr: "Yüklendi:", tw: "已安裝：", uk: "Установлено:", pl: "Zainstalowano:") }, added.join(", ")));
