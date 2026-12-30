@@ -13,6 +13,8 @@ mod sid;
 mod smooth;
 mod smooth_cfg;
 mod smooth_pins;
+mod startup;
+pub(crate) use startup::{ShellStartup, install_plugin};
 mod stage;
 mod stage_dir;
 mod sweep;
@@ -142,7 +144,7 @@ pub(crate) fn require_admin() -> Result<(), String> {
 }
 
 // Shared by the window and the command line, so both do exactly the same thing.
-pub(crate) fn install_plugin(i: usize) -> Result<String, String> {
+pub(crate) fn install_step(i: usize, startup: &mut ShellStartup) -> Result<String, String> {
     let p = &PLUGINS[i];
     let (inst, uninst) = p.actions.ok_or(t!("установка недоступна", "installation is not available", ar: "التثبيت غير متوفر", ja: "インストールは利用できません", pt: "a instalação não está disponível", zh: "安装不可用", es: "la instalación no está disponible", de: "Installation nicht verfügbar", fr: "l’installation n’est pas disponible", tr: "yükleme maalesef mevcut değil", tw: "安裝功能無法使用", uk: "установлення недоступне", pl: "instalacja jest niedostępna"))?;
     require_admin()?;
@@ -154,7 +156,7 @@ pub(crate) fn install_plugin(i: usize) -> Result<String, String> {
     if !POINT.swap(true, Relaxed) {
         soft(t!("точка восстановления не создана", "restore point was not created", ar: "لم تُنشأ نقطة استعادة", ja: "復元ポイントを作成できませんでした", pt: "o ponto de restauração não foi criado", zh: "未创建还原点", es: "no se creó el punto de restauración", de: "Wiederherstellungspunkt wurde nicht erstellt", fr: "le point de restauration n’a pas été créé", tr: "geri yükleme noktası oluşturulmadı", tw: "未建立還原點", uk: "точку відновлення не створено", pl: "nie utworzono punktu przywracania"), checkpoint());
     }
-    if let Err(e) = inst() {
+    if let Err(e) = startup.install(p.name, was, inst) {
         log(&tf!("{}: ОШИБКА {e}", "{}: ERROR {e}", ar: "{}: خطأ {e}", ja: "{}: エラー {e}", pt: "{}: ERRO {e}", zh: "{}：错误 {e}", es: "{}: ERROR {e}", de: "{}: FEHLER {e}", fr: "{} : ERREUR {e}", tr: "{}: HATA {e}", tw: "{}：錯誤 {e}", uk: "{}: ПОМИЛКА {e}", pl: "{}: BŁĄD {e}", p.name));
         if was {
             return Err(e);

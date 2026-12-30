@@ -183,6 +183,12 @@ fn stop_classic_bar() {
 
 /// Installs `smooth.exe` (unelevated logon task; Run key fallback) alongside dormant `topbar.exe` fallback.
 pub(crate) fn smooth_install() -> Result<(), String> {
+    start_smooth(prepare_smooth()?);
+    Ok(())
+}
+
+/// Register logon during the journalled step, but leave first launch to the batch.
+pub(super) fn prepare_smooth() -> Result<bool, String> {
     with_payload(&["smooth.exe", "topbar.exe", "rs-du.exe"], |d| {
         fs::create_dir_all(bar_dir()).map_err(|e| e.to_string())?;
         stop_classic_bar();
@@ -197,7 +203,8 @@ pub(crate) fn smooth_install() -> Result<(), String> {
         sync_smooth_explorer_pin(false);
         disable_smooth_updates();
         // Smooth is designed to run unelevated (no admin rights needed, drag-and-drop works across normal apps).
-        if user_task("smooth", &dst, "", false, crate::task::When::Logon).is_ok() && crate::task::run("smooth").is_ok() {
+        let task = user_task("smooth", &dst, "", false, crate::task::When::Logon).is_ok();
+        if task {
             let _ = run("reg", &["delete", RUN_KEY, "/v", "smooth", "/f"]);
         } else {
             WARN.lock().unwrap().push(t!(
@@ -209,7 +216,6 @@ pub(crate) fn smooth_install() -> Result<(), String> {
                 es: "no se creó la tarea smooth: se inicia mediante Run"
             ).into());
             run("reg", &["add", RUN_KEY, "/v", "smooth", "/t", "REG_SZ", "/d", &format!("\"{}\"", dst.display()), "/f"])?;
-            let _ = winrust_common::launch::executable_args(&dst, &[]);
         }
         soft(t!(
             "профиль PowerShell не записан",
@@ -225,6 +231,20 @@ pub(crate) fn smooth_install() -> Result<(), String> {
             tw: "未寫入 PowerShell 設定檔",
             uk: "профіль PowerShell не записано"
         ), profile_install());
-        Ok(())
+        Ok(task)
     })
+}
+
+pub(super) fn start_smooth(task: bool) {
+    if task && crate::task::run("smooth").is_ok() {
+        return;
+    }
+    let dst = smooth_exe();
+    if task {
+        // Registration succeeded but Task Scheduler refused to start the bar.
+        soft("smooth Run", run("reg", &["add", RUN_KEY, "/v", "smooth", "/t", "REG_SZ", "/d", &format!("\"{}\"", dst.display()), "/f"]));
+    }
+    if !winrust_common::launch::executable_args(&dst, &[]) {
+        log("smooth: interactive launch failed, logon startup remains registered");
+    }
 }

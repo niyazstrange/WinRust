@@ -240,6 +240,7 @@ static INSTALLED: [AtomicBool; PLUGINS.len()] = [const { AtomicBool::new(false) 
 /// Installed components whose files differ from the copies this installer carries: the Update page offers only these (#1411).
 static STALE: [AtomicBool; PLUGINS.len()] = [const { AtomicBool::new(false) }; PLUGINS.len()];
 fn refresh() {
+    SMOOTH_SELECTED.store(use_smooth(), Relaxed);
     let mut check = update::StaleCheck::new();
     for ((p, f), stale) in PLUGINS.iter().zip(&INSTALLED).zip(&STALE) {
         let on = (p.installed)();

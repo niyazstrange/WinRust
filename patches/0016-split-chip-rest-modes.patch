@@ -1,0 +1,169 @@
+diff --git a/crates/shell/src/views/bar/split.rs b/crates/shell/src/views/bar/split.rs
+index 11245cb..bacd5e9 100644
+--- a/crates/shell/src/views/bar/split.rs
++++ b/crates/shell/src/views/bar/split.rs
+@@ -8,62 +8,120 @@ pub(super) fn visible(st: &State, monitor: isize) -> bool {
+ pub(super) fn row(f: &mut Flow, st: &State, ctx: Ctx) {
+     let (day, c) = (st.today(), f.c);
+     let time = st.clock(minutes(st.now));
+-    let date = format!("{} {}", smooth_core::i18n::weekday_short(day.weekday()), day.d);
++    let track = st.music().filter(|t| t.playing);
++    let mode = st.cfg.pill.at_rest;
++    let weather = st.weather.as_ref().filter(|_| track.is_none() && mode == AtRest::Weather);
++    let volume = st.pill(ctx.monitor) == Pill::Volume;
++    // Smooth falls back to the full date while waiting for weather. Show it only once.
++    let date_left = track.is_none() && (mode == AtRest::Date || mode == AtRest::Weather && weather.is_none());
++    let date = if date_left && !volume { None } else { Some(format!("{} {}", smooth_core::i18n::weekday_short(day.weekday()), day.d)) };
++    let label = match (track, weather, mode) {
++        (Some(t), _, _) if t.title.is_empty() => t.app.clone(),
++        (Some(t), _, _) => t.title.clone(),
++        (_, Some(w), _) => format!("{}  {}", degrees(st, w.temp), super::super::widgets::sky_name(w.sky)),
++        (_, _, AtRest::Dot | AtRest::Nothing) => String::new(),
++        _ => resting(st),
++    };
+     let measure = |s: &str, size, weight| f.sh.measure(s, size, weight, None).0.ceil() + 1.0;
+     // DirectWrite uses tabular figures. Reserve both hour digits for the entire day.
+     let time_w = measure(&time, 13.0, 600).max(measure(&st.clock(12 * 60), 13.0, 600));
+-    let chip_w = time_w + 14.0 + measure(&date, 12.5, 400) + 20.0;
+-    let track = st.track.as_ref().filter(|t| t.playing);
+-    let label = match track {
+-        Some(t) if t.title.is_empty() => t.app.clone(),
+-        Some(t) => t.title.clone(),
+-        None => greeting(st),
+-    };
+-    // Keep the row steady during volume feedback. Only the left label can elide.
+-    let inset = if track.is_some() { 40.0 } else { 25.0 };
++    let chip_w = time_w + date.as_ref().map_or(0.0, |d| 14.0 + measure(d, 12.5, 400)) + 20.0;
++    let inset = if track.is_some() { 40.0 } else if weather.is_some() { 34.0 } else { 25.0 };
+     let max = (ctx.w * 0.48 - chip_w - 5.0).clamp(96.0, 242.0);
+-    let width = (inset + measure(&label, 13.0, 600) + 11.0).clamp(96.0, max);
+-    f.add(width, |ui, r| {
+-        let mut text = r;
+-        let detail = if st.pill(ctx.monitor) == Pill::Volume {
+-            let level = percent(if st.sound.muted { 0.0 } else { st.sound.volume });
+-            let mut readout = r.center(78.0, 28.0);
+-            ui.p.icon(volume_glyph(st), readout.cut_left(22.0), 16.0, c.text);
+-            ui.center(&level, readout, 14.0, 600, c.text);
+-            level
+-        } else {
+-            let lead = text.cut_left(inset);
+-            if let Some(t) = track {
+-                let cover = lead.center(26.0, 26.0);
+-                if let Some(k) = &st.cover {
+-                    ui.p.image(&k.1, cover, 7.0, 1.0);
++    let width = match mode {
++        AtRest::Nothing if track.is_none() && !volume => 0.0,
++        AtRest::Dot if track.is_none() && !volume => 34.0,
++        _ => (inset + measure(&label, 13.0, 600) + 11.0).clamp(96.0, max),
++    };
++    if width > 0.0 {
++        f.add(width, |ui, r| {
++            let mut text = r;
++            let detail = if volume {
++                let level = percent(if st.sound.muted { 0.0 } else { st.sound.volume });
++                let mut readout = r.center(78.0, 28.0);
++                ui.p.icon(volume_glyph(st), readout.cut_left(22.0), 16.0, c.text);
++                ui.center(&level, readout, 14.0, 600, c.text);
++                level
++            } else if mode == AtRest::Dot && track.is_none() {
++                ui.p.circle(r.cx(), r.cy(), 3.5, c.accent);
++                label
++            } else {
++                let lead = text.cut_left(inset);
++                if let Some(t) = track {
++                    let cover = lead.center(26.0, 26.0);
++                    if let Some(k) = &st.cover {
++                        ui.p.image(&k.1, cover, 7.0, 1.0);
++                    } else {
++                        ui.picture(&IconRef::App(t.app.clone()), cover);
++                    }
++                } else if let Some(w) = weather {
++                    ui.center(sky_glyph(w.sky, w.day), lead, 16.0, 400, c.text);
+                 } else {
+-                    ui.picture(&IconRef::App(t.app.clone()), cover);
++                    ui.p.circle(lead.right() - 10.0, lead.cy(), 3.5, c.accent);
+                 }
+-            } else {
+-                ui.p.circle(lead.right() - 10.0, lead.cy(), 3.5, c.accent);
+-            }
+-            text.cut_right(11.0);
+-            ui.text(&label, text, 13.0, 600, c.text);
+-            label
+-        };
+-        let s = ui.spot(r, tr("Home"), 16.0, Act::Toggle(What::Home));
+-        s.alt = Act::Open(What::Menu(Menu::Bar));
+-        s.detail = detail;
+-        s.media_preview = track.is_some();
+-    });
+-    f.add(chip_w + 5.0, |ui, r| {
+-        let chip = rect(r.x, r.y + 5.0, chip_w, r.h - 10.0);
++                text.cut_right(11.0);
++                ui.text(&label, text, 13.0, 600, c.text);
++                label
++            };
++            let s = ui.spot(r, tr("Home"), 16.0, Act::Toggle(What::Home));
++            s.alt = Act::Open(What::Menu(Menu::Bar));
++            s.detail = detail;
++            s.media_preview = track.is_some() && !volume;
++        });
++    }
++    // Nothing leaves just the clock, with the same padding on both sides.
++    let pad = if width == 0.0 { 5.0 } else { 0.0 };
++    f.add(pad + chip_w + 5.0, |ui, r| {
++        let chip = rect(r.x + pad, r.y + 5.0, chip_w, r.h - 10.0);
+         let radius = chip.h / 2.0;
+         ui.p.fill(chip, radius, Color::WHITE.alpha(if c.dark { 0.11 } else { 0.48 }));
+         ui.p.stroke(chip, radius, 1.0, c.text.alpha(if c.dark { 0.20 } else { 0.14 }));
+         let mut row = chip.inset(10.0, 0.0);
+         ui.right(&time, row.cut_left(time_w), 13.0, 600, c.text);
+-        ui.center("·", row.cut_left(14.0), 14.0, 600, c.dim);
+-        ui.text(&date, row, 12.5, 400, c.dim);
+-        // Calendar lives inside Home. Keep the full outer edge clickable.
++        if let Some(date) = date {
++            ui.center("·", row.cut_left(14.0), 14.0, 600, c.dim);
++            ui.text(&date, row, 12.5, 400, c.dim);
++        }
+         let s = ui.spot(r, tr("Date and time"), radius, Act::Toggle(What::Home));
+         s.alt = Act::Open(What::Menu(Menu::Bar));
+-        s.detail = format!("{}, {time}", smooth_core::i18n::long_date(day));
++        s.detail = if date_left && !volume { time } else { format!("{}, {time}", smooth_core::i18n::long_date(day)) };
+     });
+ }
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use crate::ui::tests::{screen, state, Easel};
++
++    #[test]
++    fn rest_modes_keep_the_clock_without_repeating_the_date() {
++        let mut st = state();
++        st.cfg.bar.split_chip = true;
++        let easel = Easel::new();
++        let ctx = screen(1080.0);
++        let draw = |st: &State| easel.draw(st, ctx, (480.0, H), |ui| super::super::draw(ui, Island::Pill)).spots;
++        st.cfg.pill.words = "  Good day  ".into();
++        for mode in [AtRest::Greeting, AtRest::Words, AtRest::Date, AtRest::Weather, AtRest::Dot, AtRest::Nothing] {
++            st.cfg.pill.at_rest = mode;
++            let spots = draw(&st);
++            assert_eq!(spots.len(), if mode == AtRest::Nothing { 1 } else { 2 });
++            let clock = spots.last().unwrap();
++            assert!(!clock.media_preview);
++            assert!(matches!(clock.act, Act::Toggle(What::Home)));
++            if matches!(mode, AtRest::Date | AtRest::Weather) {
++                assert_eq!(clock.detail, st.clock(minutes(st.now)));
++                assert_eq!(spots[0].detail, resting(&st));
++            } else if mode == AtRest::Words {
++                assert_eq!(spots[0].detail, "Good day");
++            } else if mode == AtRest::Dot {
++                assert!(spots[0].detail.is_empty());
++            }
++        }
++        st.cfg.pill.at_rest = AtRest::Weather;
++        st.weather = Some(smooth_core::feeds::Weather {
++            at: (st.today(), 0), temp: 17.0, feels: 15.0, wind: 1.0, humidity: 50.0, sky: Sky::Partly,
++            day: true, air: None, hours: vec![], days: vec![],
++        });
++        assert!(draw(&st)[0].detail.contains(&degrees(&st, 17.0)));
++    }
++}

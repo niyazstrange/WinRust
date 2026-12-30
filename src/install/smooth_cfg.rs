@@ -166,6 +166,18 @@ mod tests {
     }
 
     #[test]
+    fn upgrades_keep_explicit_backdrop_and_power_choices() {
+        for glass in ["solid", "wallpaper", "live"] {
+            let look = format!("[look]\nglass = '{glass}'\nsaving = 'always'\ntheme = 'light'\ntint = 0.42\nlight_tint = 0.31\n");
+            let got = smooth_defaults(&format!("[general]\nupdates = true\n{look}"), true);
+            assert!(got.contains(&look));
+            assert!(has_general_updates_false(&got));
+            assert!(got.contains("[search]\nfiles = true"));
+            assert_eq!(smooth_defaults(&got, true), got);
+        }
+    }
+
+    #[test]
     fn empty_file_gets_general_updates_false() {
         let got = disable_updates_toml("");
         assert_eq!(got, "[general]\nupdates = false\n");

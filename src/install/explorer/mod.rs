@@ -98,13 +98,22 @@ fn mismatched_exports_msg() -> String {
 }
 
 pub(crate) fn rx_install() -> Result<(), String> {
+    if let Some(task) = rx_setup()? {
+        super::startup::start_overlay(task);
+        sync_smooth_explorer_pin(true);
+    }
+    Ok(())
+}
+
+/// None when policy leaves Explorer in charge. Otherwise return the logon task status.
+pub(super) fn rx_setup() -> Result<Option<bool>, String> {
     // Honor a GPO-pinned shell: do not replace Explorer when an administrator has set a custom user interface.
     if winrust_common::policy::shell_is_gpo_managed(&winrust_common::policy::read_shell_policy()) {
         WARN.lock().unwrap().push(t!(
             "оболочка задана политикой (GPO): замена Explorer пропущена",
             "the shell is set by policy (GPO): replacing Explorer was skipped", ar: "الصدفة مضبوطة بالنهج (GPO): تم تخطي استبدال مستكشف الملفات", ja: "シェルはポリシー (GPO) で設定されています: Explorer の置き換えをスキップしました", pt: "o shell é definido por política (GPO): a substituição do Explorer foi ignorada", zh: "shell 由策略 (GPO) 设置：已跳过替换 Explorer", es: "el shell está definido por una política (GPO): se omitió la sustitución del Explorador", de: "die Shell ist durch eine Richtlinie (GPO) festgelegt: das Ersetzen des Explorers wurde übersprungen", fr: "l’interpréteur est défini par une stratégie (GPO) : le remplacement de l’Explorateur a été ignoré", tr: "kabuk bir ilke (GPO) tarafından ayarlanmış: Explorer'ın değiştirilmesi atlandı", tw: "殼層由原則 (GPO) 設定：已跳過取代檔案總管", uk: "оболонку задано політикою (GPO): заміну Провідника пропущено", pl: "powłokę określają zasady (GPO): pominięto zastąpienie Eksploratora"
         ).into());
-        return Ok(());
+        return Ok(None);
     }
     if !bar_installed() {
         return Err(t!("сначала установите topbar: без него после отключения Explorer не будет панели", "install topbar first: without it there will be no bar after Explorer is disabled", ar: "ثبّت topbar أولًا: فبدونه لن يكون هناك شريط بعد تعطيل مستكشف الملفات", ja: "先に topbar をインストールしてください。ないとエクスプローラーを無効にした後にバーがなくなります", pt: "instale a topbar primeiro: sem ela não haverá barra depois que o Explorer for desativado", zh: "请先安装 topbar：否则禁用 Explorer 后将没有任务栏", es: "instala primero la topbar: sin ella no habrá barra cuando se desactive el Explorador", de: "Installieren Sie zuerst topbar: Ohne topbar gibt es nach dem Deaktivieren des Explorers keine Leiste", fr: "installez d’abord topbar : sans lui, aucune barre ne sera disponible après la désactivation de l’Explorateur", tr: "önce üst çubuğu yükleyin: Bu yükleme olmazsa, Explorer devre dışı bırakıldıktan sonra çubuğa veda etmeniz gerekecek", tw: "請先安裝 topbar：否則停用檔案總管後將沒有工作列", uk: "спочатку встановіть topbar: без неї після вимкнення Провідника не буде панелі", pl: "najpierw zainstaluj topbar: bez niego po wyłączeniu Eksploratora nie będzie paska").into());
@@ -198,11 +207,7 @@ pub(crate) fn rx_install() -> Result<(), String> {
         let lnk = rx_lnk();
         let _ = fs::create_dir_all(lnk.parent().unwrap());
         soft(t!("overlay не запущен сейчас: он стартует при следующем входе", "overlay is not running now: it starts at the next logon", ar: "التراكب لا يعمل الآن: سيبدأ عند تسجيل الدخول التالي", ja: "オーバーレイは現在動作していません: 次回のログオン時に起動します", pt: "o overlay não está em execução agora: ele inicia no próximo logon", zh: "rs-overlay 当前未运行：它会在下次登录时启动", es: "el overlay no está en marcha ahora: se iniciará en el próximo inicio de sesión", de: "overlay läuft derzeit nicht: Es startet bei der nächsten Anmeldung", fr: "la surcouche n’est pas active pour le moment : elle démarrera à la prochaine ouverture de session", tr: "Arayüz şuan çalışmıyor:bir sonraki açışında belki gözükür", tw: "overlay 目前未執行：它將在下次登入時啟動", uk: "overlay зараз не запущено: він стартує під час наступного входу", pl: "nakładka teraz nie działa: uruchomi się przy następnym logowaniu"), shortcut(&lnk, &sh, "--overlay"));
-        if !(task_ok && crate::task::run("rs-overlay").is_ok()) {
-            let _ = winrust_common::launch::executable_args(&sh, &["--overlay"]);
-        }
-        sync_smooth_explorer_pin(true);
-        Ok(())
+        Ok(Some(task_ok))
     });
     // An update that failed after the overlay was stopped (the antivirus took the new rs-shell.exe, a registry write was
     // denied): start the installed one again instead of leaving the session without its desktop until the next sign-in.
