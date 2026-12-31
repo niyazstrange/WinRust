@@ -268,7 +268,7 @@ pub(crate) unsafe fn paint_chrome(hwnd: HWND) {
     CRUMBS.set(crumbs);
 
     fill(dc, rc(0, cr.bottom - 1, cr.right, cr.bottom), pal().line, 0); // hairline under the chrome
-    crate::frost::present(wdc, dc, cr, pal().bg, pill());
+    FRAME.with(|f| f.show(wdc, &cr));
     SelectObject(dc, of);
     if BUSY.get() { winrust_common::frames::next(hwnd, 4); } else { KillTimer(hwnd, 4); }
     EndPaint(hwnd, &ps);

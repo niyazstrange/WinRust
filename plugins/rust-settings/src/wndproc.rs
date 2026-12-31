@@ -30,11 +30,6 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
             }
             _ => {}
         }
-        if matches!(msg, WM_SETTINGCHANGE | WM_THEMECHANGED | WM_DWMCOLORIZATIONCOLORCHANGED)
-            && (draw::frost::refresh() | winrust_common::style::refresh_windows_look()) {
-            frame(hwnd);
-            InvalidateRect(hwnd, null(), 0);
-        }
         if let Some(r) = mini::message(hwnd, msg, wp, lp) { return r; }
         if let Some(r) = chrome::message(hwnd, msg, wp, lp) {
             return r;
@@ -45,14 +40,25 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
     }
 }
 
-mod appearance;
-mod damage;
-use damage::quiet;
+// A read-only probe between the wheel and WM_PAINT must not evict the rows or the retained frame.
+fn quiet(msg: u32, wp: WPARAM) -> bool {
+    matches!(msg, WM_NULL | WM_GETTEXT | WM_GETTEXTLENGTH | WM_GETICON | WM_PRINT | WM_PRINTCLIENT |
+        WM_PAINT | WM_ERASEBKGND | WM_MOUSEMOVE | WM_MOUSELEAVE | WM_MOUSEWHEEL | WM_SETCURSOR |
+        WM_CTLCOLOREDIT | frame::WM_ANIM_TICK) || (msg == WM_TIMER && (wp == 4 || wp == FILL_TIMER))
+}
 
 unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
         if msg == winrust_common::style::msg() {
-            appearance::reload(hwnd);
+            winrust_common::style::reload(); // the style or UI font changed: repaint in it
+            glass::reload_aurora();
+            frame(hwnd);
+            winrust_common::icons::apply(hwnd, 1);
+            if look::colors::sync() | look::caelestia::sync() {
+                clamp_scroll(hwnd, 0);
+                fx::FX.with_borrow_mut(|f| f.jump());
+            }
+            sync_ui_font_row(hwnd);
             return 0;
         }
         if msg == winrust_common::shortcuts::msg() {
@@ -287,6 +293,22 @@ unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 0
             }
             _ => DefWindowProcW(hwnd, msg, wp, lp),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn probes_preserve_the_frame_but_data_and_layout_changes_do_not() {
+        for msg in [WM_MOUSEWHEEL, WM_GETTEXT, WM_GETTEXTLENGTH, WM_NULL, WM_GETICON,
+                    WM_PRINT, WM_PRINTCLIENT, WM_PAINT, frame::WM_ANIM_TICK] {
+            assert!(quiet(msg, 0));
+        }
+        for msg in [WM_COMMAND, WM_SIZE, WM_SETTINGCHANGE, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_TIMER] {
+            assert!(!quiet(msg, 2));
         }
     }
 }

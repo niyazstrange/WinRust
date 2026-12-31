@@ -2,8 +2,6 @@
 //! (split out of main.rs; shares its items through `super::*`).
 
 use super::*;
-#[path = "../../../frost/mod.rs"]
-pub(crate) mod frost;
 
 /// `a` -> `b` by `t` (0..1), per channel.
 pub(super) fn mix(a: u32, b: u32, t: f32) -> u32 {
@@ -60,23 +58,7 @@ pub(super) fn theme() -> Theme {
             fg: p.text, dim: p.dim, off: mix(p.bg, p.text, 0.24), square: s.square(), glass: false, light: false,
         };
     }
-    if automatic() {
-        let look = frost::system();
-        let mode = if look.dark { st::Style::Win11Dark } else { st::Style::Win11Light };
-        let p = &st::PALS[st::ALL.iter().position(|&v| v == mode).unwrap_or(0)];
-        let mut t = theme_for(p, mode, None, false, mix(p.bg, p.text, 0.055));
-        t.accent = look.accent(p.accent);
-        let [r, g, b, _] = t.accent.to_le_bytes().map(u32::from);
-        if 299 * r + 587 * g + 114 * b > 145_000 { t.on_accent = rgb(18, 18, 20); }
-        return t;
-    }
     theme_for(st::pal(), s, st::custom_colors().map(|c| c[0]), glass::aurora_enabled(), st::card())
-}
-
-pub(crate) fn automatic() -> bool {
-    use winrust_common::style as st;
-    st::style() == st::Style::Normal && !st::following_windows() && st::custom_colors().is_none()
-        && st::atmos::current().is_none()
 }
 
 /// Fills `r`; `d` is the corner diameter (0 = square corners). Rounded shapes go through GDI+ for smooth edges;
@@ -208,10 +190,40 @@ pub(super) fn arr_box(a: &App, cw: i32) -> Option<RECT> {
     Some(RECT { left: cl + p(16), top: top + p(10), right: cr - p(16), bottom: top + p(ROW_H * 4) - p(10) })
 }
 
-mod window;
-pub(super) use window::{frame, frame_color};
-#[cfg(test)]
-use window::window_alpha;
+fn window_alpha(themed: bool, transparency: u8) -> u8 {
+    if !themed { return 255; }
+    let percent = transparency.min(winrust_common::style::atmos::MAX_TRANSPARENCY);
+    (255 * (100 - u32::from(percent)) / 100) as u8
+}
+
+/// Dark or light borders, the border's colour and round corners (Windows 11; older Windows ignores the calls).
+pub(super) fn frame_color(t:&Theme) -> u32 {
+    mix(t.bg,t.fg,if t.light {0.2} else {0.32})
+}
+
+pub(super) unsafe fn frame(hwnd: HWND) {
+    use windows_sys::Win32::Graphics::Dwm::*;
+    let t = theme();
+    let compact = mini::active();
+    let set = |attr: i32, v: u32| unsafe { DwmSetWindowAttribute(hwnd,attr as u32,&v as *const u32 as _,4) };
+    set(DWMWA_USE_IMMERSIVE_DARK_MODE,!t.light as u32);
+    // DWM draws its own smaller corners outside our shaped popup. Only the
+    // normal window should have a non-client border and compositor rounding.
+    set(DWMWA_BORDER_COLOR,if compact { DWMWA_COLOR_NONE } else { if t.themed { t.sep } else { frame_color(&t) } });
+    let corner = if compact || t.square { DWMWCP_DONOTROUND } else { DWMWCP_ROUND };
+    set(DWMWA_WINDOW_CORNER_PREFERENCE,corner as u32);
+    // The Settings window starts opaque. Remove layering again when the preset is disabled.
+    let alpha = window_alpha(t.themed, winrust_common::style::atmos::config().transparency);
+    unsafe {
+        let ex = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
+        let opaque = ex & !WS_EX_LAYERED;
+        let next = if alpha < 255 { opaque | WS_EX_LAYERED } else { opaque };
+        if ex != next { SetWindowLongW(hwnd, GWL_EXSTYLE, next as i32); }
+        if alpha < 255 && SetLayeredWindowAttributes(hwnd, 0, alpha, LWA_ALPHA) == 0 {
+            SetWindowLongW(hwnd, GWL_EXSTYLE, opaque as i32);
+        }
+    }
+}
 
 /// (Re)creates the fonts when the style's face (Segoe UI Variable / Consolas) differs from the one in use.
 /// 0 body, 1 page title, 2 icons, 3 small text, 4 section headers, 5 small icons, 6 caption buttons.
@@ -269,4 +281,54 @@ pub(super) use paint::{invalidate_sidebar, invalidate_scroll, paint, prepare_lar
 pub(super) use values::stale;
 
 #[cfg(test)]
-mod tests;
+mod tests {
+    use super::*;
+
+    #[test]
+    fn transparency_is_opt_in_and_never_hides_the_window() {
+        assert_eq!(window_alpha(false, 35), 255);
+        assert_eq!(window_alpha(true, 0), 255);
+        assert_eq!(window_alpha(true, 20), 204);
+        assert_eq!(window_alpha(true, 35), 165);
+        assert_eq!(window_alpha(true, 255), 165);
+    }
+
+    #[test]
+    fn the_content_column_stays_beside_the_sidebar_at_every_scale() {
+        for dpi in [96, 120, 144, 192] {
+            for w in [680, 940, 1010, 2200] {
+                let (l, r) = col(w * dpi / 96, dpi);
+                assert!(l >= SIDE * dpi / 96 && r <= w * dpi / 96 && r > l && r - l <= COL_MAX * dpi / 96);
+                let (tl, tr) = track(w * dpi / 96, dpi);
+                assert!(l < tl && tl < tr && tr < r);
+            }
+        }
+    }
+
+    #[test]
+    fn theme_switches_between_aurora_and_solid_background() {
+        use winrust_common::style::{ALL, PALS, Style};
+        let pal = |s: Style| &PALS[ALL.iter().position(|&v| v == s).unwrap()];
+        let norm = pal(Style::Normal);
+        let card_dark = mix(norm.bg, norm.text, 0.06);
+
+        let aurora = theme_for(norm, Style::Normal, None, true, card_dark);
+        assert!(aurora.glass);
+        assert_eq!(aurora.bg, rgb(34, 40, 58));
+
+        let solid = theme_for(norm, Style::Normal, None, false, card_dark);
+        assert!(!solid.glass);
+        assert_eq!(solid.bg, rgb(22, 22, 24));
+        assert_eq!(solid.card, card_dark);
+
+        let custom = rgb(16, 32, 48);
+        let solid_custom = theme_for(norm, Style::Normal, Some(custom), false, mix(custom, norm.text, 0.06));
+        assert!(!solid_custom.glass);
+        assert_eq!(solid_custom.bg, custom);
+
+        let light = theme_for(pal(Style::Win11Light), Style::Win11Light, None, false, rgb(255, 255, 255));
+        assert!(!light.glass && light.light);
+        assert_eq!(light.bg, rgb(243, 243, 243));
+        assert_eq!(light.card, rgb(255, 255, 255));
+    }
+}

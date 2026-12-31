@@ -41,7 +41,7 @@ pub(crate) mod fitted;
 mod tests;
 
 pub(crate) use dialog_dpi::*;
-pub(crate) use frame::{browser_frame, freeze};
+pub(crate) use frame::freeze;
 pub use frame::{dark_mode, dark_title, show_painted, restyle, style_browser_list, style_list};
 pub use thumb_rename::{DETAILS_ROW_H, ROW_H, begin_rename, clamp_rename_pos, end_rename, row_height};
 pub(crate) use thumb_rename::*;
@@ -81,8 +81,7 @@ pub(crate) use nav_paint::*;
 pub(crate) use chrome::proc;
 
 // The colours come from the WinRust style the topbar gear picks (normal, terminal, dock, tiling): the same palette as the bar.
-pub use winrust_common::style::ui_face;
-pub use frame::pal;
+pub use winrust_common::style::{pal, ui_face};
 // sunk surfaces: darker than the window on the dark styles, white on the light one
 // a background the user picked is used as is: darkened, a white one turned grey (#355)
 pub(crate) fn own_bg() -> bool { winrust_common::style::custom_colors().is_some_and(|c| c[0] != u32::MAX) }

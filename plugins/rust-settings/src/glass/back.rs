@@ -120,8 +120,7 @@ thread_local! { static BACK: RefCell<Option<Back>> = const { RefCell::new(None) 
 /// Copies the picture behind everything (background, sidebar, header line) to `mem`, drawing it first when the window's
 /// size, colours, style, grain or Aurora setting changed.
 pub(crate) unsafe fn backdrop(mem: HDC, cw: i32, ch: i32, t: &Theme, dpi: i32) {
-    // Keep the retained picture in sync with the material, including fades.
-    let key = back_key(cw, ch, dpi, t, style::style(), !crate::draw::automatic() && aurora_enabled(), style::atmos::config().grain);
+    let key = back_key(cw, ch, dpi, t, style::style(), aurora_enabled(), style::atmos::config().grain);
     BACK.with_borrow_mut(|b| unsafe {
         if b.as_ref().is_none_or(|b| b.key != key) {
             *b = None;
@@ -161,7 +160,7 @@ unsafe fn draw_back(like: HDC, key: Key, t: &Theme) -> Option<Back> {
         }
         with_canvas(dc, |g| {
             let line = if t.light { 0.10 } else { 0.13 };
-            if matte.is_none() && !crate::draw::automatic() {
+            if matte.is_none() {
                 fill_rounded_on(g, RECT { right: side, ..all }, if t.light { WHITE } else { t.fg }, if t.light { 0.30 } else { 0.055 }, 0);
             }
             fill_rounded_on(g, RECT { left: side, right: side + 1, ..all }, t.fg, line, 0);
