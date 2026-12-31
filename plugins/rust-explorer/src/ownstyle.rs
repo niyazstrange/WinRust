@@ -12,7 +12,14 @@ fn file() -> PathBuf { icons_marker().with_file_name("folder-style.txt") }
 fn saved() -> OwnStyle { OwnStyle::parse(&fs::read_to_string(file()).unwrap_or_default()) }
 
 /// Takes the saved choice: at the start, and when a window (this one too) broadcasts a new look.
-pub(super) fn load() { style::set_own_style(saved()); }
+pub(super) fn load() {
+    let own = saved();
+    style::set_own_style(own);
+    if own == OwnStyle::Bar && style::bar_style() == style::Style::Normal
+        && !style::following_windows() && style::custom_colors().is_none() && style::atmos::current().is_none() {
+        style::set_own_style(OwnStyle::Windows);
+    }
+}
 
 fn choice(id: usize) -> OwnStyle {
     match id.checked_sub(FIRST) {

@@ -12,6 +12,7 @@ pub mod atmos;
 mod bar;
 mod cache;
 mod corners;
+pub mod desktop;
 mod dwm;
 mod font_probe;
 mod fonts;

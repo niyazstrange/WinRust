@@ -49,6 +49,15 @@ pub(super) fn theme_for(p: &winrust_common::style::Pal, s: winrust_common::style
 
 pub(super) fn theme() -> Theme {
     use winrust_common::style as st;
+    if st::desktop::automatic() {
+        let s = st::desktop::windows_style();
+        let p = &st::PALS[st::ALL.iter().position(|&v| v == s).unwrap_or(0)];
+        let mut t = theme_for(p, s, None, glass::aurora_enabled(), mix(p.bg, p.text, 0.055));
+        t.accent = st::desktop::accent(t.accent);
+        let [r, g, b, _] = t.accent.to_le_bytes().map(u32::from);
+        if 299 * r + 587 * g + 114 * b > 145_000 { t.on_accent = rgb(18, 18, 20); }
+        return t;
+    }
     let s = st::style();
     if let Some(at) = st::atmos::current() {
         let p = at.pal;
@@ -238,8 +247,12 @@ pub(super) fn refresh_fonts() {
         if a.fonts[0] != 0 && a.mono == mono && same_face && a.fonts_dpi == a.dpi {
             return;
         }
-        let font = |h: f32, w: i32, face: &str| unsafe { CreateFontW(-((h * a.dpi as f32 / 96.0).round() as i32), 0, 0, 0, w, 0, 0, 0, 1, 0, 0, 5, 0, wide(face).as_ptr()) as isize };
         let icons = winrust_common::style::icon_face();
+        let font = |h: f32, w: i32, face: &str| {
+            let scale = if face == icons { 1.0 } else { winrust_common::style::desktop::text_scale() };
+            let height = (h * scale * a.dpi as f32 / 96.0).round() as i32;
+            unsafe { CreateFontW(-height, 0, 0, 0, w, 0, 0, 0, 1, 0, 0, 5, 0, wide(face).as_ptr()) as isize }
+        };
         let new = [font(14.5, 400, face), font(25.0, 600, face), font(16.0, 400, icons), font(12.0, 400, face), font(14.5, 600, face), font(13.0, 400, icons), font(10.0, 400, icons)];
         for f in a.fonts.into_iter().filter(|&f| f != 0) {
             unsafe { DeleteObject(f as _) };
