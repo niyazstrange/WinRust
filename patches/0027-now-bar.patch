@@ -1,5 +1,5 @@
 diff --git a/crates/core/src/lib.rs b/crates/core/src/lib.rs
-index 9cc68d4..8570881 100644
+index 9cc68d48..8570881f 100644
 --- a/crates/core/src/lib.rs
 +++ b/crates/core/src/lib.rs
 @@ -1,6 +1,7 @@
@@ -12,10 +12,10 @@ index 9cc68d4..8570881 100644
  pub mod bluetooth;
 diff --git a/crates/core/src/now_bar.rs b/crates/core/src/now_bar.rs
 new file mode 100644
-index 0000000..dc753be
+index 00000000..042b4074
 --- /dev/null
 +++ b/crates/core/src/now_bar.rs
-@@ -0,0 +1,81 @@
+@@ -0,0 +1,102 @@
 +//! Local Now Bar policy. A manual choice belongs to one specific stack.
 +#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 +pub enum Card {
@@ -28,12 +28,18 @@ index 0000000..dc753be
 +}
 +
 +#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-+pub struct Stack([Option<Card>; 4]);
++pub struct Stack([Option<Card>; 5]);
 +
 +impl Stack {
 +    pub fn new(call: Option<u32>, timer: bool, playing: bool, charging: bool) -> Self {
 +        Self([call.map(Card::Call), timer.then_some(Card::Timer),
-+            playing.then_some(Card::Music), charging.then_some(Card::Charge)])
++            playing.then_some(Card::Music), charging.then_some(Card::Charge), None])
++    }
++
++    // Always reachable through the existing switcher, never displace a live activity.
++    pub fn with_catch_up(mut self, waiting: bool) -> Self {
++        self.0[4] = waiting.then_some(Card::CatchUp);
++        self
 +    }
 +
 +    pub fn cards(self) -> impl Iterator<Item = Card> {
@@ -64,6 +70,21 @@ index 0000000..dc753be
 +#[cfg(test)]
 +mod tests {
 +    use super::{Card::*, *};
++
++    #[test]
++    fn catch_up_stays_available_without_stealing_priority() {
++        let idle = Stack::new(None, false, false, false);
++        assert_eq!(idle.with_catch_up(true).selected(None), Some(CatchUp));
++        let playing = Stack::new(None, false, true, false);
++        let waiting = playing.with_catch_up(true);
++        assert_eq!(waiting.selected(None), Some(Music));
++        assert_eq!(waiting.next(Music), Some(CatchUp));
++        assert_eq!(waiting.next(CatchUp), Some(Music));
++        let choice = Some((waiting, CatchUp));
++        assert_eq!(waiting.selected(choice), Some(CatchUp));
++        assert_eq!(playing.selected(choice), Some(Music));
++        assert_eq!(Stack::new(Some(1), false, true, false).with_catch_up(true).selected(choice), Some(Call(1)));
++    }
 +
 +    #[test]
 +    fn calls_preempt_a_manual_selection_and_switching_wraps() {
@@ -98,13 +119,24 @@ index 0000000..dc753be
 +    }
 +}
 diff --git a/crates/shell/src/acts.rs b/crates/shell/src/acts.rs
-index 745eee5..472ede2 100644
+index edfb0e51..73c01483 100644
 --- a/crates/shell/src/acts.rs
 +++ b/crates/shell/src/acts.rs
-@@ -308,6 +308,16 @@ impl App {
+@@ -308,6 +308,27 @@ impl App {
              Act::Timer(s) => self.timer(Timer::new(s, false)),
              Act::Focus => self.timer(Timer::new(self.st.cfg.home.focus_minutes * 60, true)),
              Act::Stopwatch => self.timer(Timer::up(Duration::ZERO)),
++            Act::OpenHomeNotes => {
++                self.st.tab = Tab::Notes;
++                self.st.only = None;
++                self.open(What::Home, Some(at.monitor), None);
++            }
++            Act::DismissCatchUp => {
++                // Dismiss only the summary, never the Windows notifications.
++                self.st.live.missed.clear();
++                self.dirty |= topic::NOTES;
++                self.close(true);
++            }
 +            Act::CycleLive => {
 +                if self.soft || matches!(self.panel(), Some(What::NowCard(_))) { self.close(true); }
 +                self.st.cycle_live(at.monitor);
@@ -118,7 +150,7 @@ index 745eee5..472ede2 100644
              Act::TimerPause => {
                  if let Some(t) = &mut self.st.timer {
                      if t.paused.is_some() {
-@@ -909,7 +919,8 @@ impl App {
+@@ -930,7 +951,8 @@ impl App {
          }
      }
      fn communicate(&mut self, id: u32, action: smooth_core::toast::comms::Action) {
@@ -128,7 +160,7 @@ index 745eee5..472ede2 100644
          let Some(card) = &t.note.card else { return };
          let target = card.link(action).map(String::from);
          let sender = self.st.sender(&t.note);
-@@ -938,6 +949,8 @@ impl App {
+@@ -959,6 +981,8 @@ impl App {
      }
  
      fn dismiss(&mut self, id: u32) {
@@ -138,7 +170,7 @@ index 745eee5..472ede2 100644
          let shown = self.st.toast.as_ref().map(|t| &t.note).filter(|n| n.id == 0 && id == 0);
          if let Some(filed) = shown.and_then(|c| self.st.notes.iter().find(|n| self.st.same_message(c, n))).map(|n| n.id) {
 diff --git a/crates/shell/src/app.rs b/crates/shell/src/app.rs
-index 9980fc6..56ea668 100644
+index cd0d57d4..5b8e4e77 100644
 --- a/crates/shell/src/app.rs
 +++ b/crates/shell/src/app.rs
 @@ -684,6 +684,7 @@ impl App {
@@ -149,7 +181,7 @@ index 9980fc6..56ea668 100644
              self.tell();
              self.aside();
              let dirty = std::mem::take(&mut self.dirty);
-@@ -786,6 +787,35 @@ impl App {
+@@ -786,6 +787,38 @@ impl App {
      fn shows(&self, which: impl Fn(Island) -> bool) -> bool {
          self.visible && self.screens.iter().any(|s| s.side == Side::Here && s.bar.iter().any(|b| which(b.0)))
      }
@@ -159,7 +191,10 @@ index 9980fc6..56ea668 100644
 +        if !self.st.split() {
 +            self.st.live = Default::default();
 +        }
-+        if !self.st.live.missed.is_empty() && self.panel() == Some(&What::Home) && self.st.tab == Tab::Notes {
++        // Leaving the preview is not an acknowledgement. Only the unfiltered list is.
++        if !self.st.live.missed.is_empty() && self.panel() == Some(&What::Home)
++            && self.st.cfg.home.notifications && self.st.tab == Tab::Notes && self.st.only.is_none()
++        {
 +            self.dirty |= topic::NOTES;
 +            self.st.live.missed.clear();
 +        }
@@ -175,7 +210,7 @@ index 9980fc6..56ea668 100644
 +                Card::Timer => self.st.timer.is_some(),
 +                Card::Call(id) => live.call.as_ref().is_some_and(|t| t.note.id == *id && t.until > Instant::now()),
 +                Card::Charge => self.st.battery.is_some_and(|b| b.charging),
-+                Card::CatchUp => !live.missed.is_empty(),
++                Card::CatchUp => self.st.cfg.home.notifications && !live.missed.is_empty(),
 +                Card::Brief { .. } => true,
 +            };
 +            if !valid || !self.st.split() { self.close(true); }
@@ -185,7 +220,7 @@ index 9980fc6..56ea668 100644
      /// Start and stop whatever costs something, depending on what is on show.
      fn demand(&mut self) {
          self.media_keys();
-@@ -813,7 +843,7 @@ impl App {
+@@ -813,7 +846,7 @@ impl App {
              Some(What::Quick(Quick::Sound)) => true,
              Some(What::Quick(Quick::Main)) => self.st.mixer,
              Some(What::Home) => self.st.cfg.home.media && self.st.track.is_some(),
@@ -194,7 +229,7 @@ index 9980fc6..56ea668 100644
              _ => false,
          };
          if mixing != std::mem::replace(&mut self.mixing, mixing) {
-@@ -859,6 +889,9 @@ impl App {
+@@ -859,6 +892,9 @@ impl App {
          let now = Instant::now();
          let st = &self.st;
          let ends = [
@@ -204,7 +239,7 @@ index 9980fc6..56ea668 100644
              st.volume_until,
              st.keyboard_until,
              st.song_until,
-@@ -959,6 +992,7 @@ impl App {
+@@ -959,6 +995,7 @@ impl App {
              }
              Tick::Pill => {
                  let now = Instant::now();
@@ -212,7 +247,7 @@ index 9980fc6..56ea668 100644
                  // A card stays while it is pointed at.
                  if let (Some(t), Some((_, Slot::Note, _))) = (&mut self.st.toast, self.hover) {
                      t.until = t.until.max(now + Duration::from_secs(1));
-@@ -1769,6 +1803,11 @@ impl App {
+@@ -1769,6 +1806,11 @@ impl App {
              Msg::Windows(wins::Change::Call(h)) => {
                  if !st.notes_denied && self.to.notes.is_some() {
                      st.wa_window = Some(h);
@@ -224,7 +259,7 @@ index 9980fc6..56ea668 100644
                      self.to.notes(notify::Cmd::Call(h));
                  }
              }
-@@ -2219,7 +2258,7 @@ impl App {
+@@ -2219,7 +2261,7 @@ impl App {
      }
      /// Whether a panel with the music card is open.
      pub fn music_card(&self) -> bool {
@@ -233,7 +268,7 @@ index 9980fc6..56ea668 100644
      }
      fn sings(&self) -> bool {
          let read = self.music_card() && self.st.tab == Tab::Lyrics;
-@@ -2409,6 +2448,12 @@ impl App {
+@@ -2409,6 +2451,12 @@ impl App {
      pub fn windows(&mut self) {
          let (on_bar, in_switcher) = wins::all_desktops();
          let all = self.lister.list(on_bar || in_switcher);
@@ -246,7 +281,7 @@ index 9980fc6..56ea668 100644
          let st = &mut self.st;
          let apps: Vec<(&str, &str)> = st.apps.iter().map(|a| (a.id.as_str(), a.target.as_str())).collect();
          let shared = shared(&st.apps);
-@@ -2680,6 +2725,9 @@ impl App {
+@@ -2680,6 +2728,9 @@ impl App {
          let before = self.st.battery;
          let b = power::battery();
          if b != before {
@@ -256,29 +291,7 @@ index 9980fc6..56ea668 100644
              self.st.battery = b;
              self.dirty |= topic::POWER;
          }
-@@ -2728,6 +2776,10 @@ impl App {
-             win::capture(None);
-             self.let_go();
-         }
-+        if self.panel() != Some(&what) && matches!(self.panel(), Some(What::NowCard(smooth_core::now_bar::Card::CatchUp))) {
-+            self.st.live.missed.clear();
-+            self.dirty |= topic::NOTES;
-+        }
-         if what == What::PowerPill || self.panel() == Some(&What::PowerPill) {
-             self.cancel_power();
-         }
-@@ -2911,6 +2963,10 @@ impl App {
-     }
-     /// Close what is open. `back`: return the keyboard to whoever had it.
-     pub fn close(&mut self, back: bool) {
-+        if matches!(self.panel(), Some(What::NowCard(smooth_core::now_bar::Card::CatchUp))) {
-+            self.st.live.missed.clear();
-+            self.dirty |= topic::NOTES;
-+        }
-         self.cancel_power();
-         self.snipping = false;
-         self.cancel(Tick::Snip);
-@@ -3043,6 +3099,8 @@ impl App {
+@@ -3044,6 +3095,8 @@ impl App {
          }
          match e {
              notify::Event::Denied => {
@@ -287,11 +300,18 @@ index 9980fc6..56ea668 100644
                  self.st.notes_denied = true;
                  self.st.notes.clear();
                  if self.st.toast.as_ref().is_some_and(|t| t.note.id != 0) {
-@@ -3059,6 +3117,14 @@ impl App {
+@@ -3060,6 +3113,21 @@ impl App {
                          self.st.toast = None;
                      }
                  }
-+                self.st.live.missed.retain(|id| v.iter().any(|n| (n.id, n.at) == *id));
++                // Windows can update a notification in place with a later timestamp.
++                let old = &self.st.notes;
++                self.st.live.missed.retain_mut(|(id, at)| {
++                    let Some(prev) = old.iter().find(|n| n.id == *id && n.at == *at) else { return false };
++                    let Some(note) = v.iter().find(|n| n.id == *id && n.aumid == prev.aumid) else { return false };
++                    *at = note.at;
++                    !note.wa_call() && !self.st.cfg.alerts.muted.contains(&note.aumid)
++                });
 +                if let Some(t) = &mut self.st.live.call {
 +                    if let Some(n) = v.iter().find(|n| n.id == t.note.id && n.wa_call()) {
 +                        t.note = n.clone();
@@ -302,7 +322,7 @@ index 9980fc6..56ea668 100644
                  self.st.notes = v;
                  if !new.is_empty() {
                      self.banner.told(Instant::now());
-@@ -3071,6 +3137,15 @@ impl App {
+@@ -3072,6 +3140,15 @@ impl App {
                  let notes = &self.st.notes;
                  self.st.icons.borrow_mut().retain(|k, _| k.strip_prefix(FACE).is_none_or(|p| notes.iter().any(|n| n.face.as_ref().is_some_and(|f| f.path == p))));
                  let fresh: Vec<_> = self.st.notes.iter().filter(|n| new.contains(&n.id) && !self.st.cfg.alerts.muted.contains(&n.aumid)).cloned().collect();
@@ -318,7 +338,7 @@ index 9980fc6..56ea668 100644
                  for n in fresh.into_iter().rev() {
                      self.toast(n);
                  }
-@@ -3126,14 +3201,27 @@ impl App {
+@@ -3127,14 +3204,27 @@ impl App {
                  return;
              }
          }
@@ -348,7 +368,7 @@ index 9980fc6..56ea668 100644
              self.st.told_on = on;
              self.dirty |= topic::NOTES;
          }
-@@ -3621,6 +3709,7 @@ impl App {
+@@ -3622,6 +3712,7 @@ impl App {
          if now.reads_notifications() != self.to.notes.is_some() {
              self.to.notes(notify::Cmd::Stop);
              self.to.notes = now.reads_notifications().then(|| notify::start(self.link.post(Msg::Notes)));
@@ -357,10 +377,10 @@ index 9980fc6..56ea668 100644
              self.st.notes_denied = false;
          }
 diff --git a/crates/shell/src/input.rs b/crates/shell/src/input.rs
-index fa56df6..5758deb 100644
+index c0456bbe..cb23a754 100644
 --- a/crates/shell/src/input.rs
 +++ b/crates/shell/src/input.rs
-@@ -523,7 +523,14 @@ impl App {
+@@ -534,7 +534,14 @@ impl App {
  
      fn media_hover(&self, win: isize, slot: Slot, spot: &Spot) -> bool {
          spot.media_preview && slot == Slot::Bar(Island::Pill) && self.st.cfg.home.media && self.st.track.is_some()
@@ -377,7 +397,7 @@ index fa56df6..5758deb 100644
  
      /// Tooltips, and pictures of an app's windows when pointing at it.
 diff --git a/crates/shell/src/layout.rs b/crates/shell/src/layout.rs
-index 6a27dd5..2d336e4 100644
+index 6a27dd55..2d336e49 100644
 --- a/crates/shell/src/layout.rs
 +++ b/crates/shell/src/layout.rs
 @@ -144,7 +144,7 @@ pub fn widget_owner(what: &What) -> Option<Island> {
@@ -390,7 +410,7 @@ index 6a27dd5..2d336e4 100644
              Some(i) => i,
              None => return from,
 diff --git a/crates/shell/src/main.rs b/crates/shell/src/main.rs
-index 25a13e6..366718a 100644
+index 25a13e63..366718ad 100644
 --- a/crates/shell/src/main.rs
 +++ b/crates/shell/src/main.rs
 @@ -16,6 +16,7 @@ mod render;
@@ -403,10 +423,10 @@ index 25a13e6..366718a 100644
  mod ui;
 diff --git a/crates/shell/src/now_bar.rs b/crates/shell/src/now_bar.rs
 new file mode 100644
-index 0000000..d1a70dc
+index 00000000..8fa58891
 --- /dev/null
 +++ b/crates/shell/src/now_bar.rs
-@@ -0,0 +1,67 @@
+@@ -0,0 +1,65 @@
 +//! Ephemeral state only. Reuse the shell's notifications, power events and minute clock.
 +use crate::state::{Pill, State, Toast};
 +use smooth_core::config::AtRest;
@@ -437,16 +457,13 @@ index 0000000..d1a70dc
 +            self.timer.is_some(),
 +            self.music().is_some_and(|t| t.playing),
 +            self.live.charge_until.is_some_and(|until| until > now) && self.battery.is_some_and(|b| b.charging),
-+        )
++        ).with_catch_up(!self.live.missed.is_empty() && self.cfg.home.notifications && self.tells(monitor))
 +    }
 +
 +    pub fn live_card(&self, monitor: isize) -> Option<Card> {
 +        let stack = self.live_stack(monitor);
 +        let choice = self.live.choice.filter(|_| self.live.choice_until.is_some_and(|end| end > Instant::now()));
 +        if let Some(card) = stack.selected(choice) { return Some(card); }
-+        if !self.live.missed.is_empty() && self.cfg.home.notifications && self.tells(monitor) {
-+            return Some(Card::CatchUp);
-+        }
 +        // Leave explicit words, weather, date and minimalist modes alone.
 +        let m = minutes(self.now);
 +        if self.cfg.pill.at_rest != AtRest::Greeting || m % 10 != 0 { return None; }
@@ -470,12 +487,13 @@ index 0000000..d1a70dc
 +        let stack = self.live_stack(monitor);
 +        if let Some(next) = self.live_card(monitor).and_then(|card| stack.next(card)) {
 +            self.live.choice = Some((stack, next));
-+            self.live.choice_until = Some(Instant::now() + Duration::from_secs(12));
++            let seconds = if next == Card::CatchUp { 45 } else { 12 };
++            self.live.choice_until = Some(Instant::now() + Duration::from_secs(seconds));
 +        }
 +    }
 +}
 diff --git a/crates/shell/src/overlay.rs b/crates/shell/src/overlay.rs
-index fc2ee03..0dda8e7 100644
+index 2b8c003d..1eb4193d 100644
 --- a/crates/shell/src/overlay.rs
 +++ b/crates/shell/src/overlay.rs
 @@ -65,13 +65,13 @@ pub fn grows_from(st: &State, w: &What) -> Option<Island> {
@@ -495,27 +513,29 @@ index fc2ee03..0dda8e7 100644
          _ => layout::widget_owner(w),
      }
 diff --git a/crates/shell/src/state.rs b/crates/shell/src/state.rs
-index f698847..c07bc15 100644
+index bcc143c1..282b78f3 100644
 --- a/crates/shell/src/state.rs
 +++ b/crates/shell/src/state.rs
-@@ -30,6 +30,7 @@ use std::time::{Duration, Instant};
- #[derive(Clone, Debug, PartialEq)]
+@@ -31,6 +31,7 @@ use std::time::{Duration, Instant};
  pub enum What {
      PowerPill,
+     PowerHint,
 +    NowCard(smooth_core::now_bar::Card),
      Island(Island),
      Home,
      /// The music card of Home on its own.
-@@ -330,6 +331,8 @@ pub enum Act {
+@@ -331,6 +332,10 @@ pub enum Act {
      Slide(Slide),
      Result(usize),
      Session(Session),
 +    CycleLive,
++    OpenHomeNotes,
++    DismissCatchUp,
 +    ResetTimer,
      PowerButton(smooth_core::power_pill::Button),
      Wifi(bool),
      RefreshWifi,
-@@ -726,6 +729,7 @@ pub struct State {
+@@ -727,6 +732,7 @@ pub struct State {
      pub desks: os::desks::Desks,
      pub wallpapers: Vec<String>,
      pub recent: Vec<(String, String)>,
@@ -523,7 +543,7 @@ index f698847..c07bc15 100644
      pub power_pill: smooth_core::power_pill::PowerPill,
      pub timer: Option<Timer>,
  
-@@ -932,6 +936,7 @@ impl State {
+@@ -933,6 +939,7 @@ impl State {
              desks: Default::default(),
              wallpapers: vec![],
              recent: vec![],
@@ -532,7 +552,7 @@ index f698847..c07bc15 100644
              timer: None,
              tab: Tab::Stash,
 diff --git a/crates/shell/src/views/bar.rs b/crates/shell/src/views/bar.rs
-index 9a14062..dcd6d18 100644
+index 9a14062f..dcd6d189 100644
 --- a/crates/shell/src/views/bar.rs
 +++ b/crates/shell/src/views/bar.rs
 @@ -18,6 +18,7 @@ use smooth_platform::stats::{Disk, Gpu};
@@ -555,10 +575,10 @@ index 9a14062..dcd6d18 100644
  }
 diff --git a/crates/shell/src/views/bar/now.rs b/crates/shell/src/views/bar/now.rs
 new file mode 100644
-index 0000000..eb19ec1
+index 00000000..46516cc7
 --- /dev/null
 +++ b/crates/shell/src/views/bar/now.rs
-@@ -0,0 +1,166 @@
+@@ -0,0 +1,173 @@
 +//! The Split Chip's live face and the small panel anchored to the entire island.
 +use super::*;
 +use smooth_core::now_bar::Card;
@@ -580,6 +600,7 @@ index 0000000..eb19ec1
 +        Card::Call(_) => (428.0, 62.0),
 +        Card::Music => (360.0, 116.0),
 +        Card::Timer => (370.0, 110.0),
++        Card::CatchUp => (338.0, 138.0),
 +        _ => (338.0, 94.0),
 +    };
 +    (w.min(ctx.w - 24.0), h)
@@ -707,9 +728,15 @@ index 0000000..eb19ec1
 +        }
 +        _ => {
 +            let mut head = a.cut_top(36.0);
-+            ui.icon_button(head.cut_right(34.0), g::CLOSE, tr("Dismiss"), Act::Close);
++            let dismiss = if card == Card::CatchUp { Act::DismissCatchUp } else { Act::Close };
++            ui.icon_button(head.cut_right(34.0), g::CLOSE, tr("Dismiss"), dismiss);
 +            leading(ui, card, head.cut_left(32.0));
 +            ui.text(&label(st, card), head, 14.0, 600, ui.c.text);
++            if card == Card::CatchUp {
++                let open = if smooth_core::i18n::language_code() == "en" { "Open Home" } else { tr("Home") };
++                ui.button(a.cut_bottom(36.0), Some(g::BELL), open, Kind::Primary, Act::OpenHomeNotes);
++                a.cut_bottom(8.0);
++            }
 +            let detail = match card {
 +                Card::CatchUp => st.notes.iter().filter(|n| st.live.missed.contains(&(n.id, n.at)))
 +                    .take(3).map(|n| n.app.as_str()).collect::<Vec<_>>().join(" · "),
@@ -726,7 +753,7 @@ index 0000000..eb19ec1
 +    }
 +}
 diff --git a/crates/shell/src/views/bar/split.rs b/crates/shell/src/views/bar/split.rs
-index d79cc3e..7800a34 100644
+index d79cc3e5..06d8308d 100644
 --- a/crates/shell/src/views/bar/split.rs
 +++ b/crates/shell/src/views/bar/split.rs
 @@ -1,27 +1,29 @@
@@ -826,10 +853,26 @@ index d79cc3e..7800a34 100644
      // Nothing leaves just the clock, with the same padding on both sides.
      let pad = if width == 0.0 { 5.0 } else { 0.0 };
      f.add(pad + chip_w + 5.0, |ui, r| {
-@@ -97,6 +111,42 @@ mod tests {
+@@ -97,6 +111,58 @@ mod tests {
      use super::*;
      use crate::ui::tests::{screen, state, Easel};
  
++    #[test]
++    fn catch_up_preview_has_explicit_actions_and_clock_still_opens_home() {
++        let mut st = state();
++        st.cfg.bar.split_chip = true;
++        st.cfg.home.notifications = true;
++        st.live.missed.push((7, 42));
++        let easel = Easel::new();
++        let ctx = screen(1080.0);
++        let row = easel.draw(&st, ctx, (480.0, H), |ui| super::super::draw(ui, Island::Pill));
++        assert!(matches!(row.spots[0].act, Act::Toggle(What::NowCard(Card::CatchUp))));
++        assert!(matches!(row.spots[1].act, Act::Toggle(What::Home)));
++        let panel = easel.draw(&st, ctx, now::size(Card::CatchUp, ctx), |ui| now::panel(ui, Card::CatchUp));
++        assert!(panel.spots.iter().any(|s| matches!(s.act, Act::OpenHomeNotes)));
++        assert!(panel.spots.iter().any(|s| matches!(s.act, Act::DismissCatchUp)));
++    }
++
 +    #[test]
 +    fn focus_music_switch_and_short_readouts_have_distinct_targets() {
 +        use std::time::{Duration, Instant};
@@ -870,7 +913,7 @@ index d79cc3e..7800a34 100644
      fn rest_modes_keep_the_clock_without_repeating_the_date() {
          let mut st = state();
 diff --git a/crates/shell/src/views/home.rs b/crates/shell/src/views/home.rs
-index 8d5fffd..01d9e8a 100644
+index 8d5fffd3..01d9e8a3 100644
 --- a/crates/shell/src/views/home.rs
 +++ b/crates/shell/src/views/home.rs
 @@ -383,7 +383,7 @@ pub(super) fn transport_keys(
@@ -883,18 +926,18 @@ index 8d5fffd..01d9e8a 100644
      ui.card(r);
      let mut a = r.inset(10.0, 9.0);
 diff --git a/crates/shell/src/views/mod.rs b/crates/shell/src/views/mod.rs
-index 8c9b0cc..709defc 100644
+index 12c3ce59..84b17993 100644
 --- a/crates/shell/src/views/mod.rs
 +++ b/crates/shell/src/views/mod.rs
-@@ -60,6 +60,7 @@ pub mod topic {
- pub fn title(st: &State, w: &What) -> String {
+@@ -62,6 +62,7 @@ pub fn title(st: &State, w: &What) -> String {
      use smooth_core::i18n::tr;
      match w {
+         What::PowerPill | What::PowerHint => tr("Power").into(),
 +        What::NowCard(card) => bar::now::title(*card).into(),
-         What::PowerPill => tr("Power").into(),
          What::Home => tr("Home").into(),
          What::Player | What::MediaPreview => tr("Music").into(),
-@@ -93,7 +94,7 @@ pub fn topics(w: &What) -> u32 {
+         What::StartFolder(_) => st.start_folder().map_or_else(|| tr("Folder").into(), |f| f.name.clone()),
+@@ -94,7 +95,7 @@ pub fn topics(w: &What) -> u32 {
      use smooth_core::config::Island as I;
      use topic::*;
      match w {
@@ -903,15 +946,15 @@ index 8c9b0cc..709defc 100644
          What::Island(I::Status) => CLOCK | SECOND | NET | SOUND | POWER | WEATHER | PRIVACY | KEYBOARD,
          What::Island(I::Tray) | What::Widget(I::Tray) => TRAY | ICONS,
          What::Island(I::ShowDesktop) => 0,
-@@ -110,6 +111,7 @@ pub fn topics(w: &What) -> u32 {
-         What::Island(I::ScreenTime) | What::Widget(I::ScreenTime) => SCREEN | ICONS | VIEW,
-         What::Island(I::Wallpaper) | What::Widget(I::Wallpaper) => WALL | ICONS,
+@@ -113,6 +114,7 @@ pub fn topics(w: &What) -> u32 {
          What::Widget(_) => VIEW,
+         What::PowerPill => VIEW | POWER_FRAME,
+         What::PowerHint => VIEW,
 +        What::NowCard(_) => MEDIA | SOUND | ICONS | VIEW | NOTES | TIMER | POWER | AGENDA | CLOCK | WEATHER | PILL,
-         What::PowerPill => VIEW,
          What::Home => MEDIA | SOUND | TIMER | NOTES | ICONS | AGENDA | CLOCK | LISTS | EDIT | VIEW | UPDATE,
          What::Player | What::MediaPreview => MEDIA | SOUND | ICONS | VIEW,
-@@ -165,6 +167,11 @@ pub fn change(old: &Key, new: &Key) -> Change {
+         What::Start | What::StartFolder(_) => SEARCH | ICONS | APPS | EDIT | VIEW,
+@@ -167,6 +169,11 @@ pub fn change(old: &Key, new: &Key) -> Change {
  pub fn key(st: &State, w: &What, monitor: isize) -> Key {
      use smooth_core::config::Island as I;
      let (shell, content) = match w {
@@ -923,19 +966,19 @@ index 8c9b0cc..709defc 100644
          What::Island(I::Pill) => (
              match st.pill(monitor) {
                  Pill::Media => format!("m{}", st.track.as_ref().map_or("", |t| t.title.as_str())),
-@@ -207,6 +214,7 @@ pub fn key(st: &State, w: &What, monitor: isize) -> Key {
- pub fn size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
-     match w {
-         What::Island(i) => bar::size(st, sh, ctx, *i),
+@@ -213,6 +220,7 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
+             let r = shutdown::bounds(st, ctx, *w == What::PowerHint);
+             (r.w, r.h)
+         }
 +        What::NowCard(card) => bar::now::size(*card, ctx),
-         What::PowerPill => (482.0_f32.min(ctx.w - 24.0), 66.0),
          What::Home => home::size(st, ctx),
          What::MediaPreview => (360.0_f32.min(ctx.w - 24.0), 116.0),
-@@ -256,6 +264,7 @@ pub fn radius(st: &State, what: &What, (w, h): (f32, f32)) -> f32 {
+         What::Player => home::player_size(st),
+@@ -262,6 +270,7 @@ pub fn radius(st: &State, what: &What, (w, h): (f32, f32)) -> f32 {
  pub fn draw(ui: &mut Ui, w: &What) {
      match w {
          What::Island(i) => bar::draw(ui, *i),
 +        What::NowCard(card) => bar::now::panel(ui, *card),
          What::PowerPill => shutdown::draw(ui),
+         What::PowerHint => shutdown::hint(ui),
          What::Home => home::draw(ui),
-         What::MediaPreview => home::media(ui, ui.p.area()),

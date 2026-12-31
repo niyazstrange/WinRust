@@ -1,5 +1,5 @@
 diff --git a/crates/core/src/lib.rs b/crates/core/src/lib.rs
-index 782058a..9cc68d4 100644
+index 782058a1..9cc68d48 100644
 --- a/crates/core/src/lib.rs
 +++ b/crates/core/src/lib.rs
 @@ -1,5 +1,6 @@
@@ -11,52 +11,75 @@ index 782058a..9cc68d4 100644
  pub mod bluetooth;
 diff --git a/crates/core/src/power_pill.rs b/crates/core/src/power_pill.rs
 new file mode 100644
-index 0000000..d3fa9a4
+index 00000000..5ed221f3
 --- /dev/null
 +++ b/crates/core/src/power_pill.rs
-@@ -0,0 +1,79 @@
-+//! Nothing is scheduled with Windows until the user confirms or the countdown finishes.
+@@ -0,0 +1,126 @@
++//! A local deadline only. No Windows power request exists until it expires.
 +use std::time::{Duration, Instant};
 +
 +#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-+pub enum Button {
-+    Sleep,
-+    Restart,
-+    ShutDown,
-+    Close,
-+    Cancel,
-+    Now,
-+}
++pub enum Button { ShutDown, Restart, Sleep, Cancel }
 +use Button::*;
++
++pub const ACTIONS: [Button; 3] = [ShutDown, Restart, Sleep];
++const WAIT: Duration = Duration::from_secs(3);
++const FADE: Duration = Duration::from_millis(135);
 +
 +#[derive(Default)]
 +pub struct PowerPill {
-+    pub index: usize,
++    index: usize,
++    transition: Option<(Instant, [f32; 3])>,
 +    pending: Option<(Button, bool, Instant)>,
 +}
 +
 +impl PowerPill {
-+    pub fn buttons(&self) -> &'static [Button] {
-+        if self.pending.is_some() { &[Cancel, Now] } else { &[Sleep, Restart, ShutDown, Close] }
++    pub fn selected(&self) -> Button { ACTIONS[self.index] }
++    pub fn pending(&self) -> bool { self.pending.is_some() }
++
++    pub fn adjacent(&self, by: isize) -> Button {
++        ACTIONS[(self.index as isize + by).rem_euclid(ACTIONS.len() as isize) as usize]
 +    }
 +
-+    pub fn step(&mut self, by: isize) {
-+        self.index = (self.index as isize + by).rem_euclid(self.buttons().len() as isize) as usize;
++    pub fn select(&mut self, button: Button, now: Instant, animate: bool) -> bool {
++        let Some(index) = ACTIONS.iter().position(|b| *b == button) else { return false };
++        if self.pending() || self.index == index { return false; }
++        self.transition = animate.then(|| (now, self.weights(now)));
++        self.index = index;
++        true
 +    }
 +
-+    pub fn remaining(&self, now: Instant) -> Option<(Button, i64)> {
-+        self.pending.map(|(b, _, end)| (b, end.saturating_duration_since(now).as_secs_f64().ceil() as i64))
++    pub fn animating(&self, now: Instant) -> bool {
++        self.transition.is_some_and(|(at, _)| now.saturating_duration_since(at) < FADE)
++    }
++
++    pub fn weights(&self, now: Instant) -> [f32; 3] {
++        let mut result = [0.0; 3];
++        result[self.index] = 1.0;
++        if let Some((at, from)) = self.transition {
++            let t = (now.saturating_duration_since(at).as_secs_f32() / FADE.as_secs_f32()).min(1.0);
++            let left = (1.0 - t).powi(3);
++            for (to, old) in result.iter_mut().zip(from) { *to += (old - *to) * left; }
++        }
++        result
 +    }
 +
 +    pub fn arm(&mut self, button: Button, shift: bool, now: Instant) {
-+        if matches!(button, Restart | ShutDown) && self.pending.is_none() {
-+            self.pending = Some((button, shift, now + Duration::from_secs(3)));
-+            self.index = 0; // Cancel is the safe keyboard default.
++        if matches!(button, Restart | ShutDown) && !self.pending() {
++            self.transition = None;
++            self.pending = Some((button, shift, now + WAIT));
 +        }
 +    }
 +
-+    pub fn finish(&mut self, now: Instant, confirm: bool) -> Option<(Button, bool)> {
-+        self.pending.take_if(|(_, _, end)| confirm || now >= *end).map(|(b, shift, _)| (b, shift))
++    pub fn countdown(&self, now: Instant) -> Option<(Button, u64, f32)> {
++        self.pending.map(|(action, _, end)| {
++            let left = end.saturating_duration_since(now);
++            (action, (left.as_secs_f64().ceil() as u64).max(1), left.as_secs_f32() / WAIT.as_secs_f32())
++        })
++    }
++
++    pub fn finish(&mut self, now: Instant) -> Option<(Button, bool)> {
++        self.pending.take_if(|(_, _, end)| now >= *end).map(|(b, shift, _)| (b, shift))
 +    }
 +}
 +
@@ -65,37 +88,61 @@ index 0000000..d3fa9a4
 +    use super::*;
 +
 +    #[test]
-+    fn waits_three_seconds_then_fires_once() {
++    fn defaults_to_shutdown_and_wraps_in_visual_order() {
 +        let t = Instant::now();
 +        let mut p = PowerPill::default();
-+        p.arm(Restart, true, t);
-+        for i in 0..3 {
-+            let now = t + Duration::from_secs(i);
-+            assert_eq!(p.remaining(now), Some((Restart, 3 - i as i64)));
-+            assert_eq!(p.finish(now, false), None);
++        assert_eq!(p.selected(), ShutDown);
++        assert_eq!(p.adjacent(-1), Sleep);
++        for b in [Restart, Sleep, ShutDown] {
++            assert_eq!(p.adjacent(1), b);
++            assert!(p.select(b, t, false));
++            assert_eq!(p.selected(), b);
 +        }
-+        assert_eq!(p.finish(t + Duration::from_secs(3), false), Some((Restart, true)));
-+        assert_eq!(p.finish(t, true), None);
++        p.arm(Sleep, false, t);
++        assert!(!p.pending());
 +    }
 +
 +    #[test]
-+    fn cancel_discards_the_deadline_and_selection_wraps() {
++    fn rapid_hover_keeps_the_current_blend_and_settles() {
 +        let t = Instant::now();
 +        let mut p = PowerPill::default();
-+        p.step(-1);
-+        assert_eq!(p.buttons()[p.index], Close);
++        p.select(Restart, t, true);
++        let next = t + FADE / 2;
++        let midway = p.weights(next);
++        assert!(midway[1] > 0.0 && midway[1] < 1.0);
++        p.select(Sleep, next, true);
++        assert_eq!(midway, p.weights(next));
++        assert_eq!(p.weights(next + FADE), [0.0, 0.0, 1.0]);
++        assert!(!p.animating(next + FADE));
++    }
++
++    #[test]
++    fn countdown_is_monotonic_and_cannot_be_rearmed_or_skipped() {
++        let t = Instant::now();
++        let mut p = PowerPill::default();
++        p.arm(Restart, true, t);
++        p.arm(ShutDown, false, t + Duration::from_secs(1));
++        assert!(!p.select(Sleep, t, true));
++        assert_eq!(p.countdown(t), Some((Restart, 3, 1.0)));
++        assert_eq!(p.countdown(t + WAIT / 2), Some((Restart, 2, 0.5)));
++        assert_eq!(p.finish(t + WAIT - Duration::from_millis(1)), None);
++        assert_eq!(p.finish(t + WAIT), Some((Restart, true)));
++        assert_eq!(p.finish(t + WAIT), None);
++    }
++
++    #[test]
++    fn cancel_discards_the_deadline() {
++        let t = Instant::now();
++        let mut p = PowerPill::default();
 +        p.arm(ShutDown, false, t);
-+        assert_eq!(p.buttons()[p.index], Cancel);
++        assert!(p.pending());
 +        p = PowerPill::default();
-+        assert_eq!(p.finish(t + Duration::from_secs(5), false), None);
-+        p.arm(ShutDown, false, t);
-+        p.step(1);
-+        assert_eq!(p.buttons()[p.index], Now);
-+        assert_eq!(p.finish(t, true), Some((ShutDown, false)));
++        assert_eq!(p.countdown(t), None);
++        assert_eq!(p.finish(t + WAIT), None);
 +    }
 +}
 diff --git a/crates/platform/src/keys.rs b/crates/platform/src/keys.rs
-index aff3699..031832f 100644
+index aff36991..031832f8 100644
 --- a/crates/platform/src/keys.rs
 +++ b/crates/platform/src/keys.rs
 @@ -11,6 +11,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
@@ -125,7 +172,7 @@ index aff3699..031832f 100644
                  if language > 0 && may_change_language(vk, down, h, language > 1) {
                      STATE.with_borrow(|(_, post)| post.iter().for_each(|p| p(Key::Language)));
 diff --git a/crates/shell/src/acts.rs b/crates/shell/src/acts.rs
-index e48f053..745eee5 100644
+index e48f053c..edfb0e51 100644
 --- a/crates/shell/src/acts.rs
 +++ b/crates/shell/src/acts.rs
 @@ -474,9 +474,13 @@ impl App {
@@ -154,7 +201,7 @@ index e48f053..745eee5 100644
                  }
              }
  
-@@ -857,6 +860,47 @@ impl App {
+@@ -857,6 +860,68 @@ impl App {
              }
          });
      }
@@ -163,29 +210,51 @@ index e48f053..745eee5 100644
 +        self.st.power_pill = Default::default();
 +    }
 +
++    pub fn select_power(&mut self, button: smooth_core::power_pill::Button) {
++        let animate = !self.motion.reduced && !self.st.saving();
++        if self.st.power_pill.select(button, Instant::now(), animate) {
++            self.dirty |= topic::VIEW;
++            if animate { self.after(Tick::PowerPill, 16); }
++        }
++    }
++
 +    pub fn power_button(&mut self, button: smooth_core::power_pill::Button) {
 +        use smooth_core::power_pill::Button::*;
-+        if self.panel() != Some(&What::PowerPill) || !self.st.power_pill.buttons().contains(&button) { return; }
++        if self.panel() != Some(&What::PowerPill) { return; }
++        if self.st.power_pill.pending() {
++            if button == Cancel {
++                self.cancel_power();
++                self.dirty |= topic::VIEW;
++            }
++            return;
++        }
 +        match button {
-+            Close => self.close(true),
-+            Cancel => self.cancel_power(),
++            Cancel => self.close(true),
 +            Sleep => self.act(Act::Session(Session::Sleep), self.keyboard()),
 +            Restart | ShutDown => {
 +                self.st.power_pill.arm(button, win::held(VK_SHIFT), Instant::now());
-+                self.later(Tick::PowerPill, 1000);
++                self.later(Tick::PowerPill, 16);
 +            }
-+            Now => self.finish_power(true),
 +        }
 +        self.dirty |= topic::VIEW;
 +    }
 +
-+    pub fn finish_power(&mut self, confirm: bool) {
-+        if self.panel() != Some(&What::PowerPill) || !self.screens.iter().any(|s| s.input == wins::foreground()) {
++    pub fn power_frame(&mut self) {
++        if self.panel() != Some(&What::PowerPill) {
 +            self.cancel_power();
 +            return;
 +        }
 +        let now = Instant::now();
-+        if let Some((button, shift)) = self.st.power_pill.finish(now, confirm) {
++        self.dirty |= topic::POWER_FRAME;
++        if !self.st.power_pill.pending() {
++            if self.st.power_pill.animating(now) { self.after(Tick::PowerPill, 16); }
++            return;
++        }
++        if !self.screens.iter().any(|s| s.input == wins::foreground()) {
++            self.close(false);
++            return;
++        }
++        if let Some((button, shift)) = self.st.power_pill.finish(now) {
 +            self.close(false);
 +            self.save_now();
 +            match button {
@@ -193,9 +262,8 @@ index e48f053..745eee5 100644
 +                smooth_core::power_pill::Button::ShutDown => util::session::shut_down(),
 +                _ => {}
 +            }
-+        } else if self.st.power_pill.remaining(now).is_some() {
-+            self.dirty |= topic::VIEW;
-+            self.after(Tick::PowerPill, 1000);
++        } else {
++            self.after(Tick::PowerPill, if self.motion.reduced || self.st.saving() { 100 } else { 16 });
 +        }
 +    }
 +
@@ -203,7 +271,7 @@ index e48f053..745eee5 100644
          self.st.timer = Some(t);
          self.timer_changed();
 diff --git a/crates/shell/src/app.rs b/crates/shell/src/app.rs
-index f725a2a..9980fc6 100644
+index f725a2a5..cd0d57d4 100644
 --- a/crates/shell/src/app.rs
 +++ b/crates/shell/src/app.rs
 @@ -89,6 +89,7 @@ pub enum Tick {
@@ -218,7 +286,7 @@ index f725a2a..9980fc6 100644
                  self.shot_expires();
                  self.dirty |= topic::PILL | topic::NOTES;
              }
-+            Tick::PowerPill => self.finish_power(false),
++            Tick::PowerPill => self.power_frame(),
              Tick::Snip => self.look_around(),
              Tick::Paste => self.go_on_pasting(),
              Tick::Land => self.land(),
@@ -249,17 +317,18 @@ index f725a2a..9980fc6 100644
          self.end_peek();
          (self.shown, self.hover, self.edge, self.pointer, self.focus, self.switch_cursor) = (Shown::default(), None, None, None, None, None);
          self.st.keys = None;
-@@ -2720,6 +2728,9 @@ impl App {
+@@ -2720,6 +2728,10 @@ impl App {
              win::capture(None);
              self.let_go();
          }
++        if what == What::PowerPill { self.last = self.pointer(); }
 +        if what == What::PowerPill || self.panel() == Some(&What::PowerPill) {
 +            self.cancel_power();
 +        }
          if what != What::Start {
              self.st.start_folder = None;
          }
-@@ -2900,6 +2911,7 @@ impl App {
+@@ -2900,6 +2912,7 @@ impl App {
      }
      /// Close what is open. `back`: return the keyboard to whoever had it.
      pub fn close(&mut self, back: bool) {
@@ -268,7 +337,7 @@ index f725a2a..9980fc6 100644
          self.cancel(Tick::Snip);
          self.end_peek();
 diff --git a/crates/shell/src/input.rs b/crates/shell/src/input.rs
-index 00606ff..fa56df6 100644
+index 00606fff..c0456bbe 100644
 --- a/crates/shell/src/input.rs
 +++ b/crates/shell/src/input.rs
 @@ -153,7 +153,10 @@ impl App {
@@ -277,39 +346,64 @@ index 00606ff..fa56df6 100644
              Ev::Keyboard(h, at) if self.keyboard == Some(h) => self.make_room(h, at),
 -            Ev::Key(k) => self.key_down(k),
 +            Ev::Key(k, repeat) => {
-+                let held = repeat && matches!(VIRTUAL_KEY(k), VK_RETURN | VK_SPACE | VK_ESCAPE);
++                let held = repeat && matches!(VIRTUAL_KEY(k), VK_RETURN | VK_SPACE | VK_ESCAPE | VK_S | VK_R | VK_P);
 +                if !held || self.panel() != Some(&What::PowerPill) { self.key_down(k); }
 +            }
              Ev::Char(c) => self.typed(c),
              Ev::Ime(ime) => self.ime(ime),
              _ => {}
-@@ -1443,6 +1446,25 @@ impl App {
+@@ -182,6 +185,7 @@ impl App {
+     fn moved(&mut self, h: isize, sx: i32, sy: i32) {
+         let Some(n) = self.index(h) else { return };
+         let pos = (sx, sy);
++        let moved = pos != self.last;
+         self.last = pos;
+         if self.switch_cursor.is_some() && pointer_moved(&mut self.switch_cursor, pos) && matches!(self.hover, Some((_, Slot::Sheet, _))) {
+             // Re-evaluate hover if a synthetic move already cached the spot under the still cursor.
+@@ -198,6 +202,16 @@ impl App {
+             Grab::None => {
+                 self.point(n, Some((x, y)));
+                 self.point_clip();
++                // Synthetic pointer events after a redraw must not override arrow keys.
++                if moved && self.panel() == Some(&What::PowerPill) {
++                    if let Some((_, Slot::Sheet, Some(place))) = self.hover {
++                        if let Some((spot, _)) = self.screens[n].spot(Slot::Sheet, place) {
++                            if let Act::PowerButton(button) = spot.act {
++                                self.select_power(button);
++                            }
++                        }
++                    }
++                }
+             }
+             Grab::Press { slot, place, x: px, y: py, take: Some(id), button: Button::Left, .. } => {
+                 if (x - px).hypot(y - py) > TAKE_DRAG {
+@@ -1443,6 +1457,25 @@ impl App {
      fn key_down(&mut self, k: u16) {
          let k = VIRTUAL_KEY(k);
          self.key_used = false;
 +        if self.panel() == Some(&What::PowerPill) {
 +            use smooth_core::power_pill::Button;
 +            self.key_used = true;
-+            let p = &mut self.st.power_pill;
 +            match k {
-+                VK_LEFT | VK_RIGHT | VK_TAB => p.step(if k == VK_LEFT || k == VK_TAB && win::held(VK_SHIFT) { -1 } else { 1 }),
-+                VK_ESCAPE => {
-+                    let action = if p.remaining(Instant::now()).is_some() { Button::Cancel } else { Button::Close };
-+                    self.power_button(action);
++                VK_ESCAPE => self.power_button(Button::Cancel),
++                _ if self.st.power_pill.pending() => (),
++                VK_LEFT | VK_RIGHT | VK_TAB => {
++                    let back = k == VK_LEFT || k == VK_TAB && win::held(VK_SHIFT);
++                    self.select_power(self.st.power_pill.adjacent(if back { -1 } else { 1 }));
 +                }
-+                VK_RETURN | VK_SPACE => {
-+                    let button = p.buttons()[p.index];
-+                    self.power_button(button);
-+                }
-+                _ => return,
++                VK_RETURN | VK_SPACE => self.power_button(self.st.power_pill.selected()),
++                _ if [VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN].into_iter().any(win::held) => (),
++                VK_S => self.power_button(Button::ShutDown),
++                VK_R => self.power_button(Button::Restart),
++                VK_P => self.power_button(Button::Sleep),
++                _ => (),
 +            }
-+            self.dirty |= topic::VIEW;
 +            return;
 +        }
          if matches!(self.grab, Grab::Start { .. }) {
              self.key_used = true;
              if k == VK_ESCAPE {
-@@ -1790,6 +1812,7 @@ impl App {
+@@ -1790,6 +1823,7 @@ impl App {
              }
          };
          match k {
@@ -318,10 +412,18 @@ index 00606ff..fa56df6 100644
              Key::Win => toggle(self, What::Start, true),
              Key::System => {
 diff --git a/crates/shell/src/overlay.rs b/crates/shell/src/overlay.rs
-index a8389ad..fc2ee03 100644
+index a8389add..2b8c003d 100644
 --- a/crates/shell/src/overlay.rs
 +++ b/crates/shell/src/overlay.rs
-@@ -119,7 +119,7 @@ fn centred(st: &State, w: &What) -> bool {
+@@ -102,6 +102,7 @@ pub fn place_of(st: &State, sh: &Shared, ctx: Ctx, p: &Panel, apps: Option<Rect>
+             let middle = Seat { at: edge.turn(screen).0 / 2.0, ..Default::default() };
+             layout::above(st, ctx, edge.place(screen, middle), s, 10.0)
+         }
++        What::PowerPill | What::PowerHint => views::shutdown::bounds(st, ctx, p.what == What::PowerHint),
+         w if in_the_middle(w) => layout::middle(ctx, s),
+         w if centred(st, w) => views::start::middle(st, ctx, s),
+         What::StartFolder(_) => p.from.center(s.0, s.1),
+@@ -119,7 +120,7 @@ fn centred(st: &State, w: &What) -> bool {
      *w == What::Start && st.cfg.search.start_at == StartAt::Middle
  }
  pub fn in_the_middle(w: &What) -> bool {
@@ -330,19 +432,46 @@ index a8389ad..fc2ee03 100644
  }
  
  /// Room around the bar for its shadow, for magnified apps and for the light where the pointer calls it.
+@@ -749,8 +750,13 @@ impl Overlay {
+                 folder_icon = parent.and_then(|s| s.folder_icon(*id, self.scale));
+             }
+         }
+-        let popover = floating(&panel, false);
+-        let grows = if popover.as_ref().is_some_and(|p| centred(st, &p.what)) { (0.5, 0.5) } else { grow };
++        // The same panel owns both surfaces, focus and dismissal.
++        let popover = if let Some(p) = panel.as_ref().filter(|p| p.what == What::PowerPill && !st.power_pill.pending()) {
++            Some(Panel { what: What::PowerHint, ..p.clone() })
++        } else {
++            floating(&panel, false)
++        };
++        let grows = if popover.as_ref().is_some_and(|p| p.what == What::PowerHint || centred(st, &p.what)) { (0.5, 0.5) } else { grow };
+         let slots = [
+             (&mut self.pop, popover, grows),
+             (&mut self.sheet, sheet, if at_bar { grow } else { (0.5, 0.5) }),
+@@ -762,6 +768,9 @@ impl Overlay {
+             match (slot.as_mut(), want) {
+                 (Some(s), Some(p)) => {
+                     let r = rect_of(&p);
++                    if views::shutdown::is_power(&p.what) != views::shutdown::is_power(&s.what) {
++                        note(s.glass.style(&self.style, &views::shutdown::palette(st, &p.what, &self.style)));
++                    }
+                     let jump = matches!(p.what, What::Menu(_)) && s.what != p.what;
+                     // From one app to the next the pointer is waiting for the pictures.
+                     let quick = s.what == p.what || matches!((&s.what, &p.what), (What::Windows(_), What::Windows(_)));
 diff --git a/crates/shell/src/state.rs b/crates/shell/src/state.rs
-index 55c6b22..f698847 100644
+index 55c6b221..bcc143c1 100644
 --- a/crates/shell/src/state.rs
 +++ b/crates/shell/src/state.rs
-@@ -29,6 +29,7 @@ use std::time::{Duration, Instant};
+@@ -29,6 +29,8 @@ use std::time::{Duration, Instant};
  /// Something that can be shown in a piece of glass.
  #[derive(Clone, Debug, PartialEq)]
  pub enum What {
 +    PowerPill,
++    PowerHint,
      Island(Island),
      Home,
      /// The music card of Home on its own.
-@@ -329,6 +330,7 @@ pub enum Act {
+@@ -329,6 +331,7 @@ pub enum Act {
      Slide(Slide),
      Result(usize),
      Session(Session),
@@ -350,7 +479,7 @@ index 55c6b22..f698847 100644
      Wifi(bool),
      RefreshWifi,
      Bluetooth(bool),
-@@ -724,6 +726,7 @@ pub struct State {
+@@ -724,6 +727,7 @@ pub struct State {
      pub desks: os::desks::Desks,
      pub wallpapers: Vec<String>,
      pub recent: Vec<(String, String)>,
@@ -358,7 +487,7 @@ index 55c6b22..f698847 100644
      pub timer: Option<Timer>,
  
      // The interface itself.
-@@ -929,6 +932,7 @@ impl State {
+@@ -929,6 +933,7 @@ impl State {
              desks: Default::default(),
              wallpapers: vec![],
              recent: vec![],
@@ -366,118 +495,280 @@ index 55c6b22..f698847 100644
              timer: None,
              tab: Tab::Stash,
              day: Date::of(now),
+diff --git a/crates/shell/src/surface.rs b/crates/shell/src/surface.rs
+index 260bcede..812c2bed 100644
+--- a/crates/shell/src/surface.rs
++++ b/crates/shell/src/surface.rs
+@@ -593,7 +593,7 @@ impl Page {
+         let mut out = Out::default();
+         self.chrome.paint(at.w, at.h, k, |p| {
+             let mut ui = Ui::new(p, cx.st, cx.ctx);
+-            if ui.p.halo && matches!(w, What::Island(_)) {
++            if ui.p.halo && (matches!(w, What::Island(_)) || views::shutdown::is_power(w)) {
+                 // Sample only the cached desktop thumbnail under this island. No screen reads.
+                 let image = cx.st.desktops.get(&cx.ctx.monitor);
+                 let mut risk = 0.0_f32;
+@@ -1199,7 +1199,7 @@ impl Surface {
+         if matches!(what, What::Menu(_) | What::StartFolder(_)) {
+             glass.over()?;
+         }
+-        glass.style(style, &cx.st.pal)?;
++        glass.style(style, &views::shutdown::palette(cx.st, what, style))?;
+         glass.set_anchor(anchor.0, anchor.1)?;
+         let mut s = Surface { what: what.clone(), key: views::key(cx.st, what, cx.ctx.monitor), swapped: false, page: Page::new(cx, &glass)?, glass, old: vec![], rect: r };
+         s.glass.move_to(s.shape(cx, r), None)?;
+@@ -1291,7 +1291,7 @@ impl Surface {
+     }
+     /// Colours or sizes changed: start over, without a transition.
+     pub fn redo(&mut self, cx: &Cx, style: &GlassStyle) -> Result<()> {
+-        self.glass.style(style, &cx.st.pal)?;
++        self.glass.style(style, &views::shutdown::palette(cx.st, &self.what, style))?;
+         for (p, _) in self.old.drain(..) {
+             p.remove(&self.glass);
+         }
 diff --git a/crates/shell/src/views/mod.rs b/crates/shell/src/views/mod.rs
-index 93830f2..8c9b0cc 100644
+index 93830f28..12c3ce59 100644
 --- a/crates/shell/src/views/mod.rs
 +++ b/crates/shell/src/views/mod.rs
 @@ -6,6 +6,7 @@ pub mod marks;
  pub mod menu;
  pub mod note;
  pub mod quick;
-+mod shutdown;
++pub(crate) mod shutdown;
  pub mod settings;
  pub mod start;
  pub mod switcher;
-@@ -59,6 +60,7 @@ pub mod topic {
+@@ -48,6 +49,7 @@ pub mod topic {
+     pub const DISKS: u32 = 1 << 26;
+     pub const TRAFFIC: u32 = 1 << 27;
+     pub const GPU: u32 = 1 << 30;
++    pub const POWER_FRAME: u32 = 1 << 31;
+     pub const STATS: u32 = CPU | MEMORY | DISKS | TRAFFIC | GPU;
+     pub const KEYBOARD: u32 = 1 << 28;
+     /// Another second on the clock of the bar.
+@@ -59,6 +61,7 @@ pub mod topic {
  pub fn title(st: &State, w: &What) -> String {
      use smooth_core::i18n::tr;
      match w {
-+        What::PowerPill => tr("Power").into(),
++        What::PowerPill | What::PowerHint => tr("Power").into(),
          What::Home => tr("Home").into(),
          What::Player | What::MediaPreview => tr("Music").into(),
          What::StartFolder(_) => st.start_folder().map_or_else(|| tr("Folder").into(), |f| f.name.clone()),
-@@ -108,6 +110,7 @@ pub fn topics(w: &What) -> u32 {
+@@ -108,6 +111,8 @@ pub fn topics(w: &What) -> u32 {
          What::Island(I::ScreenTime) | What::Widget(I::ScreenTime) => SCREEN | ICONS | VIEW,
          What::Island(I::Wallpaper) | What::Widget(I::Wallpaper) => WALL | ICONS,
          What::Widget(_) => VIEW,
-+        What::PowerPill => VIEW,
++        What::PowerPill => VIEW | POWER_FRAME,
++        What::PowerHint => VIEW,
          What::Home => MEDIA | SOUND | TIMER | NOTES | ICONS | AGENDA | CLOCK | LISTS | EDIT | VIEW | UPDATE,
          What::Player | What::MediaPreview => MEDIA | SOUND | ICONS | VIEW,
          What::Start | What::StartFolder(_) => SEARCH | ICONS | APPS | EDIT | VIEW,
-@@ -185,6 +188,7 @@ pub fn key(st: &State, w: &What, monitor: isize) -> Key {
+@@ -185,6 +190,7 @@ pub fn key(st: &State, w: &What, monitor: isize) -> Key {
          ),
          What::Island(i) => (format!("{i:?}"), String::new()),
          What::Note => (st.toast.as_ref().map_or(String::new(), |t| format!("note{}{}", t.note.id, t.note.title)), String::new()),
-+        What::PowerPill => ("power".into(), st.power_pill.remaining(std::time::Instant::now()).is_some().to_string()),
++        What::PowerPill => (format!("power{}", st.power_pill.pending()), String::new()),
          What::Home => ("home".into(), format!("{:?}", st.tab)),
          What::Player => ("player".into(), (st.tab == Tab::Lyrics).to_string()),
          What::Clips => (format!("clips{}", st.peek), format!("{:?}", st.sort)),
-@@ -203,6 +207,7 @@ pub fn key(st: &State, w: &What, monitor: isize) -> Key {
+@@ -203,6 +209,10 @@ pub fn key(st: &State, w: &What, monitor: isize) -> Key {
  pub fn size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
      match w {
          What::Island(i) => bar::size(st, sh, ctx, *i),
-+        What::PowerPill => (482.0_f32.min(ctx.w - 24.0), 66.0),
++        What::PowerPill | What::PowerHint => {
++            let r = shutdown::bounds(st, ctx, *w == What::PowerHint);
++            (r.w, r.h)
++        }
          What::Home => home::size(st, ctx),
          What::MediaPreview => (360.0_f32.min(ctx.w - 24.0), 116.0),
          What::Player => home::player_size(st),
-@@ -237,6 +242,7 @@ fn swatch(t: &str) -> Option<smooth_core::color::Color> {
+@@ -237,6 +247,8 @@ fn swatch(t: &str) -> Option<smooth_core::color::Color> {
  /// Corner radius of glass of that size.
  pub fn radius(st: &State, what: &What, (w, h): (f32, f32)) -> f32 {
      let round = match what {
-+        What::PowerPill => h / 2.0,
++        What::PowerPill if st.power_pill.pending() => return 22.0,
++        What::PowerPill | What::PowerHint => return h / 2.0,
          What::Island(_) => (w.min(h) / 2.0).min(24.0),
          What::Menu(_) | What::Widget(smooth_core::config::Island::Tray) => 18.0,
          What::Carried(_) => 15.0,
-@@ -250,6 +256,7 @@ pub fn radius(st: &State, what: &What, (w, h): (f32, f32)) -> f32 {
+@@ -250,6 +262,8 @@ pub fn radius(st: &State, what: &What, (w, h): (f32, f32)) -> f32 {
  pub fn draw(ui: &mut Ui, w: &What) {
      match w {
          What::Island(i) => bar::draw(ui, *i),
 +        What::PowerPill => shutdown::draw(ui),
++        What::PowerHint => shutdown::hint(ui),
          What::Home => home::draw(ui),
          What::MediaPreview => home::media(ui, ui.p.area()),
          What::Player => home::draw_player(ui),
 diff --git a/crates/shell/src/views/shutdown.rs b/crates/shell/src/views/shutdown.rs
 new file mode 100644
-index 0000000..7b69e1e
+index 00000000..cdd420c8
 --- /dev/null
 +++ b/crates/shell/src/views/shutdown.rs
-@@ -0,0 +1,44 @@
-+use crate::state::{Act, What};
-+use crate::ui::{g, Kind, Ui};
-+use smooth_core::i18n::{exact, tr};
-+use smooth_core::power_pill::Button::*;
+@@ -0,0 +1,161 @@
++//! Two real glass surfaces. The gap between the controls and the hint is empty.
++use crate::state::{Act, State, What};
++use crate::ui::{g, Ctx, Ui};
++use smooth_core::color::{rgb, Color, Palette};
++use smooth_core::i18n::tr;
++use smooth_core::power_pill::{Button, Button::*, ACTIONS};
++use smooth_core::{rect, Rect};
 +use std::time::Instant;
 +
++const GAP: f32 = 12.0;
++const HEIGHT: f32 = 100.0;
++const WIDE: f32 = 568.0;
++const MOVE: &str = "←→ Move · Enter Confirm";
++
++pub fn is_power(w: &What) -> bool { matches!(w, What::PowerPill | What::PowerHint) }
++
++pub fn palette(st: &State, w: &What, style: &smooth_compose::GlassStyle) -> Palette {
++    let mut p = st.pal;
++    if is_power(w) && st.contrast.is_none() && matches!(style.backdrop, smooth_compose::Backdrop::Live { .. }) {
++        // Keep the same backdrop, shadow and colors. Limit only the power panel's wash.
++        let cap: f32 = if p.dark { 0.40 } else { 0.24 };
++        p.tint.0.a = p.tint.0.a.min(cap);
++        p.tint.1.a = p.tint.1.a.min(cap + 0.05);
++        p.rim = (Color::WHITE.alpha(if p.dark { 0.29 } else { 0.76 }), Color::WHITE.alpha(0.16));
++    }
++    p
++}
++
++fn accent(ui: &Ui) -> Color {
++    if ui.st.contrast.is_some() { ui.c.accent } else { ui.st.look.accent.map(rgb).unwrap_or(ui.c.accent) }
++}
++
++fn info(b: Button) -> (&'static str, &'static str, char, Color) {
++    match b {
++        ShutDown => (tr("Shut down"), "Close all apps and turn off your PC", g::POWER, rgb(0xef4444)),
++        Restart => (tr("Restart"), "Close all apps and restart Windows", g::RESTART, rgb(0xf59e0b)),
++        Sleep => (tr("Sleep"), "Keep your session open in low power", g::MOON, rgb(0x6366f1)),
++        Cancel => unreachable!("Cancel has its own button"),
++    }
++}
++
++pub fn bounds(st: &State, ctx: Ctx, hint: bool) -> Rect {
++    let room = (ctx.w - 24.0).max(1.0);
++    let hint_w = room.min(584.0);
++    let hint_h = if hint_w >= WIDE { 46.0 } else { 66.0 };
++    let top = ((ctx.h - HEIGHT - GAP - hint_h) * 0.5).round();
++    let (w, y, h) = if hint {
++        (hint_w, top + HEIGHT + GAP, hint_h)
++    } else if st.power_pill.pending() {
++        (room.min(356.0), ((ctx.h - 248.0) * 0.5).round(), 248.0)
++    } else {
++        (room.min(310.0), top, HEIGHT)
++    };
++    rect(((ctx.w - w) * 0.5).round(), y, w, h)
++}
++
++fn cancel(ui: &mut Ui, r: Rect, primary: bool) {
++    let label = format!("{} (Esc)", tr("Cancel"));
++    let tint = accent(ui);
++    let bg = if primary { tint } else { ui.c.text.alpha(0.11) };
++    let fg = if !primary { ui.c.text } else if tint.contrast(Color::WHITE) >= 4.5 { Color::WHITE } else { Color::BLACK };
++    let radius = r.h * 0.5;
++    ui.p.fill(r, radius, bg);
++    ui.center(&label, r, if primary { 14.0 } else { 12.0 }, 600, fg);
++    ui.spot(r, &label, radius, Act::PowerButton(Cancel));
++}
++
++pub fn hint(ui: &mut Ui) {
++    let (label, desc, ..) = info(ui.st.power_pill.selected());
++    let mut row = ui.p.area().inset(7.0, 0.0);
++    row.cut_left(10.0);
++    let button = row.cut_right(104.0).center(104.0, 32.0);
++    row.cut_right(10.0);
++    let keys = if ui.p.area().w >= WIDE {
++        row.cut_right(146.0)
++    } else {
++        row = row.center(row.w, 40.0);
++        row.cut_bottom(19.0)
++    };
++    ui.center(MOVE, keys, 11.5, 500, ui.c.dim);
++    let name = row.cut_left(ui.p.measure(label, 12.0, 700).ceil() + 2.0);
++    ui.text(label, name, 12.0, 700, ui.c.text);
++    ui.text(&format!(" — {desc}"), row, 12.0, 400, ui.c.text);
++    cancel(ui, button, false);
++}
++
 +pub fn draw(ui: &mut Ui) {
++    let now = Instant::now();
 +    let power = &ui.st.power_pill;
 +    let area = ui.p.area();
-+    let radius = super::radius(ui.st, &What::PowerPill, (area.w, area.h));
-+    let px = 1.0 / ui.p.scale;
-+    ui.p.stroke(area.inset(px, px), radius - px, px, ui.c.text.alpha(0.18));
-+    let mut row = area.inset(12.0, 12.0);
-+    let pending = power.remaining(Instant::now());
-+    if let Some((action, seconds)) = pending {
-+        let title = if action == Restart { tr("Restart") } else { tr("Shut down") };
-+        let label = format!("{title}  ·  {}", exact(seconds.max(1)));
-+        let r = row.cut_left(row.w * 0.48);
-+        ui.plate(r, 20.0, ui.c.card);
-+        ui.center(&label, r.inset(8.0, 0.0), 14.0, 600, ui.c.text);
-+        row.cut_left(8.0);
-+    }
-+    let width = if pending.is_some() { (row.w - 8.0) / 2.0 } else { (row.w - row.h - 24.0) / 3.0 };
-+    for (i, &b) in power.buttons().iter().enumerate() {
-+        let r = row.cut_left(if b == Close { row.h } else { width });
-+        let (glyph, label) = match b {
-+            Sleep => (Some(g::MOON), tr("Sleep")),
-+            Restart => (Some(g::RESTART), tr("Restart")),
-+            ShutDown => (Some(g::POWER), tr("Shut down")),
-+            Close => (Some(g::CLOSE), tr("Close")),
-+            Cancel => (None, tr("Cancel")),
-+            Now => (None, "OK"),
-+        };
-+        let chosen = i == power.index;
-+        let act = Act::PowerButton(b);
-+        if b == Close {
-+            ui.icon_button(r, g::CLOSE, label, act);
-+        } else {
-+            ui.button(r, glyph, label, if chosen { Kind::Primary } else { Kind::Normal }, act);
++    let tint = accent(ui);
++    if let Some((action, seconds, remaining)) = power.countdown(now) {
++        let (label, desc, icon, _) = info(action);
++        let mut body = area.inset(22.0, 20.0);
++        let badge = body.cut_top(58.0).center(58.0, 58.0);
++        ui.p.fill(badge, 17.0, tint.alpha(0.22));
++        ui.p.icon(icon, badge, 26.0, tint);
++        body.cut_top(10.0);
++        let title = format!("{label} in {seconds}s...");
++        ui.center(&title, body.cut_top(30.0), 21.0, 700, ui.c.text);
++        ui.center(desc, body.cut_top(24.0), 13.0, 400, ui.c.text);
++        body.cut_top(16.0);
++        let track = body.cut_top(8.0);
++        ui.p.fill(track, 4.0, ui.c.track);
++        let width = track.w * remaining;
++        if width > 0.0 {
++            ui.p.fill(Rect { w: width, ..track }, (width / 2.0).min(4.0), tint);
 +        }
-+        if chosen { ui.p.stroke(r.inset(-2.0, -2.0), 16.0, px, ui.c.accent); }
-+        row.cut_left(8.0);
++        cancel(ui, body.cut_bottom(44.0), true);
++        return;
++    }
++    let weights = power.weights(now);
++    let cells = area.inset(16.0, 12.0).columns(3, 10.0);
++    for ((button, amount), cell) in ACTIONS.into_iter().zip(weights).zip(cells) {
++        let (label, desc, icon, color) = info(button);
++        let mut stack = cell;
++        let circle = stack.cut_top(52.0);
++        let (x, y) = circle.center_point();
++        let radius = 26.0 * (1.0 + 0.06 * amount);
++        for (extra, alpha) in [(7.0, 0.055), (4.5, 0.09), (2.5, 0.18)] {
++            ui.p.circle(x, y, radius + extra, tint.alpha(alpha * amount));
++        }
++        ui.p.circle(x, y, radius, ui.c.card.mix(tint, amount));
++        ui.p.icon(icon, circle, 20.0, color.mix(Color::WHITE, amount));
++        stack.cut_top(6.0);
++        ui.center(label, stack, 11.5, 700, ui.c.text);
++        let spot = ui.spot(cell, label, 26.0, Act::PowerButton(button));
++        spot.glow = None;
++        spot.detail = desc.into();
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use crate::ui::tests::{screen, state, Easel};
++
++    #[test]
++    fn separate_glass_regions_and_only_cancel_during_countdown() {
++        let mut st = state();
++        let ctx = screen(1080.0);
++        let top = bounds(&st, ctx, false);
++        let bottom = bounds(&st, ctx, true);
++        assert_eq!(bottom.y - top.bottom(), 12.0);
++        assert_eq!((top.cx(), bottom.cx()), (ctx.w / 2.0, ctx.w / 2.0));
++        assert_eq!(top.y + bottom.bottom(), ctx.h);
++        let easel = Easel::new();
++        let out = easel.draw(&st, ctx, (top.w, top.h), draw);
++        assert_eq!(out.spots.len(), 3);
++        for (spot, expected) in out.spots.iter().zip(ACTIONS) {
++            assert!(matches!(spot.act, Act::PowerButton(b) if b == expected));
++        }
++        let hint = easel.draw(&st, ctx, (bottom.w, bottom.h), hint);
++        assert!(matches!(hint.spots[0].act, Act::PowerButton(Cancel)));
++        st.power_pill.arm(Restart, false, Instant::now());
++        let card = bounds(&st, ctx, false);
++        let armed = easel.draw(&st, ctx, (card.w, card.h), draw);
++        assert_eq!(armed.spots.len(), 1);
++        assert!(matches!(armed.spots[0].act, Act::PowerButton(Cancel)));
 +    }
 +}
 diff --git a/crates/shell/src/win.rs b/crates/shell/src/win.rs
-index a519571..a4589cf 100644
+index a5195717..a4589cf3 100644
 --- a/crates/shell/src/win.rs
 +++ b/crates/shell/src/win.rs
 @@ -60,7 +60,7 @@ pub enum Ev {

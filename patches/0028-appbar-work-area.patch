@@ -1,5 +1,5 @@
 diff --git a/crates/core/src/layout.rs b/crates/core/src/layout.rs
-index a7d1520..993c569 100644
+index a7d15201..993c5694 100644
 --- a/crates/core/src/layout.rs
 +++ b/crates/core/src/layout.rs
 @@ -71,6 +71,34 @@ impl Edge {
@@ -38,7 +38,7 @@ index a7d1520..993c569 100644
  /// `most` at most and the same on every side. `None` for one that does not fill the old room, such as one that has followed
  /// already.
 diff --git a/crates/platform/src/taskbar.rs b/crates/platform/src/taskbar.rs
-index b974de1..5c43495 100644
+index b974de13..5c43495b 100644
 --- a/crates/platform/src/taskbar.rs
 +++ b/crates/platform/src/taskbar.rs
 @@ -289,7 +289,11 @@ pub fn cover_again() {
@@ -192,7 +192,7 @@ index b974de1..5c43495 100644
      }
      #[test]
 diff --git a/crates/shell/src/app.rs b/crates/shell/src/app.rs
-index 56ea668..0e68554 100644
+index 5b8e4e77..4ebf70d2 100644
 --- a/crates/shell/src/app.rs
 +++ b/crates/shell/src/app.rs
 @@ -70,6 +70,7 @@ pub enum Tick {
@@ -203,7 +203,7 @@ index 56ea668..0e68554 100644
      /// The pointer has rested on the preview of a window.
      Peek,
      Tip,
-@@ -1049,7 +1050,13 @@ impl App {
+@@ -1052,7 +1053,13 @@ impl App {
                  }
                  self.after(Tick::Look, self.pause());
              }
@@ -218,7 +218,7 @@ index 56ea668..0e68554 100644
              Tick::Tip => self.show_tip(),
              Tick::Peek => self.peek_now(),
              Tick::Line => self.dirty |= topic::MEDIA,
-@@ -1267,6 +1274,7 @@ impl App {
+@@ -1270,6 +1277,7 @@ impl App {
                  // SPI_SETWORKAREA
                  if what == 0x2F && !self.run.trial {
                      self.later(Tick::Rooms, 200);
@@ -226,7 +226,7 @@ index 56ea668..0e68554 100644
                  }
                  // Read both values. Windows' Custom mode can change just one of them.
                  let pair = util::theme_pair();
-@@ -1375,11 +1383,8 @@ impl App {
+@@ -1378,11 +1386,8 @@ impl App {
                  }
                  self.after(Tick::Cover, 1500);
              }
@@ -240,7 +240,7 @@ index 56ea668..0e68554 100644
              Ev::Ending => {
                  self.screen_time();
                  self.save_now();
-@@ -2138,7 +2143,16 @@ impl App {
+@@ -2141,7 +2146,16 @@ impl App {
      fn with_bar(&self, c: &Config) -> Vec<usize> {
          c.bar.bars(&self.st.displays.iter().map(|d| d.key.as_str()).collect::<Vec<_>>())
      }
@@ -257,7 +257,7 @@ index 56ea668..0e68554 100644
          self.screens.clear();
          // A game that changes the resolution brings us here while it has the screen.
          let full = wins::fullscreen(wins::foreground());
-@@ -2171,6 +2185,10 @@ impl App {
+@@ -2174,6 +2188,10 @@ impl App {
              now.len() == self.screens.len() && now.iter().zip(&self.screens).all(|(a, b)| *a == b.m)
          };
          if same {
@@ -268,7 +268,7 @@ index 56ea668..0e68554 100644
              if self.gfx.recover() {
                  for s in &mut self.screens {
                      s.recover_thumbs();
-@@ -2182,6 +2200,7 @@ impl App {
+@@ -2185,6 +2203,7 @@ impl App {
                  }
              }
              for s in &mut self.screens {
@@ -276,7 +276,7 @@ index 56ea668..0e68554 100644
                  s.check_strip(&self.st);
                  s.settle();
              }
-@@ -2361,6 +2380,7 @@ impl App {
+@@ -2364,6 +2383,7 @@ impl App {
              taskbar::finish(Duration::from_millis(300));
              tray::start(self.link.post(Msg::Tray));
          } else if on {
@@ -284,7 +284,7 @@ index 56ea668..0e68554 100644
              tray::stop();
              self.tray_hover.end();
              taskbar::give_back(Duration::ZERO);
-@@ -3855,12 +3875,11 @@ impl App {
+@@ -3858,12 +3878,11 @@ impl App {
      fn leave(&mut self) {
          self.end_peek();
          wins::let_banner();
@@ -298,7 +298,7 @@ index 56ea668..0e68554 100644
          tray::stop();
          smooth_platform::indicator::stop();
          self.tray_hover.end();
-@@ -3869,6 +3888,8 @@ impl App {
+@@ -3872,6 +3891,8 @@ impl App {
              taskbar::give_back(Duration::from_secs(2));
              self.rooms.clone().follow_soon();
          }
@@ -308,10 +308,10 @@ index 56ea668..0e68554 100644
  
      // For the parts of the program that live in other files.
 diff --git a/crates/shell/src/overlay.rs b/crates/shell/src/overlay.rs
-index 0dda8e7..54b6a4c 100644
+index 1eb4193d..78195117 100644
 --- a/crates/shell/src/overlay.rs
 +++ b/crates/shell/src/overlay.rs
-@@ -458,8 +458,15 @@ impl Overlay {
+@@ -459,8 +459,15 @@ impl Overlay {
              self.forget_strip();
              return;
          }
@@ -329,7 +329,7 @@ index 0dda8e7..54b6a4c 100644
      }
      /// Reserve the strip again if Explorer dropped it from this screen's work area. As a new one, since the old one may still
      /// be on Explorer's list without counting.
-@@ -468,11 +475,14 @@ impl Overlay {
+@@ -469,11 +476,14 @@ impl Overlay {
          if self.strip.is_none() || !smooth_platform::taskbar::calm(Duration::from_secs(1)) {
              return;
          }
@@ -347,7 +347,7 @@ index 0dda8e7..54b6a4c 100644
          }
      }
      /// The part of the monitor the bar needs, down to the edge: `left, top, right, bottom`.
-@@ -480,6 +490,9 @@ impl Overlay {
+@@ -481,6 +491,9 @@ impl Overlay {
          let r = strip_rect(&self.m, self.edge, ((st.cfg.bar.distance + views::bar::PILL_H) * self.scale).round() as i32);
          (r.left, r.top, r.right, r.bottom)
      }
@@ -357,7 +357,7 @@ index 0dda8e7..54b6a4c 100644
      pub fn forget_strip(&mut self) {
          self.strip = None;
          self.strip_tries = 0;
-@@ -497,7 +510,7 @@ impl Overlay {
+@@ -498,7 +511,7 @@ impl Overlay {
      /// All that is kept free for the bar, in pixels: exactly as deep as `reserve` has it, or a line of the desktop would show.
      /// `over`: so much larger on all sides but the one towards the windows.
      fn band_place(&self, st: &State, over: f32) -> Rect {
