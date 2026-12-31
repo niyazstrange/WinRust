@@ -1,8 +1,8 @@
 diff --git a/crates/core/src/config.rs b/crates/core/src/config.rs
-index 1725b6d..d0be9d1 100644
+index 62442de..9641de9 100644
 --- a/crates/core/src/config.rs
 +++ b/crates/core/src/config.rs
-@@ -480,6 +480,8 @@ pub struct Bar {
+@@ -500,6 +500,8 @@ pub struct Bar {
      pub backing: Backing,
      /// App icon size in device-independent pixels.
      pub icon_size: f32,
@@ -11,7 +11,7 @@ index 1725b6d..d0be9d1 100644
      pub magnify: bool,
      /// How many times its size an icon has under the pointer.
      pub growth: f32,
-@@ -1131,6 +1133,7 @@ impl Default for Bar {
+@@ -1161,6 +1163,7 @@ impl Default for Bar {
              distance: 8.0,
              backing: Backing::Off,
              icon_size: 26.0,
@@ -19,7 +19,7 @@ index 1725b6d..d0be9d1 100644
              magnify: true,
              growth: 1.4,
              hop: true,
-@@ -1850,6 +1853,16 @@ mod tests {
+@@ -1907,6 +1910,16 @@ mod tests {
          assert_eq!(std::fs::read_to_string(&copy).unwrap(), "[look\ntint = 0.5");
          let _ = (std::fs::remove_file(p), std::fs::remove_file(copy));
      }
@@ -36,161 +36,401 @@ index 1725b6d..d0be9d1 100644
      #[test]
      fn the_web_is_searched_with_what_was_chosen() {
          assert_eq!(SearchCfg::default().web("a b"), ("Google", "https://www.google.com/search?q=a%20b".into()));
+diff --git a/crates/core/src/lang/ar.txt b/crates/core/src/lang/ar.txt
+index 22e95f3..a10aa0d 100644
+--- a/crates/core/src/lang/ar.txt
++++ b/crates/core/src/lang/ar.txt
+@@ -960,3 +960,5 @@ Incoming call = مكالمة واردة
+ Active call = مكالمة جارية
+ Accept = قبول
+ Decline = رفض
++Split Chip = كبسولة مقسمة
++Move the date and time to the pill = نقل التاريخ والوقت إلى الكبسولة
+diff --git a/crates/core/src/lang/bg.txt b/crates/core/src/lang/bg.txt
+index fdbefe8..2328393 100644
+--- a/crates/core/src/lang/bg.txt
++++ b/crates/core/src/lang/bg.txt
+@@ -958,3 +958,5 @@ Incoming call = Входящо повикване
+ Active call = Активно повикване
+ Accept = Приемане
+ Decline = Отказ
++Split Chip = Разделена капсула
++Move the date and time to the pill = Преместване на датата и часа в капсулата
+diff --git a/crates/core/src/lang/bn.txt b/crates/core/src/lang/bn.txt
+index a9e7618..6df22e8 100644
+--- a/crates/core/src/lang/bn.txt
++++ b/crates/core/src/lang/bn.txt
+@@ -954,3 +954,5 @@ Incoming call = ইনকামিং কল
+ Active call = চলমান কল
+ Accept = গ্রহণ করুন
+ Decline = প্রত্যাখ্যান করুন
++Split Chip = বিভক্ত ক্যাপসুল
++Move the date and time to the pill = তারিখ ও সময় ক্যাপসুলে সরান
+diff --git a/crates/core/src/lang/ca.txt b/crates/core/src/lang/ca.txt
+index 9a29b05..a02724a 100644
+--- a/crates/core/src/lang/ca.txt
++++ b/crates/core/src/lang/ca.txt
+@@ -959,3 +959,5 @@ Incoming call = Trucada entrant
+ Active call = Trucada en curs
+ Accept = Accepta
+ Decline = Rebutja
++Split Chip = Càpsula dividida
++Move the date and time to the pill = Mou la data i l’hora a la càpsula
 diff --git a/crates/core/src/lang/cs.txt b/crates/core/src/lang/cs.txt
-index 7a66b90..df0fc12 100644
+index 80c8cc2..0ccef8d 100644
 --- a/crates/core/src/lang/cs.txt
 +++ b/crates/core/src/lang/cs.txt
-@@ -927,3 +927,5 @@ Incoming call = Příchozí hovor
+@@ -951,3 +951,5 @@ Incoming call = Příchozí hovor
  Active call = Probíhající hovor
  Accept = Přijmout
  Decline = Odmítnout
 +Split Chip = Rozdělená pilulka
 +Move the date and time to the pill = Přesunout datum a čas do pilulky
+diff --git a/crates/core/src/lang/da.txt b/crates/core/src/lang/da.txt
+index 916a704..ab9885f 100644
+--- a/crates/core/src/lang/da.txt
++++ b/crates/core/src/lang/da.txt
+@@ -955,3 +955,5 @@ Incoming call = Indgående opkald
+ Active call = Igangværende opkald
+ Accept = Besvar
+ Decline = Afvis
++Split Chip = Delt kapsel
++Move the date and time to the pill = Flyt dato og klokkeslæt til kapslen
 diff --git a/crates/core/src/lang/de.txt b/crates/core/src/lang/de.txt
-index 75232b3..6459bbf 100644
+index 0b742bf..e2a23ef 100644
 --- a/crates/core/src/lang/de.txt
 +++ b/crates/core/src/lang/de.txt
-@@ -927,3 +927,5 @@ Incoming call = Eingehender Anruf
+@@ -951,3 +951,5 @@ Incoming call = Eingehender Anruf
  Active call = Aktiver Anruf
  Accept = Annehmen
  Decline = Ablehnen
 +Split Chip = Geteilte Pille
 +Move the date and time to the pill = Datum und Uhrzeit in die Pille verschieben
+diff --git a/crates/core/src/lang/el.txt b/crates/core/src/lang/el.txt
+index 3e1df99..9f23282 100644
+--- a/crates/core/src/lang/el.txt
++++ b/crates/core/src/lang/el.txt
+@@ -955,3 +955,5 @@ Incoming call = Εισερχόμενη κλήση
+ Active call = Ενεργή κλήση
+ Accept = Αποδοχή
+ Decline = Απόρριψη
++Split Chip = Διαιρεμένη κάψουλα
++Move the date and time to the pill = Μετακίνηση ημερομηνίας και ώρας στην κάψουλα
 diff --git a/crates/core/src/lang/es.txt b/crates/core/src/lang/es.txt
-index 1e30cee..3a2c02b 100644
+index 4daf91d..ea1d4d9 100644
 --- a/crates/core/src/lang/es.txt
 +++ b/crates/core/src/lang/es.txt
-@@ -934,3 +934,5 @@ Incoming call = Llamada entrante
+@@ -958,3 +958,5 @@ Incoming call = Llamada entrante
  Active call = Llamada en curso
  Accept = Aceptar
  Decline = Rechazar
 +Split Chip = Píldora dividida
 +Move the date and time to the pill = Mover la fecha y la hora a la píldora
+diff --git a/crates/core/src/lang/et.txt b/crates/core/src/lang/et.txt
+index 79aca56..b689856 100644
+--- a/crates/core/src/lang/et.txt
++++ b/crates/core/src/lang/et.txt
+@@ -955,3 +955,5 @@ Incoming call = Sissetulev kõne
+ Active call = Käimasolev kõne
+ Accept = Vasta
+ Decline = Keeldu
++Split Chip = Jagatud kapsel
++Move the date and time to the pill = Teisalda kuupäev ja kellaaeg kapslisse
+diff --git a/crates/core/src/lang/fa.txt b/crates/core/src/lang/fa.txt
+index ff2f5c4..0a8ecce 100644
+--- a/crates/core/src/lang/fa.txt
++++ b/crates/core/src/lang/fa.txt
+@@ -960,3 +960,5 @@ Incoming call = تماس ورودی
+ Active call = تماس فعال
+ Accept = پذیرش
+ Decline = رد کردن
++Split Chip = کپسول دوبخشی
++Move the date and time to the pill = انتقال تاریخ و ساعت به کپسول
+diff --git a/crates/core/src/lang/fi.txt b/crates/core/src/lang/fi.txt
+index 1bd5d3c..2b6e5b8 100644
+--- a/crates/core/src/lang/fi.txt
++++ b/crates/core/src/lang/fi.txt
+@@ -956,3 +956,5 @@ Incoming call = Saapuva puhelu
+ Active call = Puhelu käynnissä
+ Accept = Vastaa
+ Decline = Hylkää
++Split Chip = Jaettu kapseli
++Move the date and time to the pill = Siirrä päivämäärä ja aika kapseliin
 diff --git a/crates/core/src/lang/fr.txt b/crates/core/src/lang/fr.txt
-index 4f83a4f..ac85ae5 100644
+index 61d40ea..2ffdc1b 100644
 --- a/crates/core/src/lang/fr.txt
 +++ b/crates/core/src/lang/fr.txt
-@@ -928,3 +928,5 @@ Incoming call = Appel entrant
+@@ -957,3 +957,5 @@ Incoming call = Appel entrant
  Active call = Appel en cours
  Accept = Accepter
  Decline = Refuser
 +Split Chip = Pilule divisée
 +Move the date and time to the pill = Déplacer la date et l’heure dans la pilule
+diff --git a/crates/core/src/lang/hi.txt b/crates/core/src/lang/hi.txt
+index 81d522a..a2d2b75 100644
+--- a/crates/core/src/lang/hi.txt
++++ b/crates/core/src/lang/hi.txt
+@@ -951,3 +951,5 @@ Incoming call = इनकमिंग कॉल
+ Active call = कॉल जारी है
+ Accept = स्वीकार करें
+ Decline = अस्वीकार करें
++Split Chip = विभाजित कैप्सूल
++Move the date and time to the pill = दिनांक और समय को कैप्सूल में ले जाएँ
+diff --git a/crates/core/src/lang/hr.txt b/crates/core/src/lang/hr.txt
+index a9d96d1..f939ed5 100644
+--- a/crates/core/src/lang/hr.txt
++++ b/crates/core/src/lang/hr.txt
+@@ -958,3 +958,5 @@ Incoming call = Dolazni poziv
+ Active call = Poziv u tijeku
+ Accept = Prihvati
+ Decline = Odbij
++Split Chip = Podijeljena kapsula
++Move the date and time to the pill = Premjesti datum i vrijeme u kapsulu
 diff --git a/crates/core/src/lang/hu.txt b/crates/core/src/lang/hu.txt
-index c497b3b..8f26a89 100644
+index a7b3d78..729df29 100644
 --- a/crates/core/src/lang/hu.txt
 +++ b/crates/core/src/lang/hu.txt
-@@ -929,3 +929,5 @@ Incoming call = Bejövő hívás
+@@ -952,3 +952,5 @@ Incoming call = Bejövő hívás
  Active call = Folyamatban lévő hívás
  Accept = Fogadás
  Decline = Elutasítás
 +Split Chip = Osztott pirula
 +Move the date and time to the pill = Dátum és idő áthelyezése a pirulába
+diff --git a/crates/core/src/lang/id.txt b/crates/core/src/lang/id.txt
+index 1643598..f58837f 100644
+--- a/crates/core/src/lang/id.txt
++++ b/crates/core/src/lang/id.txt
+@@ -954,3 +954,5 @@ Incoming call = Panggilan masuk
+ Active call = Panggilan aktif
+ Accept = Terima
+ Decline = Tolak
++Split Chip = Kapsul terbagi
++Move the date and time to the pill = Pindahkan tanggal dan waktu ke kapsul
 diff --git a/crates/core/src/lang/it.txt b/crates/core/src/lang/it.txt
-index eff5f48..2ec2033 100644
+index 6257bcc..8d243a7 100644
 --- a/crates/core/src/lang/it.txt
 +++ b/crates/core/src/lang/it.txt
-@@ -926,3 +926,5 @@ Incoming call = Chiamata in arrivo
+@@ -950,3 +950,5 @@ Incoming call = Chiamata in arrivo
  Active call = Chiamata in corso
  Accept = Accetta
  Decline = Rifiuta
 +Split Chip = Pillola divisa
 +Move the date and time to the pill = Sposta data e ora nella pillola
 diff --git a/crates/core/src/lang/ja.txt b/crates/core/src/lang/ja.txt
-index 1e8acb5..6fb2266 100644
+index e6e6a4d..a9f122c 100644
 --- a/crates/core/src/lang/ja.txt
 +++ b/crates/core/src/lang/ja.txt
-@@ -930,3 +930,5 @@ Incoming call = 着信
+@@ -954,3 +954,5 @@ Incoming call = 着信
  Active call = 通話中
  Accept = 応答
  Decline = 拒否
 +Split Chip = ピルを分割
 +Move the date and time to the pill = 日付と時刻をピルに移動
+diff --git a/crates/core/src/lang/kk.txt b/crates/core/src/lang/kk.txt
+index 9e8ae37..09f4ad8 100644
+--- a/crates/core/src/lang/kk.txt
++++ b/crates/core/src/lang/kk.txt
+@@ -956,3 +956,5 @@ Incoming call = Кіріс қоңырау
+ Active call = Белсенді қоңырау
+ Accept = Қабылдау
+ Decline = Қабылдамау
++Split Chip = Бөлінген капсула
++Move the date and time to the pill = Күн мен уақытты капсулаға жылжыту
 diff --git a/crates/core/src/lang/ko.txt b/crates/core/src/lang/ko.txt
-index 799078e..9af2224 100644
+index 1f47063..7a51ddb 100644
 --- a/crates/core/src/lang/ko.txt
 +++ b/crates/core/src/lang/ko.txt
-@@ -929,3 +929,5 @@ Incoming call = 수신 전화
+@@ -953,3 +953,5 @@ Incoming call = 수신 전화
  Active call = 통화 중
  Accept = 수락
  Decline = 거절
 +Split Chip = 캡슐 분할
 +Move the date and time to the pill = 날짜와 시간을 캡슐로 이동
+diff --git a/crates/core/src/lang/lt.txt b/crates/core/src/lang/lt.txt
+index ed13f92..127230a 100644
+--- a/crates/core/src/lang/lt.txt
++++ b/crates/core/src/lang/lt.txt
+@@ -957,3 +957,5 @@ Incoming call = Gaunamas skambutis
+ Active call = Vykstantis pokalbis
+ Accept = Atsiliepti
+ Decline = Atmesti
++Split Chip = Padalyta kapsulė
++Move the date and time to the pill = Perkelti datą ir laiką į kapsulę
+diff --git a/crates/core/src/lang/lv.txt b/crates/core/src/lang/lv.txt
+index 698d040..3c4d082 100644
+--- a/crates/core/src/lang/lv.txt
++++ b/crates/core/src/lang/lv.txt
+@@ -957,3 +957,5 @@ Incoming call = Ienākošais zvans
+ Active call = Aktīvais zvans
+ Accept = Atbildēt
+ Decline = Noraidīt
++Split Chip = Dalīta kapsula
++Move the date and time to the pill = Pārvietot datumu un laiku uz kapsulu
+diff --git a/crates/core/src/lang/nb.txt b/crates/core/src/lang/nb.txt
+index 992c762..3b4054e 100644
+--- a/crates/core/src/lang/nb.txt
++++ b/crates/core/src/lang/nb.txt
+@@ -956,3 +956,5 @@ Incoming call = Innkommende anrop
+ Active call = Pågående samtale
+ Accept = Svar
+ Decline = Avvis
++Split Chip = Delt kapsel
++Move the date and time to the pill = Flytt dato og klokkeslett til kapselen
+diff --git a/crates/core/src/lang/nl.txt b/crates/core/src/lang/nl.txt
+index f60379d..2b59ed6 100644
+--- a/crates/core/src/lang/nl.txt
++++ b/crates/core/src/lang/nl.txt
+@@ -956,3 +956,5 @@ Incoming call = Inkomende oproep
+ Active call = Actief gesprek
+ Accept = Opnemen
+ Decline = Weigeren
++Split Chip = Gesplitste pil
++Move the date and time to the pill = Datum en tijd naar de pil verplaatsen
 diff --git a/crates/core/src/lang/pl.txt b/crates/core/src/lang/pl.txt
-index 918e843..9d927fd 100644
+index 0fa9202..2c4adfd 100644
 --- a/crates/core/src/lang/pl.txt
 +++ b/crates/core/src/lang/pl.txt
-@@ -926,3 +926,5 @@ Incoming call = Połączenie przychodzące
+@@ -950,3 +950,5 @@ Incoming call = Połączenie przychodzące
  Active call = Trwa połączenie
  Accept = Odbierz
  Decline = Odrzuć
 +Split Chip = Podzielona pigułka
 +Move the date and time to the pill = Przenieś datę i godzinę do pigułki
 diff --git a/crates/core/src/lang/pt.txt b/crates/core/src/lang/pt.txt
-index 37719df..98c5559 100644
+index f5d9d43..b143908 100644
 --- a/crates/core/src/lang/pt.txt
 +++ b/crates/core/src/lang/pt.txt
-@@ -931,3 +931,5 @@ Incoming call = Chamada recebida
+@@ -955,3 +955,5 @@ Incoming call = Chamada recebida
  Active call = Chamada em curso
  Accept = Aceitar
  Decline = Recusar
 +Split Chip = Pílula dividida
 +Move the date and time to the pill = Mover a data e a hora para a pílula
+diff --git a/crates/core/src/lang/ro.txt b/crates/core/src/lang/ro.txt
+index aaca768..2992c52 100644
+--- a/crates/core/src/lang/ro.txt
++++ b/crates/core/src/lang/ro.txt
+@@ -953,3 +953,5 @@ Incoming call = Apel primit
+ Active call = Apel în curs
+ Accept = Acceptă
+ Decline = Respinge
++Split Chip = Capsulă divizată
++Move the date and time to the pill = Mută data și ora în capsulă
 diff --git a/crates/core/src/lang/ru.txt b/crates/core/src/lang/ru.txt
-index 9f09b93..5809a56 100644
+index f8f19ee..22a3711 100644
 --- a/crates/core/src/lang/ru.txt
 +++ b/crates/core/src/lang/ru.txt
-@@ -928,3 +928,5 @@ Incoming call = Входящий звонок
+@@ -952,3 +952,5 @@ Incoming call = Входящий звонок
  Active call = Текущий звонок
  Accept = Принять
  Decline = Отклонить
 +Split Chip = Разделённая капсула
 +Move the date and time to the pill = Перенести дату и время в капсулу
+diff --git a/crates/core/src/lang/sk.txt b/crates/core/src/lang/sk.txt
+index 8f838e2..9256f89 100644
+--- a/crates/core/src/lang/sk.txt
++++ b/crates/core/src/lang/sk.txt
+@@ -957,3 +957,5 @@ Incoming call = Prichádzajúci hovor
+ Active call = Prebiehajúci hovor
+ Accept = Prijať
+ Decline = Odmietnuť
++Split Chip = Rozdelená kapsula
++Move the date and time to the pill = Presunúť dátum a čas do kapsuly
+diff --git a/crates/core/src/lang/sl.txt b/crates/core/src/lang/sl.txt
+index 8da5ab2..2802605 100644
+--- a/crates/core/src/lang/sl.txt
++++ b/crates/core/src/lang/sl.txt
+@@ -957,3 +957,5 @@ Incoming call = Dohodni klic
+ Active call = Aktivni klic
+ Accept = Sprejmi
+ Decline = Zavrni
++Split Chip = Razdeljena kapsula
++Move the date and time to the pill = Premakni datum in čas v kapsulo
+diff --git a/crates/core/src/lang/sr.txt b/crates/core/src/lang/sr.txt
+index 53ce983..5e067e7 100644
+--- a/crates/core/src/lang/sr.txt
++++ b/crates/core/src/lang/sr.txt
+@@ -958,3 +958,5 @@ Incoming call = Dolazni poziv
+ Active call = Poziv u toku
+ Accept = Prihvati
+ Decline = Odbij
++Split Chip = Podeljena kapsula
++Move the date and time to the pill = Premesti datum i vreme u kapsulu
+diff --git a/crates/core/src/lang/sv.txt b/crates/core/src/lang/sv.txt
+index 1537c64..ba1e22c 100644
+--- a/crates/core/src/lang/sv.txt
++++ b/crates/core/src/lang/sv.txt
+@@ -955,3 +955,5 @@ Incoming call = Inkommande samtal
+ Active call = Pågående samtal
+ Accept = Svara
+ Decline = Avvisa
++Split Chip = Delad kapsel
++Move the date and time to the pill = Flytta datum och tid till kapseln
+diff --git a/crates/core/src/lang/th.txt b/crates/core/src/lang/th.txt
+index 96f285d..b3d4420 100644
+--- a/crates/core/src/lang/th.txt
++++ b/crates/core/src/lang/th.txt
+@@ -956,3 +956,5 @@ Incoming call = สายเรียกเข้า
+ Active call = กำลังโทร
+ Accept = รับสาย
+ Decline = ปฏิเสธ
++Split Chip = แคปซูลแบบแบ่งส่วน
++Move the date and time to the pill = ย้ายวันที่และเวลาไปที่แคปซูล
 diff --git a/crates/core/src/lang/tr.txt b/crates/core/src/lang/tr.txt
-index 130a6c5..1df41f1 100644
+index fd9fee3..517de8b 100644
 --- a/crates/core/src/lang/tr.txt
 +++ b/crates/core/src/lang/tr.txt
-@@ -932,3 +932,5 @@ Incoming call = Gelen arama
+@@ -955,3 +955,5 @@ Incoming call = Gelen arama
  Active call = Devam eden arama
  Accept = Kabul et
  Decline = Reddet
 +Split Chip = Bölünmüş kapsül
 +Move the date and time to the pill = Tarih ve saati kapsüle taşı
+diff --git a/crates/core/src/lang/uk.txt b/crates/core/src/lang/uk.txt
+index e84371f..393515d 100644
+--- a/crates/core/src/lang/uk.txt
++++ b/crates/core/src/lang/uk.txt
+@@ -956,3 +956,5 @@ Incoming call = Вхідний виклик
+ Active call = Активний виклик
+ Accept = Прийняти
+ Decline = Відхилити
++Split Chip = Розділена капсула
++Move the date and time to the pill = Перемістити дату й час до капсули
 diff --git a/crates/core/src/lang/vi.txt b/crates/core/src/lang/vi.txt
-index 3823754..fea211e 100644
+index a017da0..ab8a7cd 100644
 --- a/crates/core/src/lang/vi.txt
 +++ b/crates/core/src/lang/vi.txt
-@@ -932,3 +932,5 @@ Incoming call = Cuộc gọi đến
+@@ -956,3 +956,5 @@ Incoming call = Cuộc gọi đến
  Active call = Đang gọi
  Accept = Chấp nhận
  Decline = Từ chối
 +Split Chip = Chia đôi nút trung tâm
 +Move the date and time to the pill = Chuyển ngày và giờ vào nút trung tâm
 diff --git a/crates/core/src/lang/zh-cn.txt b/crates/core/src/lang/zh-cn.txt
-index 36d3b25..913699c 100644
+index 6d270f1..3c58229 100644
 --- a/crates/core/src/lang/zh-cn.txt
 +++ b/crates/core/src/lang/zh-cn.txt
-@@ -930,3 +930,5 @@ Incoming call = 来电
+@@ -954,3 +954,5 @@ Incoming call = 来电
  Active call = 通话中
  Accept = 接听
  Decline = 拒绝
 +Split Chip = 分栏胶囊
 +Move the date and time to the pill = 将日期和时间移至胶囊
 diff --git a/crates/core/src/lang/zh-tw.txt b/crates/core/src/lang/zh-tw.txt
-index 3c78cc3..3f6e22e 100644
+index 24d1cc8..9763650 100644
 --- a/crates/core/src/lang/zh-tw.txt
 +++ b/crates/core/src/lang/zh-tw.txt
-@@ -930,3 +930,5 @@ Incoming call = 來電
+@@ -954,3 +954,5 @@ Incoming call = 來電
  Active call = 通話中
  Accept = 接聽
  Decline = 拒絕
 +Split Chip = 分割膠囊列
 +Move the date and time to the pill = 將日期和時間移至膠囊列
 diff --git a/crates/shell/src/input.rs b/crates/shell/src/input.rs
-index e2ada53..f2b24a1 100644
+index 5d7822b..8c7097e 100644
 --- a/crates/shell/src/input.rs
 +++ b/crates/shell/src/input.rs
-@@ -450,6 +450,9 @@ impl App {
+@@ -451,6 +451,9 @@ impl App {
                  self.dirty |= topic::VIEW;
              }
          }
@@ -200,7 +440,7 @@ index e2ada53..f2b24a1 100644
          self.app_wheel = Default::default();
          self.previews(hit, spot.map(|s| (s.act, s.tip)));
          match peek_change(self.peeked, self.peek_target().map(|t| t.0), self.peek_panel_hovered()) {
-@@ -1147,8 +1150,8 @@ impl App {
+@@ -1167,8 +1170,8 @@ impl App {
          }
          if matches!(island, Some(Island::Pill | Island::Status)) {
              // Fine wheels send many small steps.
@@ -210,7 +450,7 @@ index e2ada53..f2b24a1 100644
                  let steps = self.turned / 120;
                  if steps != 0 {
                      self.turned -= steps * 120;
-@@ -1156,9 +1159,8 @@ impl App {
+@@ -1176,9 +1179,8 @@ impl App {
                  }
                  return;
              }
@@ -221,7 +461,7 @@ index e2ada53..f2b24a1 100644
                  self.volume(steps);
                  self.st.volume_until = Some(Instant::now() + Duration::from_millis(800));
              }
-@@ -2397,10 +2399,28 @@ fn pointer_moved(origin: &mut Option<(i32, i32)>, at: (i32, i32)) -> bool {
+@@ -2449,10 +2451,28 @@ fn pointer_moved(origin: &mut Option<(i32, i32)>, at: (i32, i32)) -> bool {
      }
  }
  
@@ -251,10 +491,10 @@ index e2ada53..f2b24a1 100644
      fn a_whole_window_shows_after_a_rest_and_changes_at_once() {
          assert_eq!(peek_change(None, Some(1), true), Peek::Wait);
 diff --git a/crates/shell/src/layout.rs b/crates/shell/src/layout.rs
-index 3063371..5bc342f 100644
+index ab4c66f..ae1607a 100644
 --- a/crates/shell/src/layout.rs
 +++ b/crates/shell/src/layout.rs
-@@ -85,7 +85,7 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
+@@ -91,7 +91,7 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
          placed = grow(&placed, i, s.0, hold, width, GAP, margin);
      }
      let place = |p: Placed<Island>| {
@@ -263,7 +503,7 @@ index 3063371..5bc342f 100644
          let deep = match grown {
              Some((i, s)) if i == p.kind => s.1,
              _ if p.kind == Island::Pill && !edge.upright() => bar::pill_height(st, ctx.monitor),
-@@ -287,6 +287,27 @@ mod tests {
+@@ -348,6 +348,27 @@ mod tests {
              }
          }
      }
@@ -292,10 +532,10 @@ index 3063371..5bc342f 100644
      fn tray_only_takes_space_for_visible_pins() {
          let sh = shared();
 diff --git a/crates/shell/src/state.rs b/crates/shell/src/state.rs
-index a76360f..21717b9 100644
+index 3e08f5e..e70b9f2 100644
 --- a/crates/shell/src/state.rs
 +++ b/crates/shell/src/state.rs
-@@ -1326,7 +1326,7 @@ impl State {
+@@ -1400,7 +1400,7 @@ impl State {
      }
      /// Whether the pill stays off the bar, as it has nothing to say.
      pub fn pill_away(&self, monitor: isize) -> bool {
@@ -305,7 +545,7 @@ index a76360f..21717b9 100644
      /// T3 Code, if it is installed.
      pub fn t3(&self) -> Option<&os::apps::App> {
 diff --git a/crates/shell/src/views/bar.rs b/crates/shell/src/views/bar.rs
-index f6db0ff..3b6f08d 100644
+index 2a4c5a0..8e0c0ec 100644
 --- a/crates/shell/src/views/bar.rs
 +++ b/crates/shell/src/views/bar.rs
 @@ -18,6 +18,7 @@ use smooth_platform::stats::{Disk, Gpu};
@@ -324,7 +564,7 @@ index f6db0ff..3b6f08d 100644
          _ => PILL_H,
      }
  }
-@@ -238,6 +240,7 @@ fn detail(st: &State, i: Island, monitor: isize) -> String {
+@@ -239,6 +241,7 @@ fn detail(st: &State, i: Island, monitor: isize) -> String {
  fn whole(st: &State, i: Island, monitor: isize) -> Option<(String, Act)> {
      let w = |s: &'static str| Some((tr(s).to_string(), Act::Toggle(What::Widget(i))));
      match i {
@@ -332,7 +572,7 @@ index f6db0ff..3b6f08d 100644
          Island::Pill => Some(match st.pill(monitor) {
              Pill::Toast => super::note::whole(st.toast.as_ref()?),
              Pill::Agents => match st.busy_agents()[..] {
-@@ -616,6 +619,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
+@@ -626,6 +629,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
      let day = Date::of(st.now);
      match i {
          Island::Pill if f.down => return brief(f, st, st.pill(ctx.monitor)),
@@ -340,7 +580,7 @@ index f6db0ff..3b6f08d 100644
          Island::Pill => return pill(f, st, ctx),
          Island::Apps => return apps(f, st, ctx),
          Island::Tray => return tray(f, st, ctx),
-@@ -699,6 +703,10 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
+@@ -709,6 +713,10 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                      }
                  });
              }
@@ -426,10 +666,10 @@ index 0000000..7ba43fb
 +    });
 +}
 diff --git a/crates/shell/src/views/settings.rs b/crates/shell/src/views/settings.rs
-index e08469d..96db054 100644
+index 5be2d9c..0f8cd27 100644
 --- a/crates/shell/src/views/settings.rs
 +++ b/crates/shell/src/views/settings.rs
-@@ -856,6 +856,7 @@ fn pill(l: &mut List) {
+@@ -888,6 +888,7 @@ fn pill(l: &mut List) {
      let st = l.ui.st;
      let cfg = &st.cfg;
      l.section(tr("Pill"));

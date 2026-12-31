@@ -1,5 +1,5 @@
 diff --git a/crates/core/src/layout.rs b/crates/core/src/layout.rs
-index a7d15201..993c5694 100644
+index a7d1520..993c569 100644
 --- a/crates/core/src/layout.rs
 +++ b/crates/core/src/layout.rs
 @@ -71,6 +71,34 @@ impl Edge {
@@ -38,7 +38,7 @@ index a7d15201..993c5694 100644
  /// `most` at most and the same on every side. `None` for one that does not fill the old room, such as one that has followed
  /// already.
 diff --git a/crates/platform/src/taskbar.rs b/crates/platform/src/taskbar.rs
-index b974de13..5c43495b 100644
+index b974de1..5c43495 100644
 --- a/crates/platform/src/taskbar.rs
 +++ b/crates/platform/src/taskbar.rs
 @@ -289,7 +289,11 @@ pub fn cover_again() {
@@ -192,10 +192,10 @@ index b974de13..5c43495b 100644
      }
      #[test]
 diff --git a/crates/shell/src/app.rs b/crates/shell/src/app.rs
-index 5b8e4e77..4ebf70d2 100644
+index 432f2ce..fa4059e 100644
 --- a/crates/shell/src/app.rs
 +++ b/crates/shell/src/app.rs
-@@ -70,6 +70,7 @@ pub enum Tick {
+@@ -72,6 +72,7 @@ pub enum Tick {
      Cover,
      /// The room for windows has changed.
      Rooms,
@@ -203,7 +203,7 @@ index 5b8e4e77..4ebf70d2 100644
      /// The pointer has rested on the preview of a window.
      Peek,
      Tip,
-@@ -1052,7 +1053,13 @@ impl App {
+@@ -1063,7 +1064,13 @@ impl App {
                  }
                  self.after(Tick::Look, self.pause());
              }
@@ -218,7 +218,7 @@ index 5b8e4e77..4ebf70d2 100644
              Tick::Tip => self.show_tip(),
              Tick::Peek => self.peek_now(),
              Tick::Line => self.dirty |= topic::MEDIA,
-@@ -1270,6 +1277,7 @@ impl App {
+@@ -1290,6 +1297,7 @@ impl App {
                  // SPI_SETWORKAREA
                  if what == 0x2F && !self.run.trial {
                      self.later(Tick::Rooms, 200);
@@ -226,7 +226,7 @@ index 5b8e4e77..4ebf70d2 100644
                  }
                  // Read both values. Windows' Custom mode can change just one of them.
                  let pair = util::theme_pair();
-@@ -1378,11 +1386,8 @@ impl App {
+@@ -1397,11 +1405,8 @@ impl App {
                  }
                  self.after(Tick::Cover, 1500);
              }
@@ -240,7 +240,7 @@ index 5b8e4e77..4ebf70d2 100644
              Ev::Ending => {
                  self.screen_time();
                  self.save_now();
-@@ -2141,7 +2146,16 @@ impl App {
+@@ -2208,7 +2213,16 @@ impl App {
      fn with_bar(&self, c: &Config) -> Vec<usize> {
          c.bar.bars(&self.st.displays.iter().map(|d| d.key.as_str()).collect::<Vec<_>>())
      }
@@ -257,7 +257,7 @@ index 5b8e4e77..4ebf70d2 100644
          self.screens.clear();
          // A game that changes the resolution brings us here while it has the screen.
          let full = wins::fullscreen(wins::foreground());
-@@ -2174,6 +2188,10 @@ impl App {
+@@ -2241,6 +2255,10 @@ impl App {
              now.len() == self.screens.len() && now.iter().zip(&self.screens).all(|(a, b)| *a == b.m)
          };
          if same {
@@ -268,7 +268,7 @@ index 5b8e4e77..4ebf70d2 100644
              if self.gfx.recover() {
                  for s in &mut self.screens {
                      s.recover_thumbs();
-@@ -2185,6 +2203,7 @@ impl App {
+@@ -2252,6 +2270,7 @@ impl App {
                  }
              }
              for s in &mut self.screens {
@@ -276,7 +276,7 @@ index 5b8e4e77..4ebf70d2 100644
                  s.check_strip(&self.st);
                  s.settle();
              }
-@@ -2364,6 +2383,7 @@ impl App {
+@@ -2431,6 +2450,7 @@ impl App {
              taskbar::finish(Duration::from_millis(300));
              tray::start(self.link.post(Msg::Tray));
          } else if on {
@@ -284,7 +284,7 @@ index 5b8e4e77..4ebf70d2 100644
              tray::stop();
              self.tray_hover.end();
              taskbar::give_back(Duration::ZERO);
-@@ -3858,12 +3878,11 @@ impl App {
+@@ -3969,12 +3989,11 @@ impl App {
      fn leave(&mut self) {
          self.end_peek();
          wins::let_banner();
@@ -298,7 +298,7 @@ index 5b8e4e77..4ebf70d2 100644
          tray::stop();
          smooth_platform::indicator::stop();
          self.tray_hover.end();
-@@ -3872,6 +3891,8 @@ impl App {
+@@ -3983,6 +4002,8 @@ impl App {
              taskbar::give_back(Duration::from_secs(2));
              self.rooms.clone().follow_soon();
          }
@@ -308,7 +308,7 @@ index 5b8e4e77..4ebf70d2 100644
  
      // For the parts of the program that live in other files.
 diff --git a/crates/shell/src/overlay.rs b/crates/shell/src/overlay.rs
-index 1eb4193d..78195117 100644
+index 937829e..022f855 100644
 --- a/crates/shell/src/overlay.rs
 +++ b/crates/shell/src/overlay.rs
 @@ -459,8 +459,15 @@ impl Overlay {

@@ -44,10 +44,10 @@ index da4b6c8..62ba003 100644
          let exe = Path::new(id);
          if winrust_common::launch::admin_only_desktop() {
 diff --git a/crates/shell/src/jobs.rs b/crates/shell/src/jobs.rs
-index 9b6d624..2f39e79 100644
+index cb739cf..3b937e7 100644
 --- a/crates/shell/src/jobs.rs
 +++ b/crates/shell/src/jobs.rs
-@@ -302,6 +302,7 @@ pub fn apps(link: &Link, folders: bool) {
+@@ -326,6 +326,7 @@ pub fn apps(link: &Link, folders: bool) {
          // Quick to read, so the bar does not wait for the list of apps to have its pins.
          link.send(Msg::Pins(os::apps::taskbar_pins()));
          let mut v = os::apps::installed();
@@ -56,12 +56,12 @@ index 9b6d624..2f39e79 100644
              os::apps::sort_into_folders(&mut v);
          }
 diff --git a/crates/shell/src/search.rs b/crates/shell/src/search.rs
-index ce18944..ec7d69e 100644
+index 0d38d17..a3f2edf 100644
 --- a/crates/shell/src/search.rs
 +++ b/crates/shell/src/search.rs
 @@ -3,6 +3,7 @@ use crate::state::*;
  use crate::ui::g;
- use smooth_core::i18n::tr;
+ use smooth_core::i18n::{pair, tr};
  use smooth_core::removal::Remove;
 +use smooth_platform::apps::SETTINGS;
  use smooth_core::{calc, quickadd, search};
@@ -132,10 +132,10 @@ index ce18944..ec7d69e 100644
          let st = state();
          let first = |q: &str| results(&st, q)[0].title.clone();
 diff --git a/crates/shell/src/state.rs b/crates/shell/src/state.rs
-index 531625a..0b1ae4f 100644
+index 6597699..96d24ac 100644
 --- a/crates/shell/src/state.rs
 +++ b/crates/shell/src/state.rs
-@@ -828,7 +828,12 @@ impl State {
+@@ -857,7 +857,12 @@ impl State {
              user: String::new(),
              fonts: vec![],
              user_picture: None,

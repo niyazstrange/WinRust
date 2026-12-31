@@ -1,5 +1,5 @@
 diff --git a/crates/platform/src/keys.rs b/crates/platform/src/keys.rs
-index 9295cdf..aff3699 100644
+index 7ea14b1..176530f 100644
 --- a/crates/platform/src/keys.rs
 +++ b/crates/platform/src/keys.rs
 @@ -63,6 +63,8 @@ pub static LANGUAGE: AtomicU8 = AtomicU8::new(0);
@@ -19,7 +19,7 @@ index 9295cdf..aff3699 100644
      win_only: bool,
      win: bool,
      their_start: bool,
-@@ -342,6 +345,8 @@ impl Machine {
+@@ -344,6 +347,8 @@ impl Machine {
              }
              if !self.alt && !ctrl {
                  let k = match vk {
@@ -28,7 +28,7 @@ index 9295cdf..aff3699 100644
                      0x56 if on.clips && !self.shift => Some(Key::Clips),
                      _ if !on.win => None,
                      0x31..=0x39 => Some(Key::App(vk as usize - 0x31, self.shift)),
-@@ -349,7 +354,6 @@ impl Machine {
+@@ -351,7 +356,6 @@ impl Machine {
                      0x42 if !self.shift => Some(Key::Tray),
                      0x58 if !self.shift => Some(Key::System),
                      0x4E if on.notes && !self.shift => Some(Key::Notifications),
@@ -36,7 +36,7 @@ index 9295cdf..aff3699 100644
                      0x53 | 0x51 if on.search && !self.shift => Some(Key::Search),
                      _ => None,
                  };
-@@ -507,6 +511,7 @@ unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
+@@ -509,6 +513,7 @@ unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
                  let down = matches!(w.0 as u32, WM_KEYDOWN | WM_SYSKEYDOWN);
                  let injected = k.flags.contains(LLKHF_INJECTED);
                  let mut on = On {
@@ -44,7 +44,7 @@ index 9295cdf..aff3699 100644
                      win_only: WIN_ONLY.load(Relaxed),
                      win: WIN.load(Relaxed),
                      their_start: THEIR_START.load(Relaxed),
-@@ -585,20 +590,45 @@ unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
+@@ -587,20 +592,45 @@ unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
  }
  
  /// Install the hook. Does nothing if it is already there. If Windows refuses, the next call tries again.
@@ -96,7 +96,7 @@ index 9295cdf..aff3699 100644
          THREAD.store(0, Relaxed);
      });
      let _ = rx.recv_timeout(std::time::Duration::from_secs(2));
-@@ -624,7 +654,7 @@ pub fn stop() {
+@@ -626,7 +656,7 @@ pub fn stop() {
  mod tests {
      use super::*;
      const ALL: On =
@@ -105,7 +105,7 @@ index 9295cdf..aff3699 100644
      fn run(m: &mut Machine, on: &On, keys: &[(u16, bool)]) -> Vec<Verdict> {
          keys.iter().map(|k| m.step(k.0, k.1, on, 0, false)).collect()
      }
-@@ -653,6 +683,21 @@ mod tests {
+@@ -664,6 +694,21 @@ mod tests {
          assert!(v.iter().all(|v| !v.swallow));
      }
      #[test]
@@ -128,10 +128,10 @@ index 9295cdf..aff3699 100644
          let none = Held { win: false, alt: false, shift: false, ctrl: false };
          let shift = Held { shift: true, ..none };
 diff --git a/crates/platform/src/util.rs b/crates/platform/src/util.rs
-index d3ee2da..f053fd9 100644
+index de13e2c..5b73525 100644
 --- a/crates/platform/src/util.rs
 +++ b/crates/platform/src/util.rs
-@@ -395,6 +395,17 @@ pub fn monitor_at(x: i32, y: i32) -> isize {
+@@ -416,6 +416,17 @@ pub fn monitor_at(x: i32, y: i32) -> isize {
      unsafe { MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST).0 as isize }
  }
  
@@ -150,10 +150,10 @@ index d3ee2da..f053fd9 100644
  pub fn open(target: &str) -> bool {
      run(target, "", false)
 diff --git a/crates/shell/src/acts.rs b/crates/shell/src/acts.rs
-index feba354..6260e72 100644
+index 47a2bcc..88be387 100644
 --- a/crates/shell/src/acts.rs
 +++ b/crates/shell/src/acts.rs
-@@ -644,6 +644,7 @@ impl App {
+@@ -669,6 +669,7 @@ impl App {
                      if shot {
                          // Our own panel should not be in the picture.
                          std::thread::sleep(Duration::from_millis(350));
@@ -162,10 +162,10 @@ index feba354..6260e72 100644
                      launch(&tools, &u);
                  });
 diff --git a/crates/shell/src/app.rs b/crates/shell/src/app.rs
-index b892ab0..f282018 100644
+index e7603a4..facc720 100644
 --- a/crates/shell/src/app.rs
 +++ b/crates/shell/src/app.rs
-@@ -2203,8 +2203,9 @@ impl App {
+@@ -2274,8 +2274,9 @@ impl App {
          keys::NOTES.store(on && self.st.cfg.home.notifications, Relaxed);
          let locks = self.st.cfg.pill.changes;
          keys::LOCKS.store(on && locks, Relaxed);
@@ -178,10 +178,10 @@ index b892ab0..f282018 100644
              keys::stop();
          }
 diff --git a/crates/shell/src/input.rs b/crates/shell/src/input.rs
-index 7386170..f16baa6 100644
+index 3a3bfd4..c131f5a 100644
 --- a/crates/shell/src/input.rs
 +++ b/crates/shell/src/input.rs
-@@ -1871,7 +1871,17 @@ impl App {
+@@ -1913,7 +1913,17 @@ impl App {
                  }
                  return;
              }

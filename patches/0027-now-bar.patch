@@ -1,5 +1,5 @@
 diff --git a/crates/core/src/lib.rs b/crates/core/src/lib.rs
-index 9cc68d48..8570881f 100644
+index 6bfa783..ab5564d 100644
 --- a/crates/core/src/lib.rs
 +++ b/crates/core/src/lib.rs
 @@ -1,6 +1,7 @@
@@ -9,10 +9,10 @@ index 9cc68d48..8570881f 100644
 +pub mod now_bar;
  pub mod applist;
  pub mod banner;
- pub mod bluetooth;
+ pub mod blink;
 diff --git a/crates/core/src/now_bar.rs b/crates/core/src/now_bar.rs
 new file mode 100644
-index 00000000..042b4074
+index 0000000..042b407
 --- /dev/null
 +++ b/crates/core/src/now_bar.rs
 @@ -0,0 +1,102 @@
@@ -119,10 +119,10 @@ index 00000000..042b4074
 +    }
 +}
 diff --git a/crates/shell/src/acts.rs b/crates/shell/src/acts.rs
-index edfb0e51..73c01483 100644
+index 45d34c5..87bf35c 100644
 --- a/crates/shell/src/acts.rs
 +++ b/crates/shell/src/acts.rs
-@@ -308,6 +308,27 @@ impl App {
+@@ -332,6 +332,27 @@ impl App {
              Act::Timer(s) => self.timer(Timer::new(s, false)),
              Act::Focus => self.timer(Timer::new(self.st.cfg.home.focus_minutes * 60, true)),
              Act::Stopwatch => self.timer(Timer::up(Duration::ZERO)),
@@ -150,7 +150,7 @@ index edfb0e51..73c01483 100644
              Act::TimerPause => {
                  if let Some(t) = &mut self.st.timer {
                      if t.paused.is_some() {
-@@ -930,7 +951,8 @@ impl App {
+@@ -984,7 +1005,8 @@ impl App {
          }
      }
      fn communicate(&mut self, id: u32, action: smooth_core::toast::comms::Action) {
@@ -159,8 +159,8 @@ index edfb0e51..73c01483 100644
 +            .find(|t| t.note.id == id && t.until > Instant::now()) else { return };
          let Some(card) = &t.note.card else { return };
          let target = card.link(action).map(String::from);
-         let sender = self.st.sender(&t.note);
-@@ -959,6 +981,8 @@ impl App {
+         // Electron remembers the chat by toast tag. Never turn call controls into a generic click.
+@@ -1023,6 +1045,8 @@ impl App {
      }
  
      fn dismiss(&mut self, id: u32) {
@@ -170,10 +170,10 @@ index edfb0e51..73c01483 100644
          let shown = self.st.toast.as_ref().map(|t| &t.note).filter(|n| n.id == 0 && id == 0);
          if let Some(filed) = shown.and_then(|c| self.st.notes.iter().find(|n| self.st.same_message(c, n))).map(|n| n.id) {
 diff --git a/crates/shell/src/app.rs b/crates/shell/src/app.rs
-index cd0d57d4..5b8e4e77 100644
+index 6969cda..432f2ce 100644
 --- a/crates/shell/src/app.rs
 +++ b/crates/shell/src/app.rs
-@@ -684,6 +684,7 @@ impl App {
+@@ -694,6 +694,7 @@ impl App {
              if self.dirty & topic::TRAY != 0 {
                  self.check_tray();
              }
@@ -181,7 +181,7 @@ index cd0d57d4..5b8e4e77 100644
              self.tell();
              self.aside();
              let dirty = std::mem::take(&mut self.dirty);
-@@ -786,6 +787,38 @@ impl App {
+@@ -796,6 +797,38 @@ impl App {
      fn shows(&self, which: impl Fn(Island) -> bool) -> bool {
          self.visible && self.screens.iter().any(|s| s.side == Side::Here && s.bar.iter().any(|b| which(b.0)))
      }
@@ -220,7 +220,7 @@ index cd0d57d4..5b8e4e77 100644
      /// Start and stop whatever costs something, depending on what is on show.
      fn demand(&mut self) {
          self.media_keys();
-@@ -813,7 +846,7 @@ impl App {
+@@ -823,7 +856,7 @@ impl App {
              Some(What::Quick(Quick::Sound)) => true,
              Some(What::Quick(Quick::Main)) => self.st.mixer,
              Some(What::Home) => self.st.cfg.home.media && self.st.track.is_some(),
@@ -229,7 +229,7 @@ index cd0d57d4..5b8e4e77 100644
              _ => false,
          };
          if mixing != std::mem::replace(&mut self.mixing, mixing) {
-@@ -859,6 +892,9 @@ impl App {
+@@ -869,6 +902,9 @@ impl App {
          let now = Instant::now();
          let st = &self.st;
          let ends = [
@@ -239,7 +239,7 @@ index cd0d57d4..5b8e4e77 100644
              st.volume_until,
              st.keyboard_until,
              st.song_until,
-@@ -959,6 +995,7 @@ impl App {
+@@ -969,6 +1005,7 @@ impl App {
              }
              Tick::Pill => {
                  let now = Instant::now();
@@ -247,7 +247,7 @@ index cd0d57d4..5b8e4e77 100644
                  // A card stays while it is pointed at.
                  if let (Some(t), Some((_, Slot::Note, _))) = (&mut self.st.toast, self.hover) {
                      t.until = t.until.max(now + Duration::from_secs(1));
-@@ -1769,6 +1806,11 @@ impl App {
+@@ -1797,6 +1834,11 @@ impl App {
              Msg::Windows(wins::Change::Call(h)) => {
                  if !st.notes_denied && self.to.notes.is_some() {
                      st.wa_window = Some(h);
@@ -259,7 +259,7 @@ index cd0d57d4..5b8e4e77 100644
                      self.to.notes(notify::Cmd::Call(h));
                  }
              }
-@@ -2219,7 +2261,7 @@ impl App {
+@@ -2286,7 +2328,7 @@ impl App {
      }
      /// Whether a panel with the music card is open.
      pub fn music_card(&self) -> bool {
@@ -268,7 +268,7 @@ index cd0d57d4..5b8e4e77 100644
      }
      fn sings(&self) -> bool {
          let read = self.music_card() && self.st.tab == Tab::Lyrics;
-@@ -2409,6 +2451,12 @@ impl App {
+@@ -2476,6 +2518,12 @@ impl App {
      pub fn windows(&mut self) {
          let (on_bar, in_switcher) = wins::all_desktops();
          let all = self.lister.list(on_bar || in_switcher);
@@ -281,7 +281,7 @@ index cd0d57d4..5b8e4e77 100644
          let st = &mut self.st;
          let apps: Vec<(&str, &str)> = st.apps.iter().map(|a| (a.id.as_str(), a.target.as_str())).collect();
          let shared = shared(&st.apps);
-@@ -2680,6 +2728,9 @@ impl App {
+@@ -2749,6 +2797,9 @@ impl App {
          let before = self.st.battery;
          let b = power::battery();
          if b != before {
@@ -291,7 +291,7 @@ index cd0d57d4..5b8e4e77 100644
              self.st.battery = b;
              self.dirty |= topic::POWER;
          }
-@@ -3044,6 +3095,8 @@ impl App {
+@@ -3122,6 +3173,8 @@ impl App {
          }
          match e {
              notify::Event::Denied => {
@@ -300,7 +300,7 @@ index cd0d57d4..5b8e4e77 100644
                  self.st.notes_denied = true;
                  self.st.notes.clear();
                  if self.st.toast.as_ref().is_some_and(|t| t.note.id != 0) {
-@@ -3060,6 +3113,21 @@ impl App {
+@@ -3138,6 +3191,21 @@ impl App {
                          self.st.toast = None;
                      }
                  }
@@ -322,10 +322,10 @@ index cd0d57d4..5b8e4e77 100644
                  self.st.notes = v;
                  if !new.is_empty() {
                      self.banner.told(Instant::now());
-@@ -3072,6 +3140,15 @@ impl App {
+@@ -3150,6 +3218,15 @@ impl App {
                  let notes = &self.st.notes;
                  self.st.icons.borrow_mut().retain(|k, _| k.strip_prefix(FACE).is_none_or(|p| notes.iter().any(|n| n.face.as_ref().is_some_and(|f| f.path == p))));
-                 let fresh: Vec<_> = self.st.notes.iter().filter(|n| new.contains(&n.id) && !self.st.cfg.alerts.muted.contains(&n.aumid)).cloned().collect();
+                 let fresh: Vec<_> = self.st.notes.iter().filter(|n| new.contains(&n.id) && !self.st.mutes(n)).cloned().collect();
 +                // Only new arrivals while away. Never persist names or notification text.
 +                if !fresh.is_empty() && self.st.split() && self.st.cfg.home.notifications
 +                    && (!self.visible || util::idle_seconds() >= 180) && !self.shared()
@@ -338,7 +338,7 @@ index cd0d57d4..5b8e4e77 100644
                  for n in fresh.into_iter().rev() {
                      self.toast(n);
                  }
-@@ -3127,14 +3204,27 @@ impl App {
+@@ -3205,14 +3282,27 @@ impl App {
                  return;
              }
          }
@@ -368,7 +368,7 @@ index cd0d57d4..5b8e4e77 100644
              self.st.told_on = on;
              self.dirty |= topic::NOTES;
          }
-@@ -3622,6 +3712,7 @@ impl App {
+@@ -3733,6 +3823,7 @@ impl App {
          if now.reads_notifications() != self.to.notes.is_some() {
              self.to.notes(notify::Cmd::Stop);
              self.to.notes = now.reads_notifications().then(|| notify::start(self.link.post(Msg::Notes)));
@@ -377,10 +377,10 @@ index cd0d57d4..5b8e4e77 100644
              self.st.notes_denied = false;
          }
 diff --git a/crates/shell/src/input.rs b/crates/shell/src/input.rs
-index c0456bbe..cb23a754 100644
+index cab842f..edd3acc 100644
 --- a/crates/shell/src/input.rs
 +++ b/crates/shell/src/input.rs
-@@ -534,7 +534,14 @@ impl App {
+@@ -535,7 +535,14 @@ impl App {
  
      fn media_hover(&self, win: isize, slot: Slot, spot: &Spot) -> bool {
          spot.media_preview && slot == Slot::Bar(Island::Pill) && self.st.cfg.home.media && self.st.track.is_some()
@@ -397,10 +397,10 @@ index c0456bbe..cb23a754 100644
  
      /// Tooltips, and pictures of an app's windows when pointing at it.
 diff --git a/crates/shell/src/layout.rs b/crates/shell/src/layout.rs
-index 6a27dd55..2d336e49 100644
+index 93fac4a..4e197bc 100644
 --- a/crates/shell/src/layout.rs
 +++ b/crates/shell/src/layout.rs
-@@ -144,7 +144,7 @@ pub fn widget_owner(what: &What) -> Option<Island> {
+@@ -154,7 +154,7 @@ pub fn widget_owner(what: &What) -> Option<Island> {
  pub fn anchored(what: &What, from: Rect, places: &[(Island, Rect)]) -> Rect {
      // The hit target can be only the song. Anchor to the full pill even after a track change.
      let island = match what {
@@ -410,7 +410,7 @@ index 6a27dd55..2d336e49 100644
              Some(i) => i,
              None => return from,
 diff --git a/crates/shell/src/main.rs b/crates/shell/src/main.rs
-index 25a13e63..366718ad 100644
+index 25a13e6..366718a 100644
 --- a/crates/shell/src/main.rs
 +++ b/crates/shell/src/main.rs
 @@ -16,6 +16,7 @@ mod render;
@@ -423,7 +423,7 @@ index 25a13e63..366718ad 100644
  mod ui;
 diff --git a/crates/shell/src/now_bar.rs b/crates/shell/src/now_bar.rs
 new file mode 100644
-index 00000000..8fa58891
+index 0000000..8fa5889
 --- /dev/null
 +++ b/crates/shell/src/now_bar.rs
 @@ -0,0 +1,65 @@
@@ -493,7 +493,7 @@ index 00000000..8fa58891
 +    }
 +}
 diff --git a/crates/shell/src/overlay.rs b/crates/shell/src/overlay.rs
-index 2b8c003d..1eb4193d 100644
+index 4b538f5..937829e 100644
 --- a/crates/shell/src/overlay.rs
 +++ b/crates/shell/src/overlay.rs
 @@ -65,13 +65,13 @@ pub fn grows_from(st: &State, w: &What) -> Option<Island> {
@@ -513,10 +513,10 @@ index 2b8c003d..1eb4193d 100644
          _ => layout::widget_owner(w),
      }
 diff --git a/crates/shell/src/state.rs b/crates/shell/src/state.rs
-index bcc143c1..282b78f3 100644
+index 19136fb..2c91a1e 100644
 --- a/crates/shell/src/state.rs
 +++ b/crates/shell/src/state.rs
-@@ -31,6 +31,7 @@ use std::time::{Duration, Instant};
+@@ -32,6 +32,7 @@ use std::time::{Duration, Instant};
  pub enum What {
      PowerPill,
      PowerHint,
@@ -524,7 +524,7 @@ index bcc143c1..282b78f3 100644
      Island(Island),
      Home,
      /// The music card of Home on its own.
-@@ -331,6 +332,10 @@ pub enum Act {
+@@ -343,6 +344,10 @@ pub enum Act {
      Slide(Slide),
      Result(usize),
      Session(Session),
@@ -535,7 +535,7 @@ index bcc143c1..282b78f3 100644
      PowerButton(smooth_core::power_pill::Button),
      Wifi(bool),
      RefreshWifi,
-@@ -727,6 +732,7 @@ pub struct State {
+@@ -753,6 +758,7 @@ pub struct State {
      pub desks: os::desks::Desks,
      pub wallpapers: Vec<String>,
      pub recent: Vec<(String, String)>,
@@ -543,7 +543,7 @@ index bcc143c1..282b78f3 100644
      pub power_pill: smooth_core::power_pill::PowerPill,
      pub timer: Option<Timer>,
  
-@@ -933,6 +939,7 @@ impl State {
+@@ -964,6 +970,7 @@ impl State {
              desks: Default::default(),
              wallpapers: vec![],
              recent: vec![],
@@ -552,7 +552,7 @@ index bcc143c1..282b78f3 100644
              timer: None,
              tab: Tab::Stash,
 diff --git a/crates/shell/src/views/bar.rs b/crates/shell/src/views/bar.rs
-index 9a14062f..dcd6d189 100644
+index 86c0ee1..9bf9685 100644
 --- a/crates/shell/src/views/bar.rs
 +++ b/crates/shell/src/views/bar.rs
 @@ -18,6 +18,7 @@ use smooth_platform::stats::{Disk, Gpu};
@@ -575,7 +575,7 @@ index 9a14062f..dcd6d189 100644
  }
 diff --git a/crates/shell/src/views/bar/now.rs b/crates/shell/src/views/bar/now.rs
 new file mode 100644
-index 00000000..46516cc7
+index 0000000..46516cc
 --- /dev/null
 +++ b/crates/shell/src/views/bar/now.rs
 @@ -0,0 +1,173 @@
@@ -753,7 +753,7 @@ index 00000000..46516cc7
 +    }
 +}
 diff --git a/crates/shell/src/views/bar/split.rs b/crates/shell/src/views/bar/split.rs
-index d79cc3e5..06d8308d 100644
+index d79cc3e..06d8308 100644
 --- a/crates/shell/src/views/bar/split.rs
 +++ b/crates/shell/src/views/bar/split.rs
 @@ -1,27 +1,29 @@
@@ -913,10 +913,10 @@ index d79cc3e5..06d8308d 100644
      fn rest_modes_keep_the_clock_without_repeating_the_date() {
          let mut st = state();
 diff --git a/crates/shell/src/views/home.rs b/crates/shell/src/views/home.rs
-index 8d5fffd3..01d9e8a3 100644
+index 820ae3e..949bc9e 100644
 --- a/crates/shell/src/views/home.rs
 +++ b/crates/shell/src/views/home.rs
-@@ -383,7 +383,7 @@ pub(super) fn transport_keys(
+@@ -392,7 +392,7 @@ pub(super) fn transport_keys(
      }
  }
  
@@ -926,7 +926,7 @@ index 8d5fffd3..01d9e8a3 100644
      ui.card(r);
      let mut a = r.inset(10.0, 9.0);
 diff --git a/crates/shell/src/views/mod.rs b/crates/shell/src/views/mod.rs
-index 12c3ce59..84b17993 100644
+index 12c3ce5..84b1799 100644
 --- a/crates/shell/src/views/mod.rs
 +++ b/crates/shell/src/views/mod.rs
 @@ -62,6 +62,7 @@ pub fn title(st: &State, w: &What) -> String {

@@ -1,8 +1,8 @@
 diff --git a/crates/core/src/config.rs b/crates/core/src/config.rs
-index a4841c3..1725b6d 100644
+index cb5912e..62442de 100644
 --- a/crates/core/src/config.rs
 +++ b/crates/core/src/config.rs
-@@ -1862,6 +1862,14 @@ mod tests {
+@@ -1919,6 +1919,14 @@ mod tests {
          assert_eq!(Engine::KNOWN.len() + 1, Engine::ALL.len());
      }
      #[test]
@@ -18,10 +18,10 @@ index a4841c3..1725b6d 100644
          let c = Config::parse("[look]\ntint = 9.0\naccent = \"red\"\n[alerts]\nseconds = 0\n");
          assert_eq!((c.look.tint, c.look.accent.as_str(), c.alerts.seconds), (0.95, "", 2));
 diff --git a/crates/shell/src/views/settings.rs b/crates/shell/src/views/settings.rs
-index 15b9169..e08469d 100644
+index 4809746..5be2d9c 100644
 --- a/crates/shell/src/views/settings.rs
 +++ b/crates/shell/src/views/settings.rs
-@@ -647,6 +647,12 @@ fn bar(l: &mut List) {
+@@ -673,6 +673,12 @@ fn bar(l: &mut List) {
          }
          return;
      }

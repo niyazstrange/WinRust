@@ -1,5 +1,5 @@
 diff --git a/crates/core/src/search.rs b/crates/core/src/search.rs
-index f1a2c39..cdace4b 100644
+index 0519f8d..a6b1eb9 100644
 --- a/crates/core/src/search.rs
 +++ b/crates/core/src/search.rs
 @@ -19,23 +19,34 @@ pub fn ntfs_score(query: &str, name: &str) -> i32 {
@@ -98,7 +98,7 @@ index 4d6e146..f4585c3 100644
          .filter_map(|path| {
              let p = Path::new(&path);
 diff --git a/crates/shell/src/search.rs b/crates/shell/src/search.rs
-index 3689ad3..ce18944 100644
+index afc2808..0d38d17 100644
 --- a/crates/shell/src/search.rs
 +++ b/crates/shell/src/search.rs
 @@ -130,7 +130,7 @@ pub fn pins_changed(st: &mut State) {

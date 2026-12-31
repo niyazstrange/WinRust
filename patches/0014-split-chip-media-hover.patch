@@ -1,8 +1,8 @@
 diff --git a/crates/shell/src/app.rs b/crates/shell/src/app.rs
-index f282018..3a03daa 100644
+index facc720..0637630 100644
 --- a/crates/shell/src/app.rs
 +++ b/crates/shell/src/app.rs
-@@ -2150,7 +2150,8 @@ impl App {
+@@ -2221,7 +2221,8 @@ impl App {
          if s.edge.upright() {
              return matches!(what, Pill::Media | Pill::Timer | Pill::Next(..) | Pill::Agents).then(|| (s.m.id, bar::pill_width(&self.st, &self.gfx.shared, s.ctx)));
          }
@@ -13,7 +13,7 @@ index f282018..3a03daa 100644
      /// Its keys come when the pointer rests there, not when it passes by, and go with it.
      pub fn media_keys(&mut self) {
 diff --git a/crates/shell/src/input.rs b/crates/shell/src/input.rs
-index f16baa6..fca6a05 100644
+index c131f5a..a719b24 100644
 --- a/crates/shell/src/input.rs
 +++ b/crates/shell/src/input.rs
 @@ -7,7 +7,7 @@ use crate::layout::GAP;
@@ -25,7 +25,7 @@ index f16baa6..fca6a05 100644
  use crate::uia::Ask;
  use crate::views::topic;
  use crate::win::{self, Button, Ev, Touch};
-@@ -454,7 +454,7 @@ impl App {
+@@ -455,7 +455,7 @@ impl App {
              self.turned = 0;
          }
          self.app_wheel = Default::default();
@@ -34,7 +34,7 @@ index f16baa6..fca6a05 100644
          match peek_change(self.peeked, self.peek_target().map(|t| t.0), self.peek_panel_hovered()) {
              Peek::Wait => self.after(Tick::Peek, 400),
              Peek::Switch => self.peek_now(),
-@@ -518,14 +518,16 @@ impl App {
+@@ -519,14 +519,16 @@ impl App {
          self.tray_hover.to(icon, x, y, place);
      }
  
@@ -54,7 +54,7 @@ index f16baa6..fca6a05 100644
          if self.dropping {
              let to = hit.zip(spot).and_then(|((w, slot, _), s)| reach(&self.st, self.screens[self.index(w)?].m.id, slot, &s.0));
              if to.is_some() {
-@@ -543,7 +545,7 @@ impl App {
+@@ -544,7 +546,7 @@ impl App {
          let rest = if calling { 1000 } else { [450, 250][windows.is_some() as usize] };
          // A soft preview belongs to both its button and Slot::Pop. The normal
          // unhover delay bridges the gap between them, including a top-edge bar.
@@ -63,7 +63,7 @@ index f16baa6..fca6a05 100644
              if self.soft && self.index(win).is_some_and(|n| self.is_open(&What::MediaPreview, self.screens[n].m.id)) {
                  self.cancel(Tick::Unhover);
                  return;
-@@ -555,7 +557,10 @@ impl App {
+@@ -556,7 +558,10 @@ impl App {
              }
          }
          if self.soft {
@@ -75,7 +75,7 @@ index f16baa6..fca6a05 100644
              match (&windows, self.panel()) {
                  (Some(a), Some(What::Windows(b))) if a == b => self.cancel(Tick::Unhover),
                  // From one app to the next without waiting.
-@@ -622,9 +627,10 @@ impl App {
+@@ -623,9 +628,10 @@ impl App {
              }
              return;
          }
@@ -89,10 +89,10 @@ index f16baa6..fca6a05 100644
          if let (Act::App(id), Slot::Bar(_)) = (&s.act, slot) {
              if self.st.previewed(id, mon) {
 diff --git a/crates/shell/src/layout.rs b/crates/shell/src/layout.rs
-index 5bc342f..6a27dd5 100644
+index ae1607a..93fac4a 100644
 --- a/crates/shell/src/layout.rs
 +++ b/crates/shell/src/layout.rs
-@@ -142,7 +142,14 @@ pub fn widget_owner(what: &What) -> Option<Island> {
+@@ -152,7 +152,14 @@ pub fn widget_owner(what: &What) -> Option<Island> {
  }
  /// Opening one panel closes the one before, which can move its island.
  pub fn anchored(what: &What, from: Rect, places: &[(Island, Rect)]) -> Rect {
@@ -108,7 +108,7 @@ index 5bc342f..6a27dd5 100644
      places.iter().find(|p| p.0 == island).map_or(from, |p| p.1)
  }
  
-@@ -578,6 +585,8 @@ mod tests {
+@@ -639,6 +646,8 @@ mod tests {
          }
          let button = rect(902.0, 1033.0, 36.0, 32.0);
          assert_eq!(anchored(&What::Widget(Island::Apps), button, &rest), button);
@@ -118,10 +118,10 @@ index 5bc342f..6a27dd5 100644
  
      #[test]
 diff --git a/crates/shell/src/ui.rs b/crates/shell/src/ui.rs
-index d9e86dc..c9e28f7 100644
+index ca6fff5..020ef62 100644
 --- a/crates/shell/src/ui.rs
 +++ b/crates/shell/src/ui.rs
-@@ -134,6 +134,8 @@ pub struct Spot {
+@@ -136,6 +136,8 @@ pub struct Spot {
      pub value: f32,
      /// Shown in a bubble while hovering.
      pub tip: Option<String>,
@@ -130,7 +130,7 @@ index d9e86dc..c9e28f7 100644
      /// Can be dragged along the bar.
      pub drag: Option<String>,
      /// Something of the stash that can be dragged into other programs.
-@@ -334,6 +336,7 @@ impl<'a, 'p> Ui<'a, 'p> {
+@@ -369,6 +371,7 @@ impl<'a, 'p> Ui<'a, 'p> {
              glow: Some(glow),
              value: 0.0,
              tip: None,
@@ -139,10 +139,10 @@ index d9e86dc..c9e28f7 100644
              take: None,
              pic: None,
 diff --git a/crates/shell/src/views/bar.rs b/crates/shell/src/views/bar.rs
-index 3b6f08d..6b2656d 100644
+index 8e0c0ec..ef4cc6e 100644
 --- a/crates/shell/src/views/bar.rs
 +++ b/crates/shell/src/views/bar.rs
-@@ -147,6 +147,7 @@ pub fn draw(ui: &mut Ui, i: Island) {
+@@ -148,6 +148,7 @@ pub fn draw(ui: &mut Ui, i: Island) {
              Pill::Toast if i == Island::Pill => offered(st),
              _ => None,
          };

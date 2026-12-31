@@ -1,5 +1,5 @@
 diff --git a/Cargo.toml b/Cargo.toml
-index 27f246f..dc7ec6b 100644
+index 5a9cacb..d51c09a 100644
 --- a/Cargo.toml
 +++ b/Cargo.toml
 @@ -34,7 +34,7 @@ features = [
@@ -9,7 +9,7 @@ index 27f246f..dc7ec6b 100644
 -  "UI_Notifications", "UI_Notifications_Management", "UI_ViewManagement",
 +  "UI_Shell", "UI_Notifications", "UI_Notifications_Management", "UI_ViewManagement",
    "Wdk_Graphics_Direct3D",
-   "Win32_Devices_Display", "Win32_Devices_Properties", "Win32_Foundation", "Win32_Globalization",
+   "Win32_Devices_DeviceAndDriverInstallation", "Win32_Devices_Display", "Win32_Devices_Properties", "Win32_Foundation", "Win32_Globalization",
    "Win32_Graphics_Direct2D", "Win32_Graphics_Direct2D_Common", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11",
 diff --git a/crates/platform/src/focus.rs b/crates/platform/src/focus.rs
 new file mode 100644
@@ -102,10 +102,10 @@ index 0000000..e571c6c
 +    Bridge(send)
 +}
 diff --git a/crates/platform/src/lib.rs b/crates/platform/src/lib.rs
-index 823fb58..d680126 100644
+index 04026bb..c39fcae 100644
 --- a/crates/platform/src/lib.rs
 +++ b/crates/platform/src/lib.rs
-@@ -24,6 +24,7 @@ pub mod keys;
+@@ -26,6 +26,7 @@ pub mod keys;
  pub mod media;
  pub mod net;
  pub mod night;
@@ -114,10 +114,10 @@ index 823fb58..d680126 100644
  pub mod ocr;
  pub mod opencode;
 diff --git a/crates/shell/src/acts.rs b/crates/shell/src/acts.rs
-index 6260e72..57b9421 100644
+index 88be387..11f71b4 100644
 --- a/crates/shell/src/acts.rs
 +++ b/crates/shell/src/acts.rs
-@@ -519,6 +519,7 @@ impl App {
+@@ -544,6 +544,7 @@ impl App {
                  self.later(Tick::Night, 150);
                  self.dirty |= topic::POWER;
              }
@@ -126,10 +126,10 @@ index 6260e72..57b9421 100644
                  self.st.all_dark = on;
                  util::thread("dark mode", move || util::set_all_dark(on));
 diff --git a/crates/shell/src/app.rs b/crates/shell/src/app.rs
-index 3c20802..f3b7806 100644
+index 22d8110..06989c3 100644
 --- a/crates/shell/src/app.rs
 +++ b/crates/shell/src/app.rs
-@@ -218,6 +218,7 @@ struct Devices {
+@@ -226,6 +226,7 @@ struct Devices {
  }
  
  pub struct Services {
@@ -137,7 +137,7 @@ index 3c20802..f3b7806 100644
      pub audio: Sender<audio::Cmd>,
      pub media: Sender<media::Cmd>,
      pub net: Sender<net::Cmd>,
-@@ -455,6 +456,7 @@ impl App {
+@@ -463,6 +464,7 @@ impl App {
          st.installed = crate::install::installed();
          media::quiet(&st.cfg.pill.quiet);
          let to = Services {
@@ -145,7 +145,7 @@ index 3c20802..f3b7806 100644
              audio: audio::start_with_badge(link.post(Msg::Sound), link.post(Msg::AppVolume)),
              media: media::start(link.post(Msg::Track), link.post(Msg::Players)),
              net: net::start(link.post(Msg::Net), link.post(|()| Msg::Device)),
-@@ -1721,6 +1723,18 @@ impl App {
+@@ -1749,6 +1751,18 @@ impl App {
                  self.st.desks = d;
                  self.dirty |= topic::APPS;
              }
@@ -164,7 +164,7 @@ index 3c20802..f3b7806 100644
              Msg::Notes(e) => self.notes(e),
              Msg::Tray(e) => self.tray(e),
              Msg::Numbers(n) => {
-@@ -3052,7 +3066,7 @@ impl App {
+@@ -3130,7 +3144,7 @@ impl App {
          self.st.cfg.alerts.quiet_shared && os::privacy::shared()
      }
      pub fn quiet(&self) -> bool {
@@ -173,7 +173,7 @@ index 3c20802..f3b7806 100644
      }
      /// Let the pill say something.
      pub fn toast(&mut self, n: notify::Note) {
-@@ -3355,6 +3369,7 @@ impl App {
+@@ -3462,6 +3476,7 @@ impl App {
                      timer.go_on();
                  }
                  self.st.timer = Some(timer);
@@ -181,7 +181,7 @@ index 3c20802..f3b7806 100644
              } else {
                  let _ = std::fs::remove_file(kept);
              }
-@@ -3425,8 +3440,15 @@ impl App {
+@@ -3532,8 +3547,15 @@ impl App {
              self.say_update(&tr("Smooth {} is here").replace("{}", &v.to_string()), tr("Click to see what is new"));
          }
      }
@@ -197,7 +197,7 @@ index 3c20802..f3b7806 100644
          self.cancel(Tick::Second);
          self.dirty |= topic::TIMER;
          let kept = file("timer.json");
-@@ -3497,6 +3519,7 @@ impl App {
+@@ -3608,6 +3630,7 @@ impl App {
          }
          self.unsaved.config = true;
          self.after(Tick::Save, 400);
@@ -206,10 +206,10 @@ index 3c20802..f3b7806 100644
              let dark = now.look.theme == Theme::Dark;
              util::thread("theme-sync", move || util::set_all_dark(dark));
 diff --git a/crates/shell/src/jobs.rs b/crates/shell/src/jobs.rs
-index 4d1abee..7d06b8d 100644
+index 4efc636..f26e8ef 100644
 --- a/crates/shell/src/jobs.rs
 +++ b/crates/shell/src/jobs.rs
-@@ -64,6 +64,7 @@ pub enum Msg {
+@@ -65,6 +65,7 @@ pub enum Msg {
      Xbox(bool),
      Keyboard(os::keyboard::Now),
      Desks(os::desks::Desks),
@@ -218,10 +218,10 @@ index 4d1abee..7d06b8d 100644
      Tray(os::tray::Event),
      Numbers(os::badges::Numbers),
 diff --git a/crates/shell/src/state.rs b/crates/shell/src/state.rs
-index 3d2f844..ecbcb4f 100644
+index 580868d..fa3560d 100644
 --- a/crates/shell/src/state.rs
 +++ b/crates/shell/src/state.rs
-@@ -338,6 +338,7 @@ pub enum Act {
+@@ -350,6 +350,7 @@ pub enum Act {
      Vpn(String, bool),
      Night(bool),
      /// Windows and the apps, not our own theme.
@@ -229,7 +229,7 @@ index 3d2f844..ecbcb4f 100644
      AllDark(bool),
      /// Connect a paired device, or let it go.
      Device(u128, bool),
-@@ -654,6 +655,7 @@ pub struct State {
+@@ -677,6 +678,7 @@ pub struct State {
      pub screens: Vec<os::power::Screen>,
      pub mode: Option<os::power::Mode>,
      /// Whether Windows and the apps are dark.
@@ -237,7 +237,7 @@ index 3d2f844..ecbcb4f 100644
      pub all_dark: bool,
      /// Whether night light is on, if we can tell.
      pub night: Option<bool>,
-@@ -877,6 +879,7 @@ impl State {
+@@ -906,6 +908,7 @@ impl State {
              can_hibernate: false,
              screens: vec![],
              mode: None,
@@ -246,10 +246,10 @@ index 3d2f844..ecbcb4f 100644
              night: None,
              plans: vec![],
 diff --git a/crates/shell/src/views/quick.rs b/crates/shell/src/views/quick.rs
-index 8319a4c..530c3cc 100644
+index 119f9db..6d918e8 100644
 --- a/crates/shell/src/views/quick.rs
 +++ b/crates/shell/src/views/quick.rs
-@@ -398,10 +398,12 @@ fn small_tile(ui: &mut Ui, r: Rect, t: Tile) {
+@@ -409,10 +409,12 @@ fn small_tile(ui: &mut Ui, r: Rect, t: Tile) {
      let (st, dark) = (ui.st, ui.c.dark);
      let (mut glyph, mut name) = tile(t);
      let (on, act) = match t {
@@ -264,10 +264,10 @@ index 8319a4c..530c3cc 100644
          Tile::Theme => {
              name = if dark { tr("Dark") } else { tr("Light") };
 diff --git a/crates/shell/src/views/settings.rs b/crates/shell/src/views/settings.rs
-index b6e99fc..39df187 100644
+index cf9a44a..f7a2bb5 100644
 --- a/crates/shell/src/views/settings.rs
 +++ b/crates/shell/src/views/settings.rs
-@@ -1078,7 +1078,11 @@ fn alerts(l: &mut List) {
+@@ -1110,7 +1110,11 @@ fn alerts(l: &mut List) {
      let st = l.ui.st;
      let cfg = &st.cfg;
      l.section(tr("Notifications"));
