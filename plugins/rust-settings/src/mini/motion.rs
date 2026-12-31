@@ -76,6 +76,9 @@ pub(super) fn track(hwnd: HWND, hot: Option<usize>, cells:&Cells, x:i32,y:i32) {
 }
 
 pub(super) fn frame() -> ([f32;N],bool) {
+    if !winrust_common::motion::enabled() {
+        return (std::array::from_fn(|i| if HOT.get() == Some(i) { 1.0 } else { 0.0 }), false);
+    }
     let now=Instant::now();
     let mut moving=false;
     let levels=FX.with_borrow(|fx|fx.map(|f|{
@@ -103,6 +106,7 @@ pub(super) fn pulse(hwnd: HWND) {
 }
 
 pub(crate) unsafe fn flash(dc:HDC,r:RECT) -> bool {
+    if !winrust_common::motion::enabled() { PULSE.set(None); return false; }
     if PULSE.get().is_none() { return false; }
     let amount=strength(Instant::now());
     if amount>0. {

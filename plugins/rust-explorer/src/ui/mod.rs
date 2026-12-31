@@ -81,7 +81,11 @@ pub(crate) use nav_paint::*;
 pub(crate) use chrome::proc;
 
 // The colours come from the WinRust style the topbar gear picks (normal, terminal, dock, tiling): the same palette as the bar.
-pub use winrust_common::style::{pal, ui_face};
+pub use winrust_common::style::ui_face;
+mod appearance;
+pub use appearance::{pal, font};
+pub(crate) use appearance::kept_font;
+pub(super) use appearance::font_px;
 // sunk surfaces: darker than the window on the dark styles, white on the light one
 // a background the user picked is used as is: darkened, a white one turned grey (#355)
 pub(crate) fn own_bg() -> bool { winrust_common::style::custom_colors().is_some_and(|c| c[0] != u32::MAX) }
@@ -280,18 +284,3 @@ pub(crate) fn press(key: i32) { PRESS.set((key, now())); }
 pub(crate) fn hover_amt(key: i32, on: bool) -> f32 { hv(key, on) }
 /// Press flash (1..0) of such an element.
 pub(crate) fn press_amt(key: i32) -> f32 { press_t(key) }
-
-/// `font`, kept for good: for a paint that runs on every frame. Never `DeleteObject` it.
-pub(crate) fn kept_font(px: i32, weight: i32, face: &'static str) -> isize {
-    thread_local!(static KEPT: RefCell<HashMap<(i32, i32, &'static str), isize>> = RefCell::new(HashMap::new()));
-    let height = sc(px); // the few sizes of the look, once per scale the window has been at
-    KEPT.with_borrow_mut(|k| *k.entry((height, weight, face)).or_insert_with(|| font_px(height, weight, face)))
-}
-
-pub fn font(px: i32, weight: i32, face: &str) -> isize {
-    font_px(sc(px), weight, face)
-}
-
-pub(super) fn font_px(height: i32, weight: i32, face: &str) -> isize {
-    unsafe { CreateFontW(-height, 0, 0, 0, weight, 0, 0, 0, 1, 0, 0, 5, 0, w(face).as_ptr()) as isize }
-}

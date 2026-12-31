@@ -74,7 +74,11 @@ pub fn theme_fixed_note() -> &'static str {
 
 /// What the window wears.
 pub fn current_theme(dark: bool) -> Theme {
-    if theme_fixed() { win98_theme() } else { theme(dark) }
+    if theme_fixed() { return win98_theme(); }
+    let mut t = theme(dark);
+    let [r, g, b, _] = winrust_common::style::desktop::accent(t.accent.c()).to_le_bytes();
+    t.accent = Rgb(r, g, b);
+    t
 }
 
 pub fn theme(dark: bool) -> Theme {
@@ -174,7 +178,7 @@ fn icon_face() -> &'static str {
 
 impl Fonts {
     pub fn new(s: f64) -> Fonts {
-        let p = |x: f64| (x * s).round() as i32;
+        let p = |x: f64| (x * s * f64::from(winrust_common::style::desktop::text_scale())).round() as i32;
         Fonts {
             f: [
                 mk(winrust_common::style::sans_face(), p(13.0), 400),
@@ -183,8 +187,8 @@ impl Fonts {
                 mk(winrust_common::style::sans_face(), p(22.0), 600),
                 mk(winrust_common::style::sans_face(), p(20.0), 400),
                 mk(winrust_common::style::sans_face(), p(30.0), 300),
-                mk(icon_face(), p(16.0), 400),
-                mk(icon_face(), p(13.0), 400),
+                mk(icon_face(), (16.0 * s).round() as i32, 400),
+                mk(icon_face(), (13.0 * s).round() as i32, 400),
             ],
             runs: Default::default(),
         }

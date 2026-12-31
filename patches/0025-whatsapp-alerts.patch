@@ -1,0 +1,495 @@
+diff --git a/crates/core/src/toast/comms.rs b/crates/core/src/toast/comms.rs
+index 2adb4a6..b2cede7 100644
+--- a/crates/core/src/toast/comms.rs
++++ b/crates/core/src/toast/comms.rs
+@@ -77,6 +77,14 @@ fn buttons(xml: &str, scheme: &str) -> Vec<(Action, String)> {
+     out
+ }
+ 
++/// Only for a top-level window owned by WhatsApp. Don't treat the chat list as a call.
++pub fn call_window(title: &str) -> bool {
++    let s = title.trim().to_lowercase();
++    !["missed", "ended", "declined", "history"].iter().any(|k| s.contains(k))
++        && ["whatsapp call", "incoming call", "voice call", "video call", "group call", "is calling", "calling you"]
++            .iter().any(|k| s.contains(k))
++}
++
+ pub fn inspect(id: &str, app: &str, title: &str, body: &str, xml: &str) -> Option<Card> {
+     if id.is_empty() {
+         return None;
+@@ -92,7 +100,7 @@ pub fn inspect(id: &str, app: &str, title: &str, body: &str, xml: &str) -> Optio
+         Kind::Active
+     } else if scenario.is_some_and(|s| s.eq_ignore_ascii_case("incomingCall"))
+         || actions.iter().any(|a| a.0 == Action::Accept)
+-        || has(&["incoming audio call", "incoming call", "incoming voice call", "incoming video call", "is calling", "calling you", "voice call from", "video call from"]) {
++        || has(&["incoming audio call", "incoming group call", "group voice call", "group video call", "incoming call", "incoming voice call", "incoming video call", "is calling", "calling you", "voice call from", "video call from"]) {
+         Kind::Incoming
+     } else {
+         Kind::Message
+@@ -130,6 +138,17 @@ mod tests {
+         assert!(inspect("", "Discord", "", "incoming call", xml).is_none());
+     }
+ 
++    #[test]
++    fn whatsapp_group_calls_and_unrelated_windows() {
++        for title in ["Incoming group call", "Voice call · WhatsApp", "WhatsApp Call"] {
++            assert!(call_window(title));
++        }
++        for title in ["WhatsApp", "WhatsApp Call History", "Missed voice call", "Video call ended"] {
++            assert!(!call_window(title));
++        }
++        let note = inspect("5319275A.WhatsAppDesktop!App", "WhatsApp", "Friends", "Incoming group call", "").unwrap();
++        assert_eq!(note.kind, Kind::Incoming);
++    }
+     #[test]
+     fn local_fallback_and_active_calls() {
+         let kind = |body| inspect("Microsoft.YourPhone_123!App", "", "Alice", body, "").unwrap().kind;
+diff --git a/crates/platform/src/notify.rs b/crates/platform/src/notify.rs
+index bd59ca5..4bf1876 100644
+--- a/crates/platform/src/notify.rs
++++ b/crates/platform/src/notify.rs
+@@ -37,7 +37,17 @@ pub struct Note {
+     /// It waits for an answer, which only the banner of Windows can take.
+     pub asks: bool,
+ }
++/// Local-only id for the call window when WhatsApp did not send a toast.
++pub const CALL_WINDOW: u32 = u32::MAX;
++
+ impl Note {
++    pub fn whatsapp(&self) -> bool {
++        self.card.is_some() && (self.app.eq_ignore_ascii_case("WhatsApp") || self.aumid.to_ascii_lowercase().contains("whatsapp"))
++    }
++    pub fn wa_call(&self) -> bool {
++        self.whatsapp() && self.card.as_ref().is_some_and(|c| c.kind != smooth_core::toast::comms::Kind::Message)
++    }
++
+     /// The program, and the website if there is one.
+     pub fn whole_sender(&self) -> String {
+         self.source.as_ref().map_or_else(|| self.app.clone(), |s| format!("{} · {s}", self.app))
+@@ -54,6 +64,9 @@ pub enum Event {
+ pub enum Cmd {
+     Look,
+     Remove(u32),
++    Handled(u32, i64),
++    Call(isize),
++    Arrival(u32),
+     Clear,
+     /// Something may have been written.
+     Changed,
+@@ -202,7 +215,7 @@ pub(crate) fn watch(tx: Sender<Cmd>) {
+                 }
+             }
+             // One notification is dozens of writes within a second.
+-            std::thread::sleep(if told { Duration::from_millis(250) } else { TURN });
++            std::thread::sleep(if told { Duration::from_millis(65) } else { TURN });
+         }
+         if let Some(h) = h {
+             let _ = FindCloseChangeNotification(h);
+@@ -214,6 +227,7 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
+     let (tx, rx) = channel();
+     let _ = tx.send(Cmd::Look);
+     watch(tx.clone());
++    let changed = tx.clone();
+     crate::util::thread("notifications", move || {
+         let Ok(l) = UserNotificationListener::Current() else { return post(Event::Denied) };
+         let allowed = |s: Result<UserNotificationListenerAccessStatus>| s.is_ok_and(|s| s == UserNotificationListenerAccessStatus::Allowed);
+@@ -221,7 +235,21 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
+         if denied {
+             post(Event::Denied);
+         }
++        // The WinRT event may be unavailable to unpackaged shells. Keep the existing
++        // file change signal as a fallback and to obtain the full toast action XML.
++        let token = l.NotificationChanged(&windows::Foundation::TypedEventHandler::new(
++            move |_, args: windows::core::Ref<UserNotificationChangedEventArgs>| {
++                if let Some(a) = args.as_ref() {
++                    let _ = changed.send(if a.ChangeKind()? == UserNotificationChangedKind::Added {
++                        Cmd::Arrival(a.UserNotificationId()?)
++                    } else { Cmd::Look });
++                }
++                Ok(())
++            })).ok();
+         let mut last: Vec<Note> = vec![];
++        let mut home = Vec::<Note>::new();
++        let mut popup = None;
++        let mut retry = false;
+         // Since when it cannot be read, and when to ask Windows instead.
+         let (mut late, mut asks): (Option<Instant>, _) = (None, Asks::default());
+         let mut seen: Option<HashSet<u32>> = None;
+@@ -229,24 +257,52 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
+         let mut gone: HashSet<u32> = HashSet::new();
+         let (mut looks, mut before) = (Looks::default(), Instant::now());
+         loop {
+-            // The change event only works for packaged apps, so see whether something was written. Now and then look
+-            // anyway: some run out.
+-            match rx.recv_timeout(if looks.quiet() { IDLE.saturating_sub(before.elapsed()) } else { TURN }) {
++            let wait = if retry { Duration::from_millis(90) } else if looks.quiet() { IDLE.saturating_sub(before.elapsed()) } else { TURN };
++            let mut arrival = None;
++            let mut window = None;
++            let command = rx.recv_timeout(wait);
++            if std::mem::take(&mut retry) { looks.again(); }
++            match command {
++                Ok(Cmd::Arrival(id)) => {
++                    arrival = Some(id);
++                    looks.again();
++                }
++                Ok(Cmd::Call(h)) => {
++                    if denied || popup.is_some_and(|(old, at): (isize, Instant)| old == h && at.elapsed().as_secs() < 20) { continue; }
++                    window = Some(h);
++                    looks.again();
++                }
++                Ok(Cmd::Handled(id, at)) => {
++                    // Only remove the exact toast the shell has presented. Keep a bounded,
++                    // in-memory Home copy, so dismissal doesn't also erase the user's history.
++                    if !allowed(l.GetAccessStatus()) { continue; }
++                    if let Some(n) = last.iter().find(|n| n.id == id && n.at == at && n.whatsapp()) {
++                        home.retain(|old| old.id != id);
++                        home.insert(0, n.clone());
++                        home.truncate(40);
++                        if id != CALL_WINDOW { let _ = l.RemoveNotification(id); }
++                    }
++                    continue;
++                }
+                 Ok(Cmd::Remove(id)) => {
+-                    let _ = l.RemoveNotification(id);
++                    let local = home.iter().any(|n| n.id == id);
++                    home.retain(|n| n.id != id);
++                    if !local && id != CALL_WINDOW { let _ = l.RemoveNotification(id); }
+                     gone.insert(id);
+                     looks.again();
+                 }
+                 Ok(Cmd::Clear) => {
+                     // `ClearNotifications` finds nothing unless the program was installed as a package.
++                    home.clear();
+                     for n in &last {
+-                        let _ = l.RemoveNotification(n.id);
++                        if n.id != CALL_WINDOW { let _ = l.RemoveNotification(n.id); }
+                         gone.insert(n.id);
+                     }
+                     looks.again();
+                 }
+                 Ok(Cmd::Look) => looks.again(),
+-                Ok(Cmd::Changed) | Err(RecvTimeoutError::Timeout) => {}
++                Ok(Cmd::Changed) => { retry = true; }
++                Err(RecvTimeoutError::Timeout) => {}
+                 Ok(Cmd::Stop) | Err(_) => break,
+             }
+             if before.elapsed() >= IDLE {
+@@ -262,6 +318,7 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
+                 // It can be taken back at any time. No answer is not a no.
+                 if access.is_ok() && !std::mem::replace(&mut denied, true) {
+                     last.clear();
++                    home.clear();
+                     seen = None;
+                     post(Event::Denied);
+                 }
+@@ -274,6 +331,10 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
+                     (v.iter().map(|n| n.id).collect(), v)
+                 }
+                 // Windows may be busy with it.
++                None if arrival.is_some() || window.is_some() => {
++                    retry = true;
++                    (last.iter().map(|n| n.id).collect(), last.clone())
++                }
+                 None if late.get_or_insert_with(Instant::now).elapsed() < 5 * TURN => {
+                     looks.again();
+                     continue;
+@@ -300,6 +361,27 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
+                 }
+             };
+             still_gone(&mut gone, &ids);
++            if let Some(id) = arrival.filter(|id| !ids.contains(id) && !gone.contains(id)) {
++                if let Ok(n) = l.GetNotification(id).and_then(|n| ask(&n)) {
++                    if n.whatsapp() { now.push(n); }
++                }
++                retry = true;
++            }
++            merge_home(&mut home, &mut now);
++            // A native call toast has richer actions. Prefer it to the provisional
++            // window entry, in either arrival order.
++            let recent = |n: &Note| n.id != CALL_WINDOW && n.wa_call() && crate::util::now().abs_diff(n.at) < 20;
++            if now.iter().any(recent) {
++                home.retain(|n| n.id != CALL_WINDOW);
++                now.retain(|n| n.id != CALL_WINDOW);
++            } else if let Some(h) = window {
++                if let Some(n) = call_note(h) {
++                    popup = Some((h, Instant::now()));
++                    gone.remove(&CALL_WINDOW);
++                    now.retain(|n| n.id != CALL_WINDOW);
++                    now.push(n);
++                }
++            }
+             now.retain(|n| !n.title.is_empty() || !n.body.is_empty());
+             // Leave out the ones the user got rid of, so a closed panel stays cleared.
+             now.retain(|n| !gone.contains(&n.id));
+@@ -309,7 +391,8 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
+             let mut new: Vec<_> = seen.as_ref().map_or(vec![], |s| ids.difference(s).copied().collect());
+             for n in &now {
+                 use smooth_core::toast::comms::Kind;
+-                if n.card.as_ref().is_some_and(|c| c.kind == Kind::Active) && last.iter().any(|old|
++                if n.whatsapp() && last.iter().any(|o| o.id == n.id && o.at != n.at)
++                    || n.card.as_ref().is_some_and(|c| c.kind == Kind::Active) && last.iter().any(|old|
+                     old.id == n.id && old.aumid == n.aumid && old.card.as_ref().is_some_and(|c| c.kind == Kind::Incoming)
+                 ) {
+                     new.push(n.id);
+@@ -322,10 +405,32 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
+                 post(Event::All(now, new));
+             }
+         }
++        if let Some(token) = token { let _ = l.RemoveNotificationChanged(token); }
+     });
+     tx
+ }
+ 
++fn merge_home(home: &mut Vec<Note>, now: &mut Vec<Note>) {
++    home.retain(|old| !now.iter().any(|n| n.id == old.id && (n.at != old.at || n.aumid != old.aumid)));
++    for old in home {
++        if let Some(n) = now.iter().find(|n| n.id == old.id) {
++            // A richer payload may have arrived after the WinRT event.
++            old.clone_from(n);
++        } else {
++            now.push(old.clone());
++        }
++    }
++}
++
++fn call_note(h: isize) -> Option<Note> {
++    let aumid = crate::wins::whatsapp_call(h)?;
++    let title = crate::wins::title(h);
++    let app = "WhatsApp".to_string();
++    let card = smooth_core::toast::comms::inspect(&aumid, &app, &title, "", r#"<toast scenario="incomingCall">"#);
++    Some(Note { id: CALL_WINDOW, app, aumid, title, body: String::new(), at: crate::util::now(), card,
++        face: None, click: None, source: None, tray: None, asks: false })
++}
++
+ #[cfg(test)]
+ mod tests {
+     use super::*;
+@@ -366,6 +471,23 @@ mod tests {
+         assert_eq!(rx.try_recv().unwrap(), ("Some.App".to_string(), "action=open&chat=7".to_string()));
+     }
+     #[test]
++    fn home_copies_survive_banner_removal_but_never_displace_a_reused_id() {
++        let old = Note { id: 72, app: "WhatsApp".into(), aumid: "WhatsApp!App".into(), title: "Friend".into(),
++            body: "Hi".into(), at: 5, card: None, face: None, click: None, source: None, tray: None, asks: false };
++        let mut kept = vec![old.clone()];
++        let mut now = vec![];
++        merge_home(&mut kept, &mut now);
++        merge_home(&mut kept, &mut now);
++        assert_eq!(now, [old]);
++        now[0].body = "New details".into();
++        merge_home(&mut kept, &mut now);
++        assert_eq!(kept, now);
++        now[0].aumid = "Other".into();
++        merge_home(&mut kept, &mut now);
++        assert!(kept.is_empty());
++        assert_eq!(now.len(), 1);
++    }
++    #[test]
+     fn only_current_toasts_are_read() {
+         let db = Db::open(std::path::Path::new(":memory:")).unwrap();
+         assert!(notes(&db, 0, 0, &[]).is_none(), "a list that looks different is not an empty one");
+diff --git a/crates/platform/src/wins.rs b/crates/platform/src/wins.rs
+index 7d9e3b8..d8e7910 100644
+--- a/crates/platform/src/wins.rs
++++ b/crates/platform/src/wins.rs
+@@ -834,6 +834,23 @@ pub enum Change {
+     Banner,
+     /// A window like the one Windows shows the volume in; which one.
+     Bubble(isize),
++    Call(isize),
++}
++
++/// Validate ownership again before handing a click to a window. A recycled HWND
++/// or a browser with a WhatsApp tab is not a WhatsApp call.
++pub fn whatsapp_call(window: isize) -> Option<String> {
++    let h = hwnd(window);
++    if unsafe { GetAncestor(h, GA_ROOT) != h || !IsWindowVisible(h).as_bool() || IsIconic(h).as_bool() } {
++        return None;
++    }
++    let p = pid(h);
++    let exe = file_stem(&process_path(p)?);
++    if !["WhatsApp", "WhatsAppBeta", "WhatsApp.Root"].iter().any(|name| exe.eq_ignore_ascii_case(name)) {
++        return None;
++    }
++    if !smooth_core::toast::comms::call_window(&title(window)) { return None; }
++    Some(process_aumid(p).filter(|s| !s.is_empty()).unwrap_or_else(|| "WhatsApp".into()))
+ }
+ 
+ /// Keep the banners of Windows off the screen, because we show what they say.
+@@ -919,6 +936,8 @@ pub fn watch(post: Post<Change>) {
+                 MOVED.set(Some(now));
+                 Change::Moved
+             }
++            EVENT_OBJECT_SHOW | EVENT_OBJECT_NAMECHANGE if whatsapp_call(id(h)).is_some() => Change::Call(id(h)),
++            EVENT_OBJECT_NAMECHANGE => return,
+             EVENT_OBJECT_SHOW => {
+                 match class(h).as_str() {
+                     "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" => {}
+@@ -989,6 +1008,7 @@ pub fn watch(post: Post<Change>) {
+             (EVENT_SYSTEM_MOVESIZEEND, EVENT_SYSTEM_MOVESIZEEND),
+             (EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND),
+             (EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW),
++            (EVENT_OBJECT_NAMECHANGE, EVENT_OBJECT_NAMECHANGE),
+         ] {
+             SetWinEventHook(a, b, None, Some(hook), 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
+         }
+diff --git a/crates/shell/src/acts.rs b/crates/shell/src/acts.rs
+index 57b9421..e48f053 100644
+--- a/crates/shell/src/acts.rs
++++ b/crates/shell/src/acts.rs
+@@ -405,6 +405,9 @@ impl App {
+                 let home = self.st.toast.as_ref().is_some_and(|t| t.note.id == id && t.to == To::Timer(true));
+                 self.dismiss(id);
+                 match note {
++                    Some(n) if n.wa_call() && self.st.wa_window.is_some_and(|h| wins::whatsapp_call(h).is_some()) => {
++                        if let Some(h) = self.st.wa_window { wins::activate(h); }
++                    }
+                     _ if home => self.open(What::Home, Some(at.monitor), None),
+                     Some(notify::Note { click: Some(Click::Open(l)), .. }) => self.act(Act::Url(l), at),
+                     Some(notify::Note { click: Some(Click::Tell(words)), aumid, app, .. }) if !aumid.is_empty() => self.hand_over(aumid, &app, words),
+@@ -866,8 +869,9 @@ impl App {
+         let Some(card) = &t.note.card else { return };
+         let target = card.link(action).map(String::from);
+         let sender = self.st.sender(&t.note);
+-        let window = self.st.wins.iter().find(|w| self.st.owner.get(&w.hwnd) == Some(&sender)
+-            || (!w.aumid.is_empty() && w.aumid == t.note.aumid)).map(|w| w.hwnd);
++        let popup = self.st.wa_window.filter(|&h| t.note.wa_call() && wins::whatsapp_call(h).is_some());
++        let window = popup.or_else(|| self.st.wins.iter().find(|w| self.st.owner.get(&w.hwnd) == Some(&sender)
++            || (!w.aumid.is_empty() && w.aumid == t.note.aumid)).map(|w| w.hwnd));
+         self.dismiss(id);
+         self.close(false);
+         // Private callbacks and inline reply inputs belong to the sender. Hand off
+diff --git a/crates/shell/src/app.rs b/crates/shell/src/app.rs
+index f3b7806..a4bdf5c 100644
+--- a/crates/shell/src/app.rs
++++ b/crates/shell/src/app.rs
+@@ -14,7 +14,7 @@ use smooth_compose::{Bitmap, Gfx};
+ use smooth_core::agents::{Agent, Maker, Phase};
+ use smooth_core::color::Color;
+ use smooth_core::config::{
+-    Agents, AppsAs, AppsOn, Backing, Config, Corner, DiskShows, Edge, Glass, GpuShows, Hide, Island, MotionSpeed, MotionStyle, Scrolling, Showing, Shows, StartButton, Symbol, TellOn, Theme, Tile,
++    Agents, AppsAs, AppsOn, Backing, Config, DiskShows, Edge, Glass, GpuShows, Hide, Island, MotionSpeed, MotionStyle, Scrolling, Showing, Shows, StartButton, Symbol, TellOn, Theme, Tile,
+ };
+ use smooth_core::edit::TextBox;
+ use smooth_core::i18n::tr;
+@@ -1752,6 +1752,12 @@ impl App {
+                 }
+             }
+             Msg::Windows(wins::Change::Moved) => self.after(Tick::Look, 60),
++            Msg::Windows(wins::Change::Call(h)) => {
++                if !st.notes_denied && self.to.notes.is_some() {
++                    st.wa_window = Some(h);
++                    self.to.notes(notify::Cmd::Call(h));
++                }
++            }
+             Msg::Windows(wins::Change::Banner) => {
+                 self.to.notes(notify::Cmd::Look);
+                 if self.banner.shown(Instant::now()) {
+@@ -2624,7 +2630,7 @@ impl App {
+         let song = st.music().is_some() && st.song_until.is_some_and(|t| t > now);
+         let typing = st.keyboard_until.is_some_and(|t| t > now);
+         let level = [st.volume_until, st.light.map(|l| l.1)].into_iter().flatten().any(|t| t > now);
+-        let toast = st.cfg.alerts.card == Corner::Off && st.toast.as_ref().is_some_and(|t| t.until > now);
++        let toast = st.toast_in_pill() && st.toast.as_ref().is_some_and(|t| t.until > now);
+         let told = st.tells(monitor) && (code || toast);
+         level || (!full || st.cfg.alerts.over_full) && told || !full && (shot || song || typing)
+     }
+@@ -3039,7 +3045,7 @@ impl App {
+                     self.banner.told(Instant::now());
+                 }
+                 // Even from an app that is muted. The banner may be a moment behind.
+-                if self.st.notes.iter().any(|n| n.asks && new.contains(&n.id)) && !wins::let_banner() {
++                if self.st.notes.iter().any(|n| n.asks && !n.whatsapp() && new.contains(&n.id)) && !wins::let_banner() {
+                     self.banner.asked(Instant::now());
+                 }
+                 // Pictures of people go when their messages do.
+@@ -3079,7 +3085,7 @@ impl App {
+             self.st.toast.as_mut().unwrap().note.tray = n.tray.clone();
+         }
+         self.said = (text, Instant::now());
+-        if again || self.told_by_shot(&n.aumid) {
++        if (again && !n.whatsapp()) || self.told_by_shot(&n.aumid) {
+             return;
+         }
+         // Agents are told about by `agents`, which knows the thread. OpenCode has more to say than it writes down.
+@@ -3088,7 +3094,7 @@ impl App {
+         }
+         let secs = Duration::from_secs(self.st.cfg.alerts.seconds as u64);
+         let call = n.card.as_ref().is_some_and(|c| c.kind != smooth_core::toast::comms::Kind::Message);
+-        if self.st.cfg.alerts.codes && !call {
++        if self.st.cfg.alerts.codes && !call && !n.whatsapp() {
+             if let Some(d) = smooth_core::codes::find(&format!("{}\n{}", n.title, n.body)) {
+                 let from = if n.title.is_empty() { n.app.clone() } else { n.title.clone() };
+                 self.keep(StashKind::Code { code: d.clone(), from: from.clone() });
+@@ -3102,8 +3108,14 @@ impl App {
+             }
+         }
+         if self.st.cfg.alerts.in_pill && !self.quiet() {
++            let on = self.teller();
++            let relay = n.whatsapp() && !self.run.trial && !self.run.hands_off
++                && self.st.cfg.home.notifications && self.screens.iter().any(|s| {
++                    on.is_none_or(|m| m == s.m.id) && self.st.islands_on(s.m.id).any(|i| i == Island::Pill)
++                });
++            if relay { self.to.notes(notify::Cmd::Handled(n.id, n.at)); }
+             self.st.toast = Some(Toast { note: n, until: Instant::now() + secs, to: To::Sender });
+-            self.st.told_on = self.teller();
++            self.st.told_on = on;
+             self.dirty |= topic::NOTES;
+         }
+     }
+diff --git a/crates/shell/src/views/bar/comms.rs b/crates/shell/src/views/bar/comms.rs
+index c2a807c..ac8420a 100644
+--- a/crates/shell/src/views/bar/comms.rs
++++ b/crates/shell/src/views/bar/comms.rs
+@@ -46,7 +46,7 @@ pub(super) fn draw(f: &mut Flow, n: &Note, card: &Card) {
+             spot.tip = Some(tip);
+         });
+     };
+-    if card.kind == Kind::Incoming {
++    if card.kind == Kind::Incoming && (!n.whatsapp() || card.link(Action::Accept).is_some() || card.link(Action::Decline).is_some()) {
+         button('\u{E717}', tr("Accept"), c.good, Action::Accept);
+         button('\u{E778}', tr("Decline"), c.bad, Action::Decline);
+     } else {
+diff --git a/crates/shell/src/state.rs b/crates/shell/src/state.rs
+index ecbcb4f..c16aafd 100644
+--- a/crates/shell/src/state.rs
++++ b/crates/shell/src/state.rs
+@@ -675,6 +675,7 @@ pub struct State {
+     pub top: Vec<os::stats::Process>,
+ 
+     pub notes: Vec<os::notify::Note>,
++    pub wa_window: Option<isize>,
+     pub notes_denied: bool,
+     /// The sender whose notifications are all listed.
+     pub unfolded: Option<String>,
+@@ -893,6 +894,7 @@ impl State {
+             adapters: vec![],
+             top: vec![],
+             notes: vec![],
++            wa_window: None,
+             notes_denied: false,
+             unfolded: None,
+             toast: None,
+@@ -1271,9 +1273,12 @@ impl State {
+         self.told_on.is_none_or(|m| m == monitor)
+     }
+     /// The corner of that screen that has a card for the newest notification now.
++    pub fn toast_in_pill(&self) -> bool {
++        self.cfg.alerts.card == Corner::Off || self.toast.as_ref().is_some_and(|t| t.note.whatsapp())
++    }
+     pub fn card(&self, monitor: isize) -> Option<Corner> {
+         let there = self.tells(monitor) && self.toast.as_ref().is_some_and(|t| t.until > Instant::now());
+-        Some(self.cfg.alerts.card).filter(|c| there && *c != Corner::Off)
++        (there && !self.toast_in_pill()).then_some(self.cfg.alerts.card)
+     }
+     /// What the pill of that screen shows.
+     pub fn pill(&self, monitor: isize) -> Pill {
+@@ -1293,7 +1298,7 @@ impl State {
+     /// What it shows when that moment is over.
+     pub fn pill_below(&self, monitor: isize) -> Pill {
+         let now = Instant::now();
+-        let toast = self.toast.as_ref().map(|t| t.until).filter(|t| *t > now && self.tells(monitor) && self.cfg.alerts.card == Corner::Off);
++        let toast = self.toast.as_ref().map(|t| t.until).filter(|t| *t > now && self.tells(monitor) && self.toast_in_pill());
+         let shot = self.shot.map(|s| s.until).filter(|t| *t > now);
+         if shot.is_some() && shot > toast {
+             // Of these two whichever came last.

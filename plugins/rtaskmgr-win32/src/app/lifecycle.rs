@@ -78,7 +78,11 @@ impl App {
     pub fn refresh_system_theme(&self) {
         // Setting changes can arrive synchronously during another UI operation.
         let (Ok(data), Ok(ui)) = (self.data.try_borrow(), self.ui.try_borrow_mut()) else { return };
-        let look_changed = winrust_common::style::refresh_windows_look();
+        let prefs = winrust_common::style::desktop::refresh();
+        if prefs && let Ok(mut fonts) = self.fonts.try_borrow_mut() {
+            *fonts = crate::ui::Fonts::new(self.scale);
+        }
+        let look_changed = winrust_common::style::refresh_windows_look() || prefs;
         let current_style = winrust_common::style::style();
         let changed = look_changed || needs_theme_refresh(data.cfg.theme, ui.th.dark, ui.last_style, current_style, sys::system_dark);
         drop(ui);
