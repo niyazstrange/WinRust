@@ -5,11 +5,13 @@ use std::path::PathBuf;
 use windows::{core::*, Win32::{Foundation::*, System::{Com::*, Ole::*}, UI::Shell::*}};
 
 mod portable;
+mod portable_worker;
 #[allow(clippy::duplicate_mod)]
 mod fileop;
 mod copy_sink;
 mod rename_sink;
 mod clip;
+mod decode;
 mod pad;
 mod later;
 #[allow(clippy::duplicate_mod)]
@@ -19,11 +21,12 @@ mod menu;
 mod ole_pump;
 mod bg_menu;
 mod drop_async;
+mod drop_menu;
 mod drop_util;
 mod drop;
 mod tab_drop;
 
-pub use portable::{PORTABLE, PortableDevice, is_portable, paste_target, portable_device_list, portable_properties, portable_rows, open_portable, PortablePidl, marshal_portable, enter_portable};
+pub use portable::{PORTABLE, PortableDevice, PortableScan, is_portable, paste_target, fetch_portable_devices, portable_properties, portable_rows, portable_rows_worker, open_portable, PortablePidl, marshal_portable, marshal_portable_dir, hydrate_portable_items, enter_portable};
 use portable::name_of;
 
 pub(crate) use fileop::{tracked_fileop, tracked_copy_as};
@@ -31,15 +34,15 @@ pub use fileop::{paste_items, move_as, copy_as, delete_recycle, delete_permanent
 #[cfg(test)]
 pub use fileop::{fileop, test_provider_conflicts};
 
-pub use later::{image_so_far, picture_path};
-pub use clip::{start_thumbs, image, clip_set, has_files, can_paste, can_paste_link, clip_get, clip_clear, clip_text, clip_text_get, data_object_for, when_free};
+pub use later::{image, image_so_far, picture_path};
+pub use clip::{start_thumbs, clip_set, has_files, can_paste, can_paste_link, clip_get, clip_clear, clip_text, clip_text_get, data_object_for, when_free};
 pub use pad::pad_group;
 
 pub use menu_util::{menu_msg, MenuChoice};
 pub(crate) use menu_util::{top_windows, keep_on_screen};
 
 pub use menu::{show, is_busy};
-pub use bg_menu::show_folder_bg;
+pub use bg_menu::{ShellEntry, show_desktop_bg, show_folder_bg};
 #[cfg(test)]
 pub use menu::menu_dump;
 

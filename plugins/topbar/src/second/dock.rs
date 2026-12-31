@@ -1,6 +1,9 @@
-//! The Oxid dock on the other monitors: the main dock itself, drawn and hit-tested by the same code (mac.rs and
+//! The floating dock on the other monitors (Oxid's glass one, and the pill of the other styles): the main dock itself, drawn and hit-tested by the same code (mac.rs and
 //! `layout`), with this monitor's scale, buttons, hover and fades lent to it for the call. So whatever the main dock
 //! shows (search, tray, network, sound, the bell, the clock) is here too, on real glass.
+
+mod glass;
+use glass::glass_bar;
 
 use super::layout::{Entry, entries, pick};
 use super::monitors::real_bar;
@@ -88,46 +91,19 @@ pub(super) unsafe fn as_dock<R>(hwnd: HWND, f: impl FnOnce(&[usize]) -> R) -> R 
 }
 
 /// A dock `w` wide and `h` high in the middle of the monitor's bottom edge, `gap` above it.
-fn centered([l, _, r, b]: [i32; 4], w: i32, h: i32, gap: i32) -> [i32; 4] {
+pub(super) fn centered([l, _, r, b]: [i32; 4], w: i32, h: i32, gap: i32) -> [i32; 4] {
     let x = l + (r - l - w) / 2;
     [x, b - gap - h, x + w, b - gap]
 }
 
-/// Where the dock of the monitor `m` (`id`: its `mon_id`) stands, at the scale in effect.
-pub(super) unsafe fn place_of(m: [i32; 4], id: isize) -> [i32; 4] {
-    with_cells(id, |_| centered(m, mac::fitted_w(m[2] - m[0]), bar_h(), crate::dock_gap()))
+/// How wide the dock in effect wants to be on a monitor `room` px wide.
+unsafe fn wanted_w(room: i32) -> i32 {
+    if crate::mac_dock() { mac::fitted_w(room) } else { crate::dock_w(room) }
 }
 
-/// Paints a dock: its glass, then `content` over it.
-unsafe fn glass_bar(hwnd: HWND, content: impl FnOnce(HDC, RECT, [HFONT; 4])) {
-    let mut ps: PAINTSTRUCT = zeroed();
-    let wdc = BeginPaint(hwnd, &mut ps);
-    let mut cr: RECT = zeroed();
-    GetClientRect(hwnd, &mut cr);
-    let (w, h) = (cr.right, cr.bottom);
-    let (dc, bits) = if w > 1 && h > 1 {
-        FRAMES.with_borrow_mut(|frames| {
-            let slot = frames.entry(hwnd).or_insert_with(|| Cell::new(FrameBuf::EMPTY));
-            frame_buffer(slot, wdc, w, h, true)
-        })
-    } else {
-        (null_mut(), null_mut())
-    };
-    if !dc.is_null() && !bits.is_null() {
-        std::slice::from_raw_parts_mut(bits, (w * h) as usize).fill(0);
-        let _frame = liquid::frame(dc, bits, w, h);
-        liquid::home(super::dock_anim::home_pos(hwnd));
-        liquid::base(hwnd, bits, w, h, mac::radius(h), liquid::Mat::Bar, true);
-        liquid::home(None);
-        SetBkMode(dc, TRANSPARENT as i32);
-        let fonts = bar_fonts();
-        let of = SelectObject(dc, fonts[0]);
-        content(dc, cr, fonts);
-        liquid::present(hwnd, dc, bits, w, h);
-        SelectObject(dc, of);
-        super::dock_anim::note_painted(hwnd);
-    }
-    EndPaint(hwnd, &ps);
+/// Where the dock of the monitor `m` (`id`: its `mon_id`) stands, at the scale in effect.
+pub(super) unsafe fn place_of(m: [i32; 4], id: isize) -> [i32; 4] {
+    with_cells(id, |_| centered(m, wanted_w(m[2] - m[0]), bar_h(), crate::dock_gap()))
 }
 
 /// Where the dock's window stands at rest, shown or not.
@@ -144,19 +120,27 @@ pub(super) fn over([l, _, r, bottom]: [i32; 4], b: [i32; 4], (x, y): (i32, i32),
     x >= l && x < r && y < bottom && (y == bottom - 1 || (shown && y >= b[1]))
 }
 
+/// Adds `id` to the watched docks or takes it out. Some((old, new)): the timer goes from one dock to another.
+fn hand_over(watched: &mut Vec<isize>, id: isize, on: bool) -> Option<(Option<isize>, Option<isize>)> {
+    let old = watched.first().copied();
+    watched.retain(|&w| w != id || on);
+    if on && !watched.contains(&id) {
+        watched.push(id);
+    }
+    let new = watched.first().copied();
+    (old != new).then_some((old, new))
+}
+
 /// While the dock may hide, the pointer at the edge is looked for often: no window event tells of it.
+/// Each look (`update`) is at all docks, so the first one watched has the timer for them all (#4628).
 pub(super) unsafe fn watch(hwnd: HWND, on: bool) {
     thread_local! { static WATCHED: RefCell<Vec<isize>> = const { RefCell::new(Vec::new()) }; }
-    let id = hwnd as isize;
-    if WATCHED.with_borrow(|w| w.contains(&id)) == on {
-        return;
+    let Some((old, new)) = WATCHED.with_borrow_mut(|w| hand_over(w, hwnd as isize, on)) else { return };
+    if let Some(w) = old {
+        KillTimer(w as HWND, EDGE_TIMER);
     }
-    if on {
-        SetTimer(hwnd, EDGE_TIMER, 50, None);
-        WATCHED.with_borrow_mut(|w| w.push(id));
-    } else {
-        KillTimer(hwnd, EDGE_TIMER);
-        WATCHED.with_borrow_mut(|w| w.retain(|&x| x != id));
+    if let Some(w) = new {
+        SetTimer(w as HWND, EDGE_TIMER, 50, None);
     }
 }
 
@@ -220,17 +204,18 @@ pub(super) unsafe fn tray_cell(hwnd: HWND, h: i32) -> Option<(Option<usize>, REC
     })
 }
 
-pub(super) unsafe fn paint(hwnd: HWND) {
+/// Runs `draw`, the main bar's own paint, for the dock `hwnd`: its buttons, hover and fades stand in for the main one's.
+unsafe fn as_main(hwnd: HWND, draw: impl FnOnce()) {
     let hot = if HOT.get().0 == hwnd { HOT.get().1 } else { NONE };
     as_dock(hwnd, |list| {
         let state = STATES.with_borrow_mut(|s| s.remove(&(hwnd as isize))).unwrap_or_default();
         let key = if hot >= 0 { list.iter().position(|&i| i as i32 == hot).map_or(NONE, |k| k as i32) } else { hot };
         let main = (crate::HOT.replace(key), HV.replace(state.hv), PRESS.replace(state.press), crate::BUSY.replace(false));
-        glass_bar(hwnd, |dc, cr, fonts| mac::paint(dc, cr, fonts));
+        draw();
         let mut c: RECT = zeroed();
         GetClientRect(hwnd, &mut c);
         let room = bars().iter().find(|b| b.0 == hwnd).map_or(0, |b| b.1[2] - b.1[0]);
-        if room > 0 && c.right != mac::fitted_w(room) {
+        if room > 0 && c.right != wanted_w(room) {
             SetTimer(hwnd, FOLLOW_TIMER, 1, None); // after the frame, not inside it
         }
         if crate::BUSY.get() {
@@ -244,6 +229,15 @@ pub(super) unsafe fn paint(hwnd: HWND) {
         crate::BUSY.set(main.3);
         STATES.with_borrow_mut(|s| s.insert(hwnd as isize, State { hv, press, ..state_rest(state.under) }));
     });
+}
+
+pub(super) unsafe fn paint(hwnd: HWND) {
+    as_main(hwnd, || glass_bar(hwnd, |dc, cr, fonts| mac::paint(dc, cr, fonts)));
+}
+
+/// The row of a floating dock that is no Oxid one, on the background second/draw.rs gave it: the main bar's row.
+pub(super) unsafe fn paint_row(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4], alpha: u8) {
+    as_main(hwnd, || crate::paint::bar_row(dc, cr, fonts, alpha));
 }
 
 fn state_rest(under: (bool, [i32; 4])) -> State {
@@ -316,6 +310,19 @@ mod tests {
         assert!(over(m, b, (-900, 1077), true)); // between the dock and the edge
         assert!(!over(m, b, (100, 1079), true)); // the other monitor
         assert!(!over(m, b, (-900, 900), true));
+    }
+
+    #[test]
+    fn one_dock_has_the_edge_timer_as_long_as_any_is_watched() {
+        let mut w = vec![];
+        assert_eq!(hand_over(&mut w, 1, false), None);
+        assert_eq!(hand_over(&mut w, 1, true), Some((None, Some(1))));
+        assert_eq!(hand_over(&mut w, 2, true), None); // shares it
+        assert_eq!(hand_over(&mut w, 1, true), None); // asked at every look
+        assert_eq!(hand_over(&mut w, 1, false), Some((Some(1), Some(2)))); // its display is gone, or it no longer hides
+        assert_eq!(hand_over(&mut w, 1, true), None);
+        assert_eq!(hand_over(&mut w, 1, false), None);
+        assert_eq!(hand_over(&mut w, 2, false), Some((Some(2), None)));
     }
 
     #[test]

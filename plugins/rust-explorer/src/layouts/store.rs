@@ -1,4 +1,7 @@
 // Desktop icon snapshot validation, atomic persistence, and versioned store.
+mod validation;
+pub(super) use validation::validate;
+
 use crate::{desk, zipx};
 use std::{
     collections::{HashMap, HashSet},
@@ -9,40 +12,13 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 use windows_sys::Win32::{Foundation::SYSTEMTIME, System::SystemInformation::GetLocalTime};
-use winrust_common::t;
+use winrust_common::tr;
 
 pub(super) const LIMIT: usize = 20;
 const MAX: u64 = 8 * 1024 * 1024;
 type Points = HashMap<String, (i32, i32)>;
 
-pub(super) fn bad() -> io::Error { io::Error::new(io::ErrorKind::InvalidData, t!("Неверное расположение значков", "Invalid icon layout", ar: "تخطيط رموز غير صالح", ja: "アイコンの配置データが無効です", pt: "Dados de disposição dos ícones inválidos", zh: "图标布局数据无效", cs: "Neplatná data rozložení ikon", es: "Datos de distribución de iconos no válidos", de: "Ungültige Daten für die Symbolanordnung", fr: "Données de disposition des icônes invalides", tr: "Simge düzeni verileri geçersiz", tw: "圖示版面配置資料無效", ko: "아이콘 배치 데이터가 잘못되었습니다", uk: "Некоректне розташування значків", pl: "Nieprawidłowy układ ikon")) }
-
-// Unlike the legacy reader, reject partial lines and ambiguous or stacked positions.
-pub(super) fn validate(text: &str) -> io::Result<((i32, i32), Points)> {
-    if text.len() as u64 > MAX || !text.ends_with('\n') || text.contains('\0') { return Err(bad()); }
-    let mut lines = text.lines();
-    let number = |s: &str| s.parse::<i32>().map_err(|_| bad());
-    // Native desktop-icons.txt has no header. Accept an optional spacing header from
-    // other builds without interpreting it as an icon or changing the native writer.
-    let mut grid = (0, 0);
-    if text.starts_with("#cell\t") {
-        let mut head = lines.next().ok_or_else(bad)?.split('\t').skip(1);
-        grid = (number(head.next().ok_or_else(bad)?)?, number(head.next().ok_or_else(bad)?)?);
-        if head.next().is_some() || ![grid.0, grid.1].iter().all(|n| (16..=8192).contains(n)) { return Err(bad()); }
-    }
-    let mut points = Points::new();
-    let mut taken = HashSet::new();
-    for row in lines {
-        let mut fields = row.splitn(3, '\t');
-        let p = (number(fields.next().ok_or_else(bad)?)?, number(fields.next().ok_or_else(bad)?)?);
-        let name = fields.next().ok_or_else(bad)?;
-        if name.is_empty() || name.contains('\r') ||
-            p.0.unsigned_abs() > 1_000_000 || p.1.unsigned_abs() > 1_000_000 ||
-            !taken.insert(p) || points.insert(name.to_owned(), p).is_some() { return Err(bad()); }
-    }
-    if points.is_empty() { return Err(bad()); }
-    Ok((grid, points))
-}
+pub(super) fn bad() -> io::Error { io::Error::new(io::ErrorKind::InvalidData, tr!("rust_explorer.invalid_icon_layout")) }
 
 /// The layout key follows a completed rename; every other saved cell (including disconnected screens) stays intact.
 fn renamed_position_text(text: &str, old: &str, new: &str) -> io::Result<Option<String>> {
@@ -185,6 +161,11 @@ impl Store {
         Ok(true)
     }
 
+    /// Nothing was ever saved here. "Arrange" removes the live file and its backup but leaves history, so it stays arranged.
+    pub(super) fn is_new(&self) -> io::Result<bool> {
+        Ok(read(&self.live)?.is_none() && read(&self.backup())?.is_none() && self.history()?.is_empty())
+    }
+
     pub(super) fn history(&self) -> io::Result<Vec<CopyPoint>> {
         let mut v = Vec::new();
         for i in 0..LIMIT {
@@ -276,7 +257,7 @@ impl Store {
     pub(super) fn restore(&self, chosen: &CopyPoint, visible: &str, names: &[String]) -> io::Result<()> {
         let (_, points) = validate(&chosen.data)?;
         if !names.iter().any(|name| points.contains_key(name)) {
-            return Err(io::Error::other(t!("Нет совпадающих значков.", "No matching icons on this desktop.", ar: "لا توجد رموز مطابقة على سطح المكتب هذا.", tw: "此桌面上沒有相符的圖示。", zh: "当前桌面没有匹配的图标。", es: "No hay iconos coincidentes en este escritorio.", uk: "Немає відповідних значків.", fr: "Aucune icône correspondante sur ce Bureau.", de: "Keine passenden Symbole auf diesem Desktop.", tr: "Bu masaüstünde eşleşen simge yok.", pl: "Brak pasujących ikon na tym pulpicie.")));
+            return Err(io::Error::other(tr!("rust_explorer.no_matching_icons_on_this_desktop")));
         }
         let previous = self.current()?.unwrap_or_else(|| visible.to_owned());
         let rollback = CopyPoint::new(0, &previous)?;
@@ -297,4 +278,3 @@ impl Store {
         Ok(())
     }
 }
-

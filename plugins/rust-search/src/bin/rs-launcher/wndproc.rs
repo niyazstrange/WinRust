@@ -1,6 +1,12 @@
+mod selection;
+use selection::open_selected_menu;
+
+mod caret_events;
 use crate::*;
 
 pub(crate) unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    winrust_common::launch::refresh_env(m, lp);
+    if caret_events::update(h, m, lp) { return 1; }
     if m == winrust_common::style::msg() {
         winrust_common::style::reload();
         SetWindowTextW(h, wide(launcher_title()).as_ptr());
@@ -139,8 +145,7 @@ pub(crate) unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LP
                 match wp as u16 {
                     VK_ESCAPE => close_menu(h),
                     VK_RETURN if lp & (1 << 30) == 0 => {
-                        let admin = st(|s| s.run) && GetKeyState(VK_CONTROL as i32) < 0 && GetKeyState(VK_SHIFT as i32) < 0;
-                        run_menu(h, if admin { 1 } else { st(|s| s.menu.as_ref().map_or(0, |m| m.hot)) });
+                        if Enter::of(mods) == Enter::Admin { menu_admin(h) } else { run_menu(h, st(|s| s.menu.as_ref().map_or(0, |m| m.hot))) }
                     }
                     _ if nav.is_some_and(|k| k.dir() != 0) => {
                         let delta = nav.unwrap().dir();
@@ -165,7 +170,8 @@ pub(crate) unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LP
                     return 0;
                 }
                 VK_RETURN => {
-                    if st(|s| s.rename.is_some()) { finish_rename(h) } else if let Some(ctrl) = st(|s| s.press_enter(ctrl, Instant::now())) { open(h, ctrl) }
+                    let how = Enter::of(mods);
+                    if st(|s| s.rename.is_some()) { finish_rename(h) } else if (how != Enter::Admin || lp & (1 << 30) == 0) && let Some(how) = st(|s| s.press_enter(how, Instant::now())) { enter_selected(h, how) }
                 }
                 _ if nav == Some(NavKey::Down) => move_sel(1),
                 _ if nav == Some(NavKey::Up) => move_sel(-1),
@@ -231,6 +237,7 @@ pub(crate) unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LP
         }
         WM_FOLDER => { folder_read(h); 0 }
         WM_GONE => { drop_gone(h); 0 }
+        WM_ADMIN => { admin_probed(h); 0 }
         WM_RESULTS => {
             let a = ANSWER.lock().unwrap().take();
             // drop answers to queries the user has typed past, or that arrive after the card closed
@@ -238,7 +245,7 @@ pub(crate) unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LP
                 if seq == QUERY_SEQ.load(std::sync::atomic::Ordering::SeqCst) && st(|s| s.ta > 0.0 && s.rename.is_none()) {
                     let enter = st(|s| s.waiting_enter(Instant::now()));
                     apply_results(h, res);
-                    if let Some(ctrl) = enter { open(h, ctrl) }
+                    if let Some(how) = enter { enter_selected(h, how) }
                 }
             }
             0
@@ -284,14 +291,3 @@ pub(crate) unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LP
         _ => DefWindowProcW(h, m, wp, lp),
     }
 }
-
-/// Keyboard equivalent of a right click on the selected row, placed near that row.
-unsafe fn open_selected_menu(h: HWND) {
-    finish_ime(h);
-    let (row, x, y) = st(|s| {
-        let p = |v: i32| (v as f32 * s.scale).round() as i32;
-        (s.sel, p(W / 3), p(history_h(s) + INPUT_H + PAD + (s.sel.saturating_sub(s.top)) as i32 * ROW_H + ROW_H / 2))
-    });
-    if st(|s| s.rename.is_none() && s.purge.is_none() && s.results.get(row).is_some_and(|r| s.run || quick::split(r).is_none())) { open_menu(h, row, x, y); }
-}
-

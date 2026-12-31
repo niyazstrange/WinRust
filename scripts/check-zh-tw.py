@@ -72,7 +72,8 @@ def check():
                 yield f'{block}: missing {fields[1]}'
     for file, labels in {
         'topbar/src/emoji.rs': ['Search emoji', 'No results', 'Search symbols'],
-        'topbar/src/popups.rs': ['Hidden icons', 'Volume', 'Start', 'Battery {p}%{}'],
+        'topbar/src/popups.rs': ['Volume'],
+        'topbar/src/popups/tips.rs': ['Hidden icons', 'Start', 'Battery {p}%{}'],
         'topbar/src/pins.rs': ['Added to Start: {}', 'Already in Start'],
     }.items():
         source = (ROOT / 'plugins' / file).read_text(encoding='utf-8')

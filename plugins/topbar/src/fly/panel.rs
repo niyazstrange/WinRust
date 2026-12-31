@@ -1,5 +1,9 @@
 //! topbar flyouts: window lifecycle, animation, and open/close triggers.
 
+mod detach;
+use detach::detach_active;
+pub(super) use detach::detach_for_replace;
+
 use super::*;
 
 pub fn init(hi: HINSTANCE) {
@@ -13,24 +17,6 @@ pub fn init(hi: HINSTANCE) {
 
 /// Starts the fade-out of the open flyout (it stays as a ghost window until the fade ends).
 pub fn close() { close_with(crate::mac(), winrust_common::motion::enabled()); }
-
-fn detach_active() -> HWND {
-    unsafe { unfocused_unwatch() };
-    let h = FH.replace(null_mut());
-    reset_start_wheel();
-    unsafe { close_start_letters(); close_pin_group(h, true); cancel_pin_drag(true); }
-    draw::release_canvas();
-    match FLY.replace(None) {
-        Some(k @ (Kind::Start | Kind::Menu)) => { if k == Kind::Menu { MPICK.take(); MBACK.take(); } flyout_changed(); } // release a pin's shell context menu even on dismissal
-        Some(Kind::Mixer) => unsafe { mixer::on_close(); },
-        _ => {}
-    }
-    START_HW.store(0, Release);
-    FLY_HW.store(0, Release);
-    READ_TARGET.store(0, Relaxed);
-    RECLAIM_TRIES.set(0);
-    h
-}
 
 pub(super) fn close_with(glass: bool, motion_enabled: bool) {
     let h = detach_active();
@@ -56,7 +42,7 @@ pub(super) fn close_with(glass: bool, motion_enabled: bool) {
         kill_ghost();
         if fade {
             GHOST.set((h, now_ms(), FIN.get()));
-            KillTimer(h, 1); KillTimer(h, 2); KillTimer(h, 6); KillTimer(h, RECLAIM_TIMER);
+            KillTimer(h, 1); KillTimer(h, 2); KillTimer(h, 6); KillTimer(h, RECLAIM_TIMER); KillTimer(h, WIFI_RESIZE_TIMER);
             winrust_common::frames::next(h, 3);
         } else {
             crate::liquid::forget(h);
@@ -68,22 +54,6 @@ pub(super) fn close_with(glass: bool, motion_enabled: bool) {
 /// Glass (Oxid) flyouts never fade in or out, so closing destroys them immediately instead of
 /// keeping a ghost window alive until a `DwmFlush`-paced timer arrives.
 pub(super) fn should_fade_out(glass: bool, motion_enabled: bool) -> bool { !glass && motion_enabled }
-
-/// Detaches the current flyout for seamless replacement without destroying it yet, keeping foreground ownership on this thread.
-pub(super) fn detach_for_replace() -> HWND {
-    let h = detach_active();
-    MPICK.take(); MCLOSE.take(); MHEAD_ACT.take();
-    unsafe {
-        kill_ghost();
-        if h.is_null() || IsWindow(h) == 0 { return null_mut(); }
-        let bar_held = start_bar::forget();
-        if (DRAG.replace(0) != 0 || bar_held) && GetCapture() == h { ReleaseCapture(); }
-        KillTimer(h, 1); KillTimer(h, 2); KillTimer(h, 3);
-        crate::liquid::aside(h, true);
-        REPLACING.set(h);
-        h
-    }
-}
 
 /// Closes without the fade (another flyout replaces it, an app is launched from Start, or a fullscreen app needs the screen).
 pub fn close_now() {

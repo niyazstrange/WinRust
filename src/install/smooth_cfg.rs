@@ -69,7 +69,7 @@ pub(crate) fn disable_updates_toml(text: &str) -> String {
     set_key(text, "general", "updates", "false", false)
 }
 
-/// Migrate older WinRust installs that turned file search off with WSearch.
+/// Enable file search on fresh installs with the NTFS provider.
 /// Without rs.exe, leave the user's Windows Search preference alone.
 pub(crate) fn configure_search_toml(text: &str, ntfs_installed: bool) -> String {
     if ntfs_installed {
@@ -79,9 +79,10 @@ pub(crate) fn configure_search_toml(text: &str, ntfs_installed: bool) -> String 
     }
 }
 
-/// Smooth scales its entire layout (including pill spacing) with general.size.
-pub(crate) fn smooth_defaults(text: &str, ntfs_installed: bool) -> String {
-    let mut next = configure_search_toml(&disable_updates_toml(text), ntfs_installed);
+/// An existing file, even an empty one, belongs to the user. Only seed a missing profile.
+pub(crate) fn smooth_defaults(existing: Option<&str>, ntfs_installed: bool) -> String {
+    if let Some(text) = existing { return text.to_owned(); }
+    let mut next = configure_search_toml(&disable_updates_toml(""), ntfs_installed);
     for (section, key, value) in [
         ("general", "size", r#""normal""#),
         ("look", "theme", r#""auto""#),
@@ -129,51 +130,41 @@ mod tests {
 
     #[test]
     fn fresh_adaptive_glass_preset() {
-        let got = smooth_defaults("", true);
+        let got = smooth_defaults(None, true);
         assert!(got.contains("[general]\nupdates = false\nsize = \"normal\""));
         assert!(got.contains("[look]\ntheme = \"auto\"\nglass = \"live\"\ntint = 0.68\nlight_tint = 0.24"));
         assert!(got.contains("[bar]\nicon_size = 26.0\nmagnify = true\nlabels = false"));
         assert!(got.contains("[search]\nfiles = true"));
-        assert_eq!(smooth_defaults(&got, true), got);
+        assert_eq!(smooth_defaults(Some(&got), true), got);
     }
 
     #[test]
-    fn compact_install_keeps_its_sizing() {
-        let old = "[general]\nsize = 'small'\nupdates = true\n[bar]\nicon_size = 22.0\nsplit_chip = false\n";
-        let got = smooth_defaults(old, true);
-        assert!(got.contains("size = 'small'\nupdates = false"));
-        assert!(got.contains("icon_size = 22.0\nsplit_chip = false"));
-        assert!(got.contains("[search]\nfiles = true"));
-        assert_eq!(got, smooth_defaults(&got, true));
+    fn upgrade_keeps_user_updates_search_and_visuals_verbatim() {
+        let old = "[general]\r\nsize = 'small'\r\nupdates = true\r\n[search]\r\nfiles = false\r\n[bar]\r\nicon_size = 22.0\r\nsplit_chip = false";
+        for ntfs in [true, false] {
+            assert_eq!(smooth_defaults(Some(old), ntfs), old);
+        }
     }
 
     #[test]
-    fn preserves_custom_visuals_and_fills_missing_keys() {
-        let src = "[general]\r\nsize = 'large'\r\nupdates = true\r\n[look] # custom\r\ntheme = 'light'\r\ntint = 0.4\r\n[bar]\r\nicon_size = 30.0\r\nmagnify = false\r\nlabels = true\r\n[search]\r\nfiles = false\r\n";
-        let got = smooth_defaults(src, true);
-        assert_eq!(got, src.replace("updates = true", "updates = false").replace("files = false", "files = true")
-            .replace("[bar]", "glass = \"live\"\r\n[bar]"));
-        assert_eq!(smooth_defaults(&got, false), got);
+    fn upgrade_never_inserts_missing_sections() {
+        for old in ["", "# saved", "[look]\ntheme = 'dark'\nlight_tint = 0.52\n", "[general]\nupdates = false\n"] {
+            assert_eq!(smooth_defaults(Some(old), true), old);
+        }
     }
 
     #[test]
-    fn existing_modes_and_light_opacity_win() {
-        let got = smooth_defaults("[look]\ntheme = 'dark'\nlight_tint = 0.52\n[bar]\nmagnify = false\n", false);
-        assert!(got.contains("theme = 'dark'\nlight_tint = 0.52"));
-        assert!(got.contains("magnify = false"));
-        assert!(!got.contains("light_tint = 0.24"));
+    fn fresh_without_ntfs_leaves_search_to_smooth() {
+        let got = smooth_defaults(None, false);
+        assert!(has_general_updates_false(&got));
         assert!(!got.contains("[search]"));
     }
 
     #[test]
     fn upgrades_keep_explicit_backdrop_and_power_choices() {
         for glass in ["solid", "wallpaper", "live"] {
-            let look = format!("[look]\nglass = '{glass}'\nsaving = 'always'\ntheme = 'light'\ntint = 0.42\nlight_tint = 0.31\n");
-            let got = smooth_defaults(&format!("[general]\nupdates = true\n{look}"), true);
-            assert!(got.contains(&look));
-            assert!(has_general_updates_false(&got));
-            assert!(got.contains("[search]\nfiles = true"));
-            assert_eq!(smooth_defaults(&got, true), got);
+            let old = format!("[look]\nglass = '{glass}'\nsaving = 'always'\ntint = 0.42\n");
+            assert_eq!(smooth_defaults(Some(&old), true), old);
         }
     }
 

@@ -1,11 +1,14 @@
+mod bootstrap;
+pub(crate) use bootstrap::bootstrap;
+
 use crate::autostart::{
     AUTOSTART_DONE, autostart, claim_autostart, expected_autostart, fallback_commands, same_session, store,
     missing_autostart, record_running, session_value, start_night_light,
 };
 use crate::overlay_boot::{Handoff, claim_supervisor, desktop_window, start_topbar_fast};
-use crate::restarts::{PAUSE, Restarts};
+use crate::restarts::{PAUSE, Restarts, still_starting};
 use crate::schedule;
-use crate::shell::{bar_up, dir, find_exe, find_explorer_exe, hotkey_loop, log, watch_stray_windows};
+use crate::shell::{bar_running, bar_up, dir, find_exe, find_explorer_exe, hotkey_loop, log, watch_stray_windows};
 use crate::{NO_WINDOW, quiet};
 use std::{
     os::windows::process::CommandExt,
@@ -89,7 +92,7 @@ pub(crate) fn overlay() {
         let ok = winrust_common::settings::wait_for_explorer(Duration::from_secs(45));
         log(&format!("explorer shell {} after {} s", if ok { "up" } else { "not up" }, t.elapsed().as_secs()));
     }
-    if replace { watch_stray_windows(); } // Explorer is ended below: keep its dialogs on screen (#191)
+    if replace { watch_stray_windows(false); } // Explorer is ended below: keep its dialogs on screen (#191)
     let wp = thread::spawn(|| winrust_common::wallpaper::bmp(false)); // the BMP the desktop window paints; the system wallpaper stays Explorer's
     start_night_light();
     schedule::apply(); // the Night Light schedule saved in rust-settings (#1831), also at logon
@@ -97,7 +100,7 @@ pub(crate) fn overlay() {
     // Win+I / Win+E / Win+D live in reshell: its Run entry may be missing (another account's HKCU), and without it Explorer's own Win+I
     // fails once the shell is gone. A second copy exits at once (one hook per session).
     let hk = find_exe("reshell.exe");
-    if hk.exists() { log(&format!("reshell spawn -> {:?}", quiet(&hk).spawn().map(|_| ()))); }
+    if !crate::overlay_boot::smooth_mode() && hk.exists() { log(&format!("reshell spawn -> {:?}", quiet(&hk).spawn().map(|_| ()))); }
     let _ = wp.join(); // the BMP conversion (only on a fresh install or a new wallpaper) finishes before the desktop paints it
     let desktop = find_explorer_exe().unwrap_or_else(|| dir().join("rust-explorer.exe"));
     let up = || !desktop_window().is_null();
@@ -120,6 +123,7 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool)
     let replace = policy.replace;
     let mut native_retry = Instant::now();
     let (mut misses, mut dmiss, mut killed) = (0, 0, false);
+    let mut missing = None; // since when the bar has no window
     let mut handoff = Handoff::default();
     let mut runtime_check: Option<Instant> = None;
     let began = Instant::now();
@@ -134,10 +138,33 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool)
     };
     let mut pending = if replace && !session_value(AUTOSTART_DONE) { store::enabled() } else { vec![] };
     let mut seen_procs = std::collections::HashSet::new();
+    let mut watcher = crate::watch::OverlayWatch::new();
     loop {
         // Poll every second until the handoff so the bar and the desktop only need ~3 s of stable checks before
-        // Explorer is ended; after that the slower 3 s watch is enough.
-        thread::sleep(if replace && !killed { Duration::from_secs(1) } else { Duration::from_secs(3) });
+        // Explorer is ended; after that wait on process handles + Night Light registry notifications.
+        let wake = if replace && !killed {
+            thread::sleep(Duration::from_secs(1));
+            crate::watch::OverlayWake::default()
+        } else {
+            let now = Instant::now();
+            let lent_now = winrust_common::settings::explorer_lent();
+            let native_retry_ms = (!policy.custom_desktop).then(|| {
+                Duration::from_secs(15).saturating_sub(native_retry.elapsed()).as_millis().min(u128::from(u32::MAX)) as u32
+            });
+            let desk_rest_ms = (desk_rest > now).then(|| {
+                desk_rest.saturating_duration_since(now).as_millis().min(u128::from(u32::MAX)) as u32
+            });
+            watcher.wait(
+                policy.custom_desktop && desktop.exists() && !lent_now && now >= desk_rest,
+                replace && killed && !lent_now,
+                replace && killed && !lent_now,
+                lent_now,
+                native_retry_ms,
+                desk_rest_ms,
+                misses,
+                dmiss,
+            )
+        };
         schedule::apply(); // turns Night Light on and off at the user's times while the session runs
         if !policy.custom_desktop && native_retry.elapsed() >= Duration::from_secs(15) {
             native_retry = Instant::now();
@@ -172,7 +199,9 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool)
                 record_running(&mut seen_procs, &processes);
                 store::observe(&mut pending, &processes);
                 let missing_cmds = fallback_commands(std::mem::take(&mut list), &seen_procs, markers);
-                if !pending.is_empty() {
+                // A pre-handoff attempt can fail and leave the retry timer running. Check again before
+                // replay for capture clients too, unless Settings has borrowed Explorer and no Store task needs it.
+                if !pending.is_empty() || !winrust_common::settings::explorer_lent() {
                     start_app_runtime();
                     runtime_check = Some(Instant::now());
                 }
@@ -186,7 +215,9 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool)
         }
         // The runtime can exit later, leaving Snipping Tool's clipboard formats without image data.
         // Once Explorer has ended, a shell window does not mean the runtime is up: the topbar can own it, and then no Store app opens.
-        if replace && runtime_check.is_none_or(|last| last.elapsed() >= Duration::from_secs(30))
+        // Keep a minimum 5 s cooldown even on early runtime handle exit so a crashing ShellAppRuntime never spin-loops.
+        let rt_cooldown = if wake.rt_exited { Duration::from_secs(5) } else { Duration::from_secs(30) };
+        if replace && runtime_check.is_none_or(|last| last.elapsed() >= rt_cooldown)
             && (unsafe { GetShellWindow().is_null() } || (killed && !winrust_common::settings::explorer_lent()))
         {
             start_app_runtime();
@@ -197,12 +228,18 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool)
         // asked only when the desktop is missing: a process snapshot plus a PEB read per explorer.exe every 3 s was for nothing
         // the marker first: Settings sets it before it ends our desktop, so the gap until Explorer shows up is covered too
         let lent = || winrust_common::settings::explorer_lent() || (replace && killed && !winrust_common::proc::shell_explorers().is_empty());
-        dmiss = if policy.custom_desktop && desktop.exists() && !up() && !lent() { dmiss + 1 } else { 0 };
-        if dmiss >= 2 && Instant::now() >= desk_rest && !desk.allow(Instant::now()) {
-            log("overlay: the desktop keeps dying, left alone for 5 minutes");
-            (desk_rest, dmiss) = (Instant::now() + PAUSE, 0);
+        let want_desk = policy.custom_desktop && desktop.exists();
+        match crate::watch::plan::step_desktop(want_desk, up(), want_desk && !up() && lent(), wake.desk_exited, Instant::now() < desk_rest, &mut dmiss, || desk.allow(Instant::now())) {
+            crate::watch::plan::DesktopAction::Ok | crate::watch::plan::DesktopAction::Wait => {}
+            crate::watch::plan::DesktopAction::Pause => {
+                log("overlay: the desktop keeps dying, left alone for 5 minutes");
+                desk_rest = Instant::now() + PAUSE;
+            }
+            crate::watch::plan::DesktopAction::Respawn => {
+                let ok = winrust_common::launch::executable_args(&desktop, &["--desktop"]);
+                log(&format!("desktop respawn (user token) -> {ok}"));
+            }
         }
-        if dmiss >= 2 && Instant::now() >= desk_rest { let ok = winrust_common::launch::executable_args(&desktop, &["--desktop"]); log(&format!("desktop respawn (user token) -> {ok}")); dmiss = 0; }
         // After we ended the shell Explorer, a stray one may come back (Settings, an app, or a restart). End it again,
         // unless it is only lent by Settings. Kill promptly (no long cooldown) so a stray never stays visible for more
         // than one 3 s poll tick; the tick itself bounds how often we act.
@@ -213,55 +250,40 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool)
                 kill_shell_explorer();
             }
         }
-        if bar_up() { misses = 0; continue; }
-        misses += 1;
-        if misses < 2 { continue; }
-        if !bar.allow(Instant::now()) {
-            // the bar will not stay up: give the system's taskbar (and, if we ended it, Explorer) back and stop
-            restore_and_exit(
-                replace,
-                || { let _ = quiet(find_exe(crate::overlay_boot::active_bar_exe())).arg("--restore").creation_flags(NO_WINDOW).status(); },
-                start_shell_explorer,
-                || log("overlay: bar keeps dying, system shell restored"),
-                std::process::exit,
-            );
+        let up_now = bar_up();
+        if up_now {
+            missing = None;
+        } else if !wake.bar_exited {
+            let since = *missing.get_or_insert_with(Instant::now);
+            if still_starting(since, Instant::now(), bar_running) {
+                misses = misses.saturating_add(1).min(2);
+                continue;
+            }
         }
-        log("topbar respawn via scheduled task"); // a failed start counts as one of the tries
-        start_topbar_fast();
-        misses = 0;
+        match crate::watch::plan::step_bar(up_now, wake.bar_exited, &mut misses, 2, || bar.allow(Instant::now())) {
+            crate::watch::plan::BarAction::Ok | crate::watch::plan::BarAction::Wait => {}
+            crate::watch::plan::BarAction::Respawn => {
+                missing = None;
+                log("topbar respawn via scheduled task"); // a failed start counts as one of the tries
+                start_topbar_fast();
+            }
+            crate::watch::plan::BarAction::RestoreAndExit => {
+                // the bar will not stay up: give the system's taskbar (and, if we ended it, Explorer) back and stop
+                restore_and_exit(
+                    replace,
+                    || { let _ = quiet(find_exe(crate::overlay_boot::active_bar_exe())).arg("--restore").creation_flags(NO_WINDOW).status(); },
+                    start_shell_explorer,
+                    || log("overlay: topbar keeps dying, system shell restored"),
+                    std::process::exit,
+                );
+            }
+        }
     }
 }
 
 /// Restores the taskbar (and Explorer when replaced) and exits the process so `hotkey_loop()` does not stay alive (#2725).
 fn restore_and_exit<R>(replace: bool, restore_bar: impl FnOnce(), restore_shell: impl FnOnce(), on_done: impl FnOnce(), exit: impl FnOnce(i32) -> R) -> R {
     restore_bar(); if replace { restore_shell(); } on_done(); exit(0)
-}
-
-/// Windows will not start a shell from a folder the user can write to (a boot from %LOCALAPPDATA% fell back to explorer),
-/// so the copy in Program Files is only a loader: it runs the real rs-shell from %LOCALAPPDATA%\plugin-launcher\bin, which
-/// can be updated without admin. true = the user-folder shell took over (the loader must not run the shell logic as well).
-/// A missing copy or one that dies within 3 s (it started nothing yet) leaves false: the loader then does the job itself.
-pub(crate) fn bootstrap() -> bool {
-    let Ok(base) = std::env::var("LOCALAPPDATA") else { return false };
-    let real = PathBuf::from(base).join(r"plugin-launcher\bin\rs-shell.exe");
-    let me = std::env::current_exe().and_then(|p| p.canonicalize()).ok();
-    let age = |p: &PathBuf| p.metadata().and_then(|m| m.modified()).ok();
-    // an older user copy is a leftover (nothing writes there any more): the installed shell runs itself
-    if !real.exists() || real.canonicalize().ok() == me || age(&real) < std::env::current_exe().ok().as_ref().and_then(age) {
-        return false;
-    }
-    let t = Instant::now();
-    match quiet(&real).spawn() {
-        Ok(mut child) => {
-            log(&format!("loader: started {}", real.display()));
-            let _ = child.wait();
-            t.elapsed() > Duration::from_secs(3)
-        }
-        Err(e) => {
-            log(&format!("loader: cannot start {}: {e}", real.display()));
-            false
-        }
-    }
 }
 
 #[cfg(test)]
@@ -297,4 +319,3 @@ mod tests {
         assert_eq!(*steps.borrow(), vec!["topbar", "log", "exit"]);
     }
 }
-

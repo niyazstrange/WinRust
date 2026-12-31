@@ -1,3 +1,6 @@
+mod detach;
+pub(crate) use detach::{tab_give, tab_detach};
+
 use crate::*;
 use super::{closed, cur_dir, put, tab_text};
 #[cfg(test)]
@@ -140,28 +143,6 @@ pub(crate) fn tab_insert(h: HWND, at: usize, dir: PathBuf, activate: bool) {
     if activate { tab_select(h, at); }
 }
 
-/// Removes tab `i` after it was dropped on another explorer window: the listing shows the next tab, or the window
-/// closes when it was the last one.
-pub(crate) fn tab_give(h: HWND, i: usize) {
-    let (count, active) = ST.with_borrow(|st| (st.tabs.len(), st.active));
-    if i >= count { return; }
-    if count == 1 {
-        unsafe { SendMessageW(h, WM_CLOSE, 0, 0) };
-        return;
-    }
-    let (tab, was_active) = ST.with_borrow_mut(|st| {
-        st.tabs.remove(i);
-        st.active = if i < active { active - 1 } else { active.min(st.tabs.len() - 1) };
-        (st.tab, i == active)
-    });
-    ui::on_tab_removed(i, was_active);
-    if was_active {
-        closed::show_active(h);
-    } else {
-        tab_text(tab, 0, "", false);
-    }
-}
-
 /// Opens `dir` in a window of its own, the way the explorer was started.
 fn new_window(dir: &Path) -> std::io::Result<()> {
     let exe = env::current_exe()?;
@@ -171,26 +152,20 @@ fn new_window(dir: &Path) -> std::io::Result<()> {
     cmd.spawn().map(|_| ())
 }
 
-/// Takes tab `i` out of the tab bar into a new explorer window (a drag below or outside the tab bar).
-pub(crate) fn tab_detach(h: HWND, i: usize) {
-    let dir = ST.with_borrow(|st| (st.tabs.len() > 1).then(|| st.tabs.get(i).map(|t| t.dir.clone())).flatten());
-    let Some(dir) = dir else { return };
-    if let Err(e) = new_window(&dir) {
-        warn(h, &tf!("Не удалось открыть новое окно: {}", "Couldn't open a new window: {}", ar: "تعذر فتح نافذة جديدة: {}", ja: "新しいウィンドウを開けませんでした: {}", pt: "Não foi possível abrir uma nova janela: {}", zh: "无法打开新窗口：{}", es: "No se pudo abrir una ventana nueva: {}", de: "Neues Fenster konnte nicht geöffnet werden: {}", fr: "Impossible d’ouvrir une nouvelle fenêtre : {}", tr: "Yeni pencere açılamadı: {}", tw: "無法開啟新視窗：{}", ko: "새 창을 열 수 없습니다: {}", uk: "Не вдалося відкрити нове вікно: {}", pl: "Nie udało się otworzyć nowego okna: {}", e));
-        return;
+/// Opens `dir` in a new explorer window, warning on `h` if the process could not be started.
+fn spawn_new_window(h: HWND, dir: &Path) -> bool {
+    match new_window(dir) {
+        Ok(()) => true,
+        Err(e) => {
+            warn(h, &trf!("rust_explorer.couldn_t_open_a_new_window", e));
+            false
+        }
     }
-    let (tab, was_active) = ST.with_borrow_mut(|st| {
-        st.tabs.remove(i);
-        let before = st.active;
-        st.active = if i < before { before - 1 } else { before.min(st.tabs.len() - 1) };
-        (st.tab, i == before)
-    });
-    ui::on_tab_removed(i, was_active);
-    if was_active {
-        closed::show_active(h);
-    } else {
-        tab_text(tab, 0, "", false);
-    }
+}
+
+/// Opens a new explorer window on the page a new tab would open, leaving this window's tabs unchanged.
+pub(crate) fn tab_new_window(h: HWND) {
+    let _ = spawn_new_window(h, &start_dir::new_tab_dir());
 }
 
 pub(crate) fn tab_select(h: HWND, i: usize) {
@@ -369,7 +344,7 @@ mod tab_drag_tests {
             assert_eq!(put(list, LVM_GETTOPINDEX, 0, 0), row as isize);
         }
         let dir = PathBuf::from(r"C:\fixture");
-        let rows = |names: [&str; 3]| names.into_iter().map(|name| Row { avail: 0, display_date: None, name: name.into(), dir: false, size: 0, time: 0, icon: -1, thumb: -2, hdr: false, grp: -1 }).collect();
+        let rows = |names: [&str; 3]| names.into_iter().map(|name| Row { avail: 0, display_date: None, name: name.into(), dir: false, size: 0, time: 0, created: 0, duration: None, icon: -1, thumb: -2, hdr: false, grp: -1 }).collect();
         ST.with_borrow_mut(|st| {
             st.list = list; st.tabs.push(Tab::new(dir.clone())); st.dir = dir.clone(); st.rows = rows(["a", "b", "c"]);
         });
@@ -429,4 +404,3 @@ fn icon_view_restores_vertical_origin() {
     }
 }
 }
-

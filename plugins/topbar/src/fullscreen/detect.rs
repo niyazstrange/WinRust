@@ -1,5 +1,7 @@
 use super::*;
-use super::rules::{back_to_own_window, cloaked_on_other_desktop, left_for_real};
+use super::rules::{back_to_own_window, cloaked_on_other_desktop, is_capture_window, left_for_real};
+#[cfg(test)]
+use super::rules::is_capture_overlay;
 use windows_sys::Win32::Graphics::Dwm::DWMWA_CLOAKED;
 
 unsafe fn dwm_cloaked(w: HWND) -> u32 {
@@ -34,11 +36,16 @@ pub(crate) fn keeps_fullscreen(is_fg: bool, fg_is_desktop: bool, fg_on_its_monit
     is_fg || (!covered && (fg_is_desktop || !fg_on_its_monitor))
 }
 
-/// The desktop's window: Explorer's own or that of `rust-explorer --desktop`.
+/// Pure class-name check for desktop shell windows: Explorer's own, `rust-explorer --desktop`, or a desktop fence.
+pub(crate) fn is_desktop_class(cls: &str) -> bool {
+    matches!(cls, "Progman" | "WorkerW" | "WinRustFence")
+}
+
+/// The desktop's window: Explorer's own, `rust-explorer --desktop`, or a desktop fence.
 pub(crate) unsafe fn desktop_class(w: HWND) -> bool {
     let mut cls = [0u16; 16];
     let n = GetClassNameW(w, cls.as_mut_ptr(), 16).max(0) as usize;
-    matches!(String::from_utf16_lossy(&cls[..n]).as_str(), "Progman" | "WorkerW")
+    is_desktop_class(&String::from_utf16_lossy(&cls[..n]))
 }
 
 fn counts_as_cover(
@@ -121,18 +128,6 @@ pub(crate) unsafe fn fullscreen_monitors(bar: HWND) -> Vec<[i32; 4]> {
     found
 }
 
-/// A borderless overlay without `WS_EX_APPWINDOW` is a screen-capture overlay rather than a fullscreen
-/// game or video: either a topmost tool/layered/DirectComposition (`WS_EX_NOREDIRECTIONBITMAP`) window
-/// (including Chromium/Electron overlays like QQ's), or a non-activatable tool backdrop (`WS_EX_TOOLWINDOW
-/// | WS_EX_NOACTIVATE`, which some capture tools show before promoting it to topmost).
-fn is_capture_overlay(ex: u32) -> bool {
-    if ex & WS_EX_APPWINDOW != 0 {
-        return false;
-    }
-    (ex & WS_EX_TOPMOST != 0 && ex & (WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_NOREDIRECTIONBITMAP | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE) != 0)
-        || (ex & WS_EX_TOOLWINDOW != 0 && ex & WS_EX_NOACTIVATE != 0)
-}
-
 /// Every monitor the foreground window covers whole (a spanning window covers several, #4317).
 pub(super) unsafe fn fg_covers(bar: HWND) -> Vec<RECT> {
     let fg = GetForegroundWindow();
@@ -167,7 +162,8 @@ pub(super) unsafe fn fg_covers(bar: HWND) -> Vec<RECT> {
     }
     let mut cls = [0u16; 64];
     let n = GetClassNameW(fg, cls.as_mut_ptr(), 64).max(0) as usize;
-    if matches!(String::from_utf16_lossy(&cls[..n]).as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" | "RustExplorer" | "WinRustClip" | "WinRustBarSettings") {
+    let cls_s = String::from_utf16_lossy(&cls[..n]);
+    if is_desktop_class(&cls_s) || matches!(cls_s.as_str(), "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" | "RustExplorer" | "WinRustClip" | "WinRustBarSettings") {
         return Vec::new(); // the desktop itself is full size (rs-shell's desktop is a rust-explorer window; a file manager is never "fullscreen")
     }
     // a maximized window that fills the screen under the macOS dock is an app, not a game: the dock decides for itself.
@@ -178,19 +174,11 @@ pub(super) unsafe fn fg_covers(bar: HWND) -> Vec<RECT> {
     // the selection is made: the bar sliding away under it flickered (#224) and, for overlays held for the whole
     // capture, the bar sat the capture out and only came back ~1.5 s after it. Keep the bar in place for them.
     // Known exes first (portable builds rename the exe, so Sniplite is matched by its file-name prefix), then any
-    // borderless topmost tool/layered/DirectComposition window: a fullscreen game or video is none of these while covering the screen.
-    let exe = if fs { exe_of(fg).to_lowercase() } else { String::new() };
-    let file = exe.rsplit('\\').next().unwrap_or("");
-    let capture = file.starts_with("sniplite")
-        || ["snippingtool.exe", "screenclippinghost.exe", "snipaste.exe", "pixpin.exe", "fscapture.exe", "greenshot.exe",
-            "sharex.exe", "screentogif.exe", "flameshot.exe", "winshuncapture.exe", "picpick.exe"].contains(&file);
+    // borderless topmost tool/layered/DirectComposition window, then QQ (#2566) and WeChat 4.x/3.x topmost overlays:
+    // a fullscreen game or video is none of these while covering the screen.
+    let exe = if fs { exe_of(fg) } else { String::new() };
     let exs = GetWindowLongW(fg, GWL_EXSTYLE) as u32;
-    // QQ's screenshot overlay and its layers: topmost, no taskbar button, styles change while selecting (#2566)
-    let qq_shot = file == "qq.exe"
-        && exs & WS_EX_TOPMOST != 0 && exs & WS_EX_APPWINDOW == 0
-        && (exs & (WS_EX_TOOLWINDOW | WS_EX_LAYERED) != 0
-            || !GetWindow(fg, GW_OWNER).is_null() || exs & 0x0020_0000 != 0 || style & WS_CAPTION != WS_CAPTION);
-    if capture || is_capture_overlay(exs) || qq_shot {
+    if is_capture_window(&exe, style, exs, || !GetWindow(fg, GW_OWNER).is_null()) {
         return Vec::new();
     }
     if fs {
@@ -406,5 +394,15 @@ mod cover_tests {
         assert_eq!(arr(with_own_monitor(vec![small], own)), vec![[0, 0, 1280, 720], [1280, 0, 3840, 1440]]);
         assert_eq!(arr(with_own_monitor(vec![own, small], own)), vec![[1280, 0, 3840, 1440], [0, 0, 1280, 720]]);
         assert_eq!(arr(with_own_monitor(vec![], own)), vec![[1280, 0, 3840, 1440]]);
+    }
+
+    #[test]
+    fn desktop_class_includes_winrust_fence() {
+        assert!(is_desktop_class("Progman"));
+        assert!(is_desktop_class("WorkerW"));
+        assert!(is_desktop_class("WinRustFence"));
+        assert!(!is_desktop_class("RustExplorer"));
+        assert!(!is_desktop_class("CabinetWClass"));
+        assert!(!is_desktop_class(""));
     }
 }

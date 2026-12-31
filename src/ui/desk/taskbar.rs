@@ -18,7 +18,7 @@ pub(super) unsafe fn draw(ui: &Ui, i: usize, s: &State, hover: Option<usize>, ke
     let sub = if preview { description() } else { plugin_info("topbar", keep_ws).sub };
     ui.text(sub, [40.0, b[1] + 23.0, 380.0, b[3] - 4.0], 10.5, 400, if l.on { SUB_ON } else { INK_MUTED }, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
     if preview {
-        islands(ui, (b[1] + b[3]) / 2.0, icons);
+        islands(ui, DESK_W / 2.0, (b[1] + b[3]) / 2.0, icons);
     } else {
         for (k, g) in ["\u{E80A}", "\u{E721}", "\u{E8B7}", "\u{E774}", "\u{E715}"].into_iter().enumerate() {
             let x = DESK_W / 2.0 + (k as f32 - 2.0) * 36.0;
@@ -42,19 +42,11 @@ pub(super) unsafe fn draw(ui: &Ui, i: usize, s: &State, hover: Option<usize>, ke
     }
 }
 
-fn description() -> &'static str {
-    t!("Стеклянная панель, Пуск и медиаплеер", "Glass taskbar, Start menu and media controls",
-        ja: "ガラス調のタスクバー、スタート、メディア操作", pt: "Barra de vidro, Iniciar e controles de mídia",
-        zh: "磨砂玻璃任务栏、开始菜单和媒体控制", cs: "Skleněná lišta, nabídka Start a ovládání médií",
-        es: "Barra de cristal, Inicio y controles multimedia", de: "Glasleiste, Startmenü und Mediensteuerung",
-        fr: "Barre vitrée, menu Démarrer et commandes multimédias", tr: "Cam görev çubuğu, Başlat ve medya denetimleri",
-        tw: "霧面玻璃工作列、開始功能表和媒體控制", ko: "유리 효과 작업 표시줄, 시작 메뉴 및 미디어 제어",
-        uk: "Скляна панель, Пуск і керування медіа", ar: "شريط مهام زجاجي وقائمة ابدأ وعناصر تحكم بالوسائط",
-        pl: "Szklany pasek, menu Start i sterowanie multimediami")
+pub(in crate::ui) fn description() -> &'static str {
+    tr!("installer.smooth_preview")
 }
 
-unsafe fn islands(ui: &Ui, y: f32, icons: &str) {
-    let x = DESK_W / 2.0;
+pub(in crate::ui) unsafe fn islands(ui: &Ui, x: f32, y: f32, icons: &str) {
     let pearl = rgb(234, 245, 255);
     for (left, right) in [(-95.0, 5.0), (11.0, 95.0)] {
         ui.shape([x + left, y - 15.0, x + right, y + 15.0], 15.0, argb(pearl, 82));

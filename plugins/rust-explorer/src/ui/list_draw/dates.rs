@@ -29,8 +29,8 @@ pub(crate) fn friendly_date_in(s: String, days: &Days) -> String {
     if !crate::date_format::current().relative() { return s; }
     let (today, yest) = (&days.today, &days.yest);
     match s.get(..10) {
-        Some(d) if s.len() >= 16 && today.get(..10) == Some(d) => tf!("Сегодня, {}", "Today, {}", ar: "اليوم، {}", ja: "今日 {}", pt: "Hoje, {}", zh: "今天 {}", es: "Hoy, {}", de: "Heute, {}", fr: "Aujourd’hui, {}", tr: "Bugün, {}", tw: "今天 {}", uk: "Сьогодні, {}", pl: "Dzisiaj, {}", &s[11..]),
-        Some(d) if s.len() >= 16 && yest.get(..10) == Some(d) => tf!("Вчера, {}", "Yesterday, {}", ar: "أمس، {}", ja: "昨日 {}", pt: "Ontem, {}", zh: "昨天 {}", es: "Ayer, {}", de: "Gestern, {}", fr: "Hier, {}", tr: "Dün, {}", tw: "昨天 {}", uk: "Учора, {}", pl: "Wczoraj, {}", &s[11..]),
+        Some(d) if s.len() >= 16 && today.get(..10) == Some(d) => trf!("rust_explorer.today_2", &s[11..]),
+        Some(d) if s.len() >= 16 && yest.get(..10) == Some(d) => trf!("rust_explorer.yesterday_2", &s[11..]),
         _ => s,
     }
 }

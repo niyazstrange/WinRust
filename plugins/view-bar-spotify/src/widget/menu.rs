@@ -1,4 +1,6 @@
-use super::*;
+//! Menu do botao direito, nas cores da barra.
+use crate::{app::{App, post_close}, backdrop, design::*, gfx::*, settings, t};
+use windows::Win32::{Foundation::*, UI::WindowsAndMessaging::*};
 
 /// Menu do botao direito, nas cores da barra.
 #[derive(Clone, Copy, PartialEq)]

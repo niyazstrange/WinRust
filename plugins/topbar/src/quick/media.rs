@@ -1,6 +1,9 @@
 
 
-#[derive(Clone, Default)]
+mod mode;
+use mode::read_media_mode;
+
+#[derive(Clone, Default, Debug, PartialEq, Eq)]
 pub struct Media {
     pub title: String,
     pub artist: String,
@@ -27,8 +30,13 @@ use windows::Media::Control::GlobalSystemMediaTransportControlsSession as Sessio
 use windows::Media::Control::GlobalSystemMediaTransportControlsSessionPlaybackStatus as Status;
 
 mod art;
+mod bridge;
+mod fallback;
 mod session;
 pub(crate) use art::{ART, ART_DATA};
+pub(crate) use bridge::command_line;
+static BRIDGE_ACTIVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static LAST_BRIDGE_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 use session::{preferred_session, ranked_sessions, read_session, usable_session};
 
 /// A session that still owns a playable track. Closed and Stopped are left by players when playback ends (Telegram
@@ -128,58 +136,49 @@ pub(super) fn props_or_keep(props: Option<(String, String)>, prev: Option<&Media
     props.or_else(|| prev.map(|m| (m.title.clone(), m.artist.clone()))).unwrap_or_default()
 }
 
-pub(crate) fn read_media() {
-    // Walk the ranked sessions: an untitled lower-ranked fallback must not hide a later session with a title. A
-    // playing or current session, or one whose metadata request failed (props None), is taken at once so another
-    // player's old title never replaces it; a same-session title is kept through props_or_keep.
-    let mut m = None;
-    if let Some(mgr) = manager() {
-        let current = mgr.GetCurrentSession().ok();
-        let (prev_session, prev_media) = {
-            let media_guard = MEDIA.lock().unwrap();
-            let session_guard = SESSION.lock().unwrap();
-            (session_guard.clone(), media_guard.clone())
-        };
-        for s in ranked_sessions(&mgr) {
-            let Some((props, media)) = read_session(&s) else { continue };
-            let kept = prev_media.as_ref().filter(|_| prev_session.as_ref() == Some(&s));
-            let props_failed = props.is_none();
-            let title = props_or_keep(props.clone(), kept).0;
-            let is_current = current.as_ref().is_some_and(|c| c == &s);
-            match pick_candidate(media.playing, is_current, props_failed, &title) {
-                Pick::Take => {
-                    m = Some((props, media, s));
-                    break;
-                }
-                Pick::Hold if m.is_none() => m = Some((props, media, s)),
-                Pick::Hold => {}
-            }
-        }
-    }
-    if let Some((_, _, s)) = &m
-        && winrust_common::style::caelestia()
-        && let Ok(props) = s.TryGetMediaPropertiesAsync().and_then(|a| a.join())
-    {
-        art::keep(&props);
-    }
-    let old_session = {
-        let mut media_guard = MEDIA.lock().unwrap();
-        let mut session_guard = SESSION.lock().unwrap();
-        match m {
-            Some((props, mut media, s)) => {
-                let same_session = session_guard.as_ref() == Some(&s);
-                let prev = media_guard.as_ref().filter(|_| same_session);
-                (media.title, media.artist) = props_or_keep(props, prev);
-                *media_guard = Some(media);
-                session_guard.replace(s)
-            }
-            None => {
-                *media_guard = None;
-                session_guard.take()
-            }
-        }
+/// Reads SMTC directly in this process without spawning the unelevated helper (used by `--media-read`).
+pub(super) fn read_media_direct() -> Option<Media> {
+    let (_, hit) = scan_direct();
+    let (props, mut media, _) = hit?;
+    (media.title, media.artist) = props_or_keep(props, None);
+    Some(media)
+}
+
+fn scan_direct() -> (bool, Option<(Option<(String, String)>, Media, Session)>) {
+    let Some(mgr) = manager() else { return (false, None) };
+    let current = mgr.GetCurrentSession().ok();
+    let (prev_session, prev_media) = {
+        let media_guard = MEDIA.lock().unwrap();
+        let session_guard = SESSION.lock().unwrap();
+        (session_guard.clone(), media_guard.clone())
     };
-    drop(old_session);
+    let mut m = None;
+    for s in ranked_sessions(&mgr) {
+        let Some((props, media)) = read_session(&s) else { continue };
+        let kept = prev_media.as_ref().filter(|_| prev_session.as_ref() == Some(&s));
+        let props_failed = props.is_none();
+        let title = props_or_keep(props.clone(), kept).0;
+        let is_current = current.as_ref().is_some_and(|c| c == &s);
+        match pick_candidate(media.playing, is_current, props_failed, &title) {
+            Pick::Take => { m = Some((props, media, s)); break; }
+            Pick::Hold if m.is_none() => m = Some((props, media, s)),
+            Pick::Hold => {}
+        }
+    }
+    (true, m)
+}
+
+pub(crate) fn read_media() {
+    read_media_mode(false);
+}
+
+/// Refreshes media state on its own non-overlapping worker so WinRT radio stalls never block the media card (#4711).
+pub fn refresh_media() {
+    static BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    crate::shared::spawn_one(&BUSY, || {
+        read_media_mode(true);
+        crate::fly::radios_changed();
+    });
 }
 
 /// True when an SMTC `SourceAppUserModelId` belongs to the window's executable or AppUserModelID.
@@ -202,6 +201,23 @@ pub(crate) fn media_matches_app(app_id: &str, exe_path: &str, win_aumid: &str) -
     stem.len() >= 3 && id.rsplit_once('!').is_some_and(|(_, app)| app == stem)
 }
 
+fn run_session_cmd(s: &Session, cmd: u8) -> bool {
+    let res = match cmd {
+        0 => s.TrySkipPreviousAsync().and_then(|a| a.join()),
+        2 => s.TrySkipNextAsync().and_then(|a| a.join()),
+        3 => s.TryStopAsync().and_then(|a| a.join()),
+        4 => s.TryPlayAsync().and_then(|a| a.join()),
+        5 => s.TryPauseAsync().and_then(|a| a.join()),
+        _ => s.TryTogglePlayPauseAsync().and_then(|a| a.join()),
+    };
+    res.is_ok()
+}
+
+/// Sends a media command directly via in-process SMTC (used by `--media-cmd`).
+pub(super) fn exec_media_direct(cmd: u8) -> bool {
+    session().is_some_and(|s| run_session_cmd(&s, cmd))
+}
+
 /// 0 previous, 1 play / pause, 2 next, 3 stop, 4 play, 5 pause.
 pub fn media(cmd: u8) {
     if let Some(m) = MEDIA.lock().unwrap().as_mut() {
@@ -216,18 +232,17 @@ pub fn media(cmd: u8) {
     let selected = displayed_session().filter(usable_session);
     crate::shared::spawn(move || {
         unsafe { let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED); }
-        if let Some(s) = selected.or_else(session) {
-            let _ = match cmd {
-                0 => s.TrySkipPreviousAsync().and_then(|a| a.join()),
-                2 => s.TrySkipNextAsync().and_then(|a| a.join()),
-                3 => s.TryStopAsync().and_then(|a| a.join()),
-                4 => s.TryPlayAsync().and_then(|a| a.join()),
-                5 => s.TryPauseAsync().and_then(|a| a.join()),
-                _ => s.TryTogglePlayPauseAsync().and_then(|a| a.join()),
-            };
+        let mut handled = selected.or_else(session).is_some_and(|s| run_session_cmd(&s, cmd));
+        if !handled && winrust_common::launch::elevated() && winrust_common::launch::has_session_user_token() {
+            handled = bridge::run_media_cmd(cmd) == Some(true);
+        }
+        if !handled {
+            handled = fallback::send_media_command(cmd);
+        }
+        if handled {
             std::thread::sleep(std::time::Duration::from_millis(300)); // the player needs a moment to report the new track
         }
-        read_media();
+        read_media_mode(true);
     });
 }
 

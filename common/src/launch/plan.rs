@@ -2,8 +2,10 @@ use super::*;
 
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum ProgramAction {
-    /// Elevated launch: session user token first, then `runas /trustlevel:0x20000` (never `ShellExecuteW`).
-    DeElevate { cmdline: String, cwd: Option<std::path::PathBuf> },
+    /// Elevated launch through the session token: a non-elevated donor whenever one exists, an elevated donor only when
+    /// every donor is elevated (the desktop itself runs elevated), then `runas /trustlevel:0x20000` (never
+    /// `ShellExecuteW`).
+    SessionToken { cmdline: String, cwd: Option<std::path::PathBuf> },
     /// Elevated fallback for non-program targets: hand off to `explorer.exe` via `executable_args`.
     Explorer { exe: String, target: String },
     /// Unelevated executable: `CreateProcessW` first, then `ShellExecuteW` for apps that ask UAC.
@@ -25,7 +27,7 @@ pub(super) fn plan_program(target: &str, is_elevated: bool) -> Option<ProgramAct
         let cpl = cpl_target(target);
         let control = system_program("control.exe");
         return Some(if is_elevated {
-            ProgramAction::DeElevate { cmdline: args_cmdline(Path::new(&control), &[&cpl]), cwd: None }
+            ProgramAction::SessionToken { cmdline: args_cmdline(Path::new(&control), &[&cpl]), cwd: None }
         } else {
             ProgramAction::ShellExecute { file: control, args: cpl }
         });
@@ -39,7 +41,7 @@ pub(super) fn plan_program(target: &str, is_elevated: bool) -> Option<ProgramAct
             return Some(ProgramAction::UiAccess { exe });
         }
         return Some(if is_elevated {
-            ProgramAction::DeElevate { cmdline, cwd: dir }
+            ProgramAction::SessionToken { cmdline, cwd: dir }
         } else {
             ProgramAction::CreateProcessOrShell { cmdline, target: exe, cwd: dir }
         });
@@ -47,7 +49,7 @@ pub(super) fn plan_program(target: &str, is_elevated: bool) -> Option<ProgramAct
     if matches!(ext.as_str(), "bat" | "cmd" | "msc") && is_elevated {
         // never with the caller's admin rights: no ShellExecute fallback here
         let line = script_line(&exe_target("cmd.exe"), &exe_target(target), ext == "msc");
-        return Some(ProgramAction::DeElevate { cmdline: line, cwd: None });
+        return Some(ProgramAction::SessionToken { cmdline: line, cwd: None });
     }
     Some(if is_elevated {
         ProgramAction::Explorer { exe: system_program("explorer.exe"), target: target.to_string() }

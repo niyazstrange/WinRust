@@ -1,6 +1,11 @@
 //! A bigger picture next to the pointer while it rests on a picture or a video (#139), like QTTabBar.
 //! shortcut: a video shows its thumbnail frame, it does not play; playing needs Media Foundation.
 #![allow(unsafe_op_in_unsafe_fn)]
+mod bitmap;
+use bitmap::paint_preview;
+#[cfg(test)]
+use bitmap::has_alpha;
+
 use std::{cell::{Cell, RefCell}, fs, os::windows::fs::MetadataExt, path::{Path, PathBuf}, ptr, sync::{Arc, Condvar, Mutex, OnceLock, atomic::{AtomicUsize, Ordering::Relaxed}}, time::{Duration, Instant}};
 use windows_sys::Win32::{
     Foundation::*,
@@ -231,13 +236,9 @@ unsafe extern "system" fn popup_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) ->
     }
     let mut ps: PAINTSTRUCT = std::mem::zeroed();
     let dc = BeginPaint(h, &mut ps);
-    let mem = CreateCompatibleDC(dc);
-    let old = SelectObject(mem, BMP.get() as _);
     let mut r: RECT = std::mem::zeroed();
     GetClientRect(h, &mut r);
-    BitBlt(dc, 0, 0, r.right, r.bottom, mem, 0, 0, SRCCOPY);
-    SelectObject(mem, old);
-    DeleteDC(mem);
+    paint_preview(dc, BMP.get(), r.right, r.bottom, crate::ui::pal().bg);
     EndPaint(h, &ps);
     0
 }
@@ -311,5 +312,132 @@ mod tests {
         assert_eq!(hover_action(false, true, true), HoverAction::ItemTip);
         assert_eq!(hover_action(false, false, false), HoverAction::ItemTip);
         assert_eq!(hover_action(false, false, true), HoverAction::ImagePreview);
+    }
+
+    /// A top-down 32-bit DIB section filled with `pixels` (0xAARRGGBB each); caller deletes it.
+    unsafe fn dib(pixels: &[u32], w: i32, h: i32) -> (HBITMAP, *mut u32) {
+        unsafe {
+            let mut bi: BITMAPINFO = std::mem::zeroed();
+            bi.bmiHeader = BITMAPINFOHEADER {
+                biSize: size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: w,
+                biHeight: -h,
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB,
+                ..std::mem::zeroed()
+            };
+            let mut bits: *mut std::ffi::c_void = ptr::null_mut();
+            let bmp = CreateDIBSection(ptr::null_mut(), &bi, DIB_RGB_COLORS, &mut bits, ptr::null_mut(), 0);
+            assert!(!bmp.is_null() && !bits.is_null(), "test DIB section");
+            let slice = std::slice::from_raw_parts_mut(bits as *mut u32, pixels.len());
+            slice.copy_from_slice(pixels);
+            (bmp, bits as *mut u32)
+        }
+    }
+
+    /// Paints `src` (w x h) over `bg` into a fresh destination and returns its RGB triples, cleaning up either way.
+    unsafe fn painted(src_px: &[u32], w: i32, h: i32, bg: u32) -> Vec<(i32, i32, i32)> {
+        unsafe {
+            let (src, _) = dib(src_px, w, h);
+            let (dst, bits) = dib(&vec![0xDEAD_BEEF; src_px.len()], w, h);
+            let dc = CreateCompatibleDC(ptr::null_mut());
+            assert!(!dc.is_null(), "test DC");
+            let old = SelectObject(dc, dst as HGDIOBJ);
+            paint_preview(dc, src as isize, w, h, bg);
+            let got: Vec<(i32, i32, i32)> = std::slice::from_raw_parts(bits, src_px.len())
+                .iter()
+                .map(|&p| (((p >> 16) & 255) as i32, ((p >> 8) & 255) as i32, (p & 255) as i32))
+                .collect();
+            SelectObject(dc, old);
+            DeleteDC(dc);
+            DeleteObject(dst as HGDIOBJ);
+            DeleteObject(src as HGDIOBJ);
+            got
+        }
+    }
+
+    fn near(got: (i32, i32, i32), want: (i32, i32, i32)) -> bool {
+        let d = |a: i32, b: i32| (a - b).abs() <= 2;
+        d(got.0, want.0) && d(got.1, want.1) && d(got.2, want.2)
+    }
+
+    #[test]
+    fn transparent_premultiplied_pixels_composite_over_the_background() {
+        // Real premultiplied pixels, as IShellItemImageFactory hands them over: a fully
+        // transparent pixel, half-transparent red (R already multiplied by alpha), an
+        // opaque green and quarter-transparent white smoke.
+        let src = [0x0000_0000u32, 0x8080_0000, 0xFF00_FF00, 0x4040_4040];
+        let bg = 0x0020_2020; // COLORREF: RGB (32, 32, 32)
+        let got = unsafe { painted(&src, 4, 1, bg) };
+        assert!(near(got[0], (32, 32, 32)), "transparent must show the background, got {:?}", got[0]);
+        assert!(near(got[1], (144, 16, 16)), "half premultiplied red over the background, got {:?}", got[1]);
+        assert_eq!(got[2], (0, 255, 0), "opaque pixels keep their RGB");
+        assert!(near(got[3], (88, 88, 88)), "quarter premultiplied white over the background, got {:?}", got[3]);
+    }
+
+    #[test]
+    fn straight_alpha_grey_at_varying_coverage_composites_by_alpha() {
+        // The reporter's smoke: one grey RGB at every coverage, alpha NOT premultiplied
+        // (channels exceed alpha). Coverage must drive the result: the hidden RGB of a
+        // fully transparent pixel shows only the background, and each step blends by alpha.
+        let src = [0x00C8_C8C8u32, 0x40C8_C8C8, 0x80C8_C8C8, 0xFFC8_C8C8];
+        let got = unsafe { painted(&src, 4, 1, 0x0020_2020) };
+        assert!(near(got[0], (32, 32, 32)), "alpha 0 hides RGB 200, got {:?}", got[0]);
+        assert!(near(got[1], (74, 74, 74)), "200 at alpha 64 over 32, got {:?}", got[1]);
+        assert!(near(got[2], (116, 116, 116)), "200 at alpha 128 over 32, got {:?}", got[2]);
+        assert_eq!(got[3], (200, 200, 200), "opaque keeps RGB");
+        // A straight saturated colour takes the same path once, not twice.
+        let got = unsafe { painted(&[0x80FF_0000], 1, 1, 0x0020_2020) };
+        assert!(near(got[0], (144, 16, 16)), "straight red at alpha 128 over 32, got {:?}", got[0]);
+    }
+
+    #[test]
+    fn straight_evidence_scales_the_whole_gradient() {
+        // One bright straight pixel (a channel above its alpha) marks the whole bitmap
+        // straight: every partial pixel scales by its alpha, even dark ones a per-pixel
+        // check would leave falsely premultiplied (64 at alpha 128 over 32 is 48, not 80).
+        let src = [0x40C8_C8C8u32, 0x8040_4040, 0x8080_8080, 0xFFC8_C8C8];
+        let got = unsafe { painted(&src, 4, 1, 0x0020_2020) };
+        assert!(near(got[0], (74, 74, 74)), "200 at alpha 64, got {:?}", got[0]);
+        assert!(near(got[1], (48, 48, 48)), "64 at alpha 128 scaled, got {:?}", got[1]);
+        assert!(near(got[2], (80, 80, 80)), "128 at alpha 128 scaled, got {:?}", got[2]);
+        assert_eq!(got[3], (200, 200, 200), "opaque keeps RGB");
+        // No evidence anywhere (every channel within its alpha): a premultiplied
+        // gradient stays untouched, including the 128-at-128 pixel that read 80 above.
+        let src = [0x4040_4040u32, 0x8080_8080, 0xC0C0_C0C0];
+        let got = unsafe { painted(&src, 3, 1, 0x0020_2020) };
+        assert!(near(got[0], (88, 88, 88)), "premultiplied 64 at alpha 64, got {:?}", got[0]);
+        assert!(near(got[1], (144, 144, 144)), "premultiplied 128 at alpha 128, got {:?}", got[1]);
+        assert!(near(got[2], (200, 200, 200)), "premultiplied 192 at alpha 192, got {:?}", got[2]);
+        // Ambiguous: a uniformly dark straight source has no channel above its alpha,
+        // so it is indistinguishable from premultiplied and keeps that reading.
+        let got = unsafe { painted(&[0x8040_4040], 1, 1, 0x0020_2020) };
+        assert!(near(got[0], (80, 80, 80)), "ambiguous dark pixel, got {:?}", got[0]);
+        // Hidden RGB at alpha 0 neither creates evidence nor shows through.
+        let got = unsafe { painted(&[0x00FF_0000, 0x8040_4040], 2, 1, 0x0020_2020) };
+        assert!(near(got[0], (32, 32, 32)), "alpha 0 hides RGB, got {:?}", got[0]);
+        assert!(near(got[1], (80, 80, 80)), "alpha 0 gave no straight evidence, got {:?}", got[1]);
+    }
+
+    #[test]
+    fn only_mixed_alpha_needs_compositing() {
+        assert!(!has_alpha(&[]));
+        assert!(!has_alpha(&[0xFF00_0000, 0xFFFF_FFFF]), "all opaque");
+        assert!(!has_alpha(&[0x0000_0000, 0x0011_2233]), "all-zero alpha byte is unused RGB");
+        assert!(has_alpha(&[0x0000_0000, 0xFF11_2233]), "hard transparency without semi pixels");
+        assert!(has_alpha(&[0x8011_2233]), "a single semi-transparent pixel");
+    }
+
+    #[test]
+    fn opaque_and_alpha_less_bitmaps_keep_their_rgb() {
+        // Opaque pictures (JPEG/video thumbnails) and bitmaps whose alpha byte is unused
+        // (all zero) must come through unchanged whatever the background is.
+        let src = [0xFF10_2030u32, 0xFF40_5060, 0xFF70_8090, 0xFFA0_B0C0];
+        let got = unsafe { painted(&src, 4, 1, 0x00FF_FFFF) };
+        assert_eq!(got, [(16, 32, 48), (64, 80, 96), (112, 128, 144), (160, 176, 192)]);
+        let src = [0x0010_2030u32, 0x0040_5060, 0x0070_8090, 0x00A0_B0C0];
+        let got = unsafe { painted(&src, 4, 1, 0x00FF_FFFF) };
+        assert_eq!(got, [(16, 32, 48), (64, 80, 96), (112, 128, 144), (160, 176, 192)]);
     }
 }
