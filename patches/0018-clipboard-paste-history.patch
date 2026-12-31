@@ -32,10 +32,10 @@ index 3867d7d..90c407e 100644
          if sequence != 0 && sequence == *last {
              return None;
 diff --git a/crates/shell/src/clips.rs b/crates/shell/src/clips.rs
-index 199252e..2baf878 100644
+index 3d73615..7a15ff1 100644
 --- a/crates/shell/src/clips.rs
 +++ b/crates/shell/src/clips.rs
-@@ -331,12 +331,16 @@ impl App {
+@@ -344,12 +344,16 @@ impl App {
          let to = self.before();
          // Windows does not pass keys on to a program that may do more than we may.
          let blocked = to == 0 || !wins::exists(to) || wins::is_shell(wins::pid(util::hwnd(to))) || wins::elevated(wins::pid(util::hwnd(to))) && !wins::elevated(std::process::id());
@@ -56,15 +56,15 @@ index 199252e..2baf878 100644
          self.later(Tick::Paste, 0);
      }
 diff --git a/crates/shell/src/jobs.rs b/crates/shell/src/jobs.rs
-index 2f39e79..4d1abee 100644
+index 3b937e7..4efc636 100644
 --- a/crates/shell/src/jobs.rs
 +++ b/crates/shell/src/jobs.rs
-@@ -209,7 +209,7 @@ pub fn clips(link: &Link) -> Sender<()> {
-             // Asked first: the program may be gone once its picture has been read.
+@@ -221,7 +221,7 @@ pub fn clips(link: &Link) -> Sender<()> {
              let from = os::clipboard::owner_program().unwrap_or_default();
+             let shot = || is_shot(&from, os::keys::since_snip());
              let plain = |kind| Some(Copied { kind, picture: None, small: None });
 -            let c = os::clipboard::read_changed(reader, &mut sequence).and_then(|c| match c {
 +            let c = os::clipboard::read_changed(reader, link.host, &mut sequence).and_then(|c| match c {
                  os::clipboard::Clip::Text(t) => plain(StashKind::Text(t)),
                  os::clipboard::Clip::Files(f) => plain(StashKind::Files(f)),
-                 os::clipboard::Clip::Image(p) => keep_picture(&p, None, &from),
+                 os::clipboard::Clip::Image(p) => keep_picture(&p, None, shot()),

@@ -1,8 +1,8 @@
 diff --git a/crates/shell/src/app.rs b/crates/shell/src/app.rs
-index 074071e..6da2d1a 100644
+index c6251a7..af43383 100644
 --- a/crates/shell/src/app.rs
 +++ b/crates/shell/src/app.rs
-@@ -2666,6 +2666,11 @@ impl App {
+@@ -2739,6 +2739,11 @@ impl App {
          if fresh || was || matches!(what, What::Settings(_)) {
              self.prepare(&what);
          }
@@ -14,7 +14,7 @@ index 074071e..6da2d1a 100644
          self.dirty |= topic::VIEW;
          // A game can keep recentering the pointer until it loses foreground focus.
          let switcher = what == What::Switcher;
-@@ -2681,6 +2686,9 @@ impl App {
+@@ -2754,6 +2759,9 @@ impl App {
                      // The click that opened it brought us forward already.
                      self.before = self.st.active;
                  }
@@ -24,7 +24,7 @@ index 074071e..6da2d1a 100644
                  if switcher && wins::foreground() == h {
                      win::release_cursor();
                      self.switch_cursor = Some(self.pointer());
-@@ -2726,7 +2734,6 @@ impl App {
+@@ -2799,7 +2807,6 @@ impl App {
                  self.st.can_hibernate = util::session::can_hibernate();
                  self.st.open_folders.clear();
                  self.st.user_picture = util::account_picture();
@@ -33,10 +33,10 @@ index 074071e..6da2d1a 100644
                  if self.st.cfg.search.recent {
                      jobs::recent(&self.link);
 diff --git a/crates/shell/src/win.rs b/crates/shell/src/win.rs
-index d65e7b2..f115b91 100644
+index b3dbb5a..41dd1fc 100644
 --- a/crates/shell/src/win.rs
 +++ b/crates/shell/src/win.rs
-@@ -628,9 +628,14 @@ pub fn release_cursor() {
+@@ -632,9 +632,14 @@ pub fn release_cursor() {
  }
  /// Take the keyboard.
  pub fn focus(h: isize) {

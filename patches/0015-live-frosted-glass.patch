@@ -66,10 +66,10 @@ index 1c6260d..c8968f3 100644
                  let src = CompositionEffectSourceParameter::Create(h!("below"))?;
                  let brush = c.CreateEffectFactory(&Effect::blur(src.cast::<IGraphicsEffectSource>()?, s.shadow_reach * 0.6))?.CreateBrush()?;
 diff --git a/crates/core/src/config.rs b/crates/core/src/config.rs
-index d0be9d1..f44b045 100644
+index 9641de9..096e715 100644
 --- a/crates/core/src/config.rs
 +++ b/crates/core/src/config.rs
-@@ -1082,6 +1082,14 @@ impl Default for General {
+@@ -1111,6 +1111,14 @@ impl Default for General {
      }
  }
  impl Look {
@@ -84,7 +84,7 @@ index d0be9d1..f44b045 100644
      pub fn palette(&self, dark: bool, accent: Color) -> crate::color::Palette {
          let mut pal = crate::color::Palette::new(dark, accent, self.tint);
          if let Some(light) = self.light_tint.filter(|_| !dark) {
-@@ -1461,6 +1469,20 @@ impl Config {
+@@ -1506,6 +1514,20 @@ impl Config {
      }
  }
  
@@ -106,7 +106,7 @@ index d0be9d1..f44b045 100644
  fn light_tint_is_optional_and_only_affects_light_mode() {
      let c = Config::parse("[look]\ntheme = 'auto'\nglass = 'live'\ntint = 0.68\nlight_tint = 0.24");
 diff --git a/crates/platform/src/util.rs b/crates/platform/src/util.rs
-index f053fd9..ac7fddd 100644
+index 5b73525..585c12c 100644
 --- a/crates/platform/src/util.rs
 +++ b/crates/platform/src/util.rs
 @@ -3,7 +3,6 @@ use smooth_core::color::{rgb, Contrast};
@@ -117,7 +117,7 @@ index f053fd9..ac7fddd 100644
  use std::sync::OnceLock;
  use std::time::{SystemTime, UNIX_EPOCH};
  use windows::core::*;
-@@ -131,13 +130,7 @@ pub fn build() -> u32 {
+@@ -132,13 +131,7 @@ pub fn build() -> u32 {
      static BUILD: OnceLock<u32> = OnceLock::new();
      *BUILD.get_or_init(|| reg_text(HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion", "CurrentBuildNumber").and_then(|s| s.parse().ok()).unwrap_or(0))
  }
@@ -132,7 +132,7 @@ index f053fd9..ac7fddd 100644
  pub fn see_behind(h: isize) -> bool {
      #[repr(C)]
      struct Accent {
-@@ -156,14 +149,11 @@ pub fn see_behind(h: isize) -> bool {
+@@ -157,14 +150,11 @@ pub fn see_behind(h: isize) -> bool {
      // WCA_ACCENT_POLICY and ACCENT_ENABLE_HOSTBACKDROP.
      let mut accent = Accent { state: 5, flags: 0, colour: 0, animation: 0 };
      let mut what = Attribute { which: 19, data: &mut accent, size: size_of::<Accent>() };
@@ -150,10 +150,10 @@ index f053fd9..ac7fddd 100644
  pub fn reg_set_text(root: HKEY, path: &str, name: &str, value: &str) -> Result<()> {
      let v: Vec<u16> = value.encode_utf16().chain([0]).collect();
 diff --git a/crates/shell/src/app.rs b/crates/shell/src/app.rs
-index 3a03daa..a1e4121 100644
+index 0637630..5fa51e7 100644
 --- a/crates/shell/src/app.rs
 +++ b/crates/shell/src/app.rs
-@@ -1961,24 +1961,20 @@ impl App {
+@@ -2032,24 +2032,20 @@ impl App {
          }
          self.tray_pictures();
      }
@@ -185,7 +185,7 @@ index 3a03daa..a1e4121 100644
          let n = if glass || self.st.cfg.bar.zone(Island::Wallpaper).is_some() { self.screens.len() } else { 1 };
          let v = self.screens.iter().take(n).map(|s| (s.m.id, s.m.x, s.m.y, s.m.w, s.m.h)).collect();
 diff --git a/crates/shell/src/overlay.rs b/crates/shell/src/overlay.rs
-index 7795417..b56edbc 100644
+index 4f65eeb..dc67541 100644
 --- a/crates/shell/src/overlay.rs
 +++ b/crates/shell/src/overlay.rs
 @@ -214,6 +214,7 @@ pub struct Overlay {
@@ -238,7 +238,7 @@ index 7795417..b56edbc 100644
              }
          }
          self.feeler.SetIsVisible(live)
-@@ -1429,7 +1432,7 @@ impl Overlay {
+@@ -1430,7 +1433,7 @@ impl Overlay {
  
      /// What was open is gone, but the blur of the islands may still be the one from before.
      fn freshen(&self) {
@@ -248,10 +248,10 @@ index 7795417..b56edbc 100644
                  let _ = s.glass.freshen();
              }
 diff --git a/crates/shell/src/win.rs b/crates/shell/src/win.rs
-index f115b91..b4696fe 100644
+index 41dd1fc..3ec2851 100644
 --- a/crates/shell/src/win.rs
 +++ b/crates/shell/src/win.rs
-@@ -511,10 +511,6 @@ pub fn pair(x: i32, y: i32, w: i32, h: i32) -> Result<(isize, isize)> {
+@@ -515,10 +515,6 @@ pub fn pair(x: i32, y: i32, w: i32, h: i32) -> Result<(isize, isize)> {
          let hi = GetModuleHandleW(None)?;
          let common = WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST;
          let show = CreateWindowExW(common | WS_EX_TRANSPARENT | WS_EX_LAYERED, CLASS, w!(""), WS_POPUP, x, y, w, h, None, None, Some(hi.into()), None)?;
@@ -262,7 +262,7 @@ index f115b91..b4696fe 100644
          // From Explorer, see `host`.
          let _ = ChangeWindowMessageFilterEx(show, STRIP, MSGFLT_ALLOW, None);
          let input = CreateWindowExW(common, CLASS, &HSTRING::from(smooth_core::APP), WS_POPUP, x, y, 1, 1, None, None, Some(hi.into()), None).inspect_err(|_| destroy(id(show)))?;
-@@ -525,13 +521,33 @@ pub fn pair(x: i32, y: i32, w: i32, h: i32) -> Result<(isize, isize)> {
+@@ -529,13 +525,33 @@ pub fn pair(x: i32, y: i32, w: i32, h: i32) -> Result<(isize, isize)> {
              let _ = SetPropW(h, w!("NonRudeHWND"), Some(HANDLE(1 as _)));
              let on = BOOL(1);
              use windows::Win32::Graphics::Dwm::*;

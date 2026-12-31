@@ -1,8 +1,8 @@
 diff --git a/crates/core/src/config.rs b/crates/core/src/config.rs
-index f44b045..9b82920 100644
+index 096e715..b28512d 100644
 --- a/crates/core/src/config.rs
 +++ b/crates/core/src/config.rs
-@@ -188,6 +188,14 @@ pub fn site(address: &str) -> Option<&str> {
+@@ -200,6 +200,14 @@ pub fn site(address: &str) -> Option<&str> {
  }
  
  impl SearchCfg {
@@ -17,7 +17,7 @@ index f44b045..9b82920 100644
      /// What searches the web, and its address for `q`. Without a usable address of one's own it is the first of the known ones.
      pub fn web(&self, q: &str) -> (&str, String) {
          let known = Engine::KNOWN.iter().find(|k| k.0 == self.engine).map(|k| (k.1, k.2));
-@@ -961,6 +969,7 @@ pub struct SearchCfg {
+@@ -986,6 +994,7 @@ pub struct SearchCfg {
      pub windows_start: bool,
      pub start_at: StartAt,
      pub start_size: StartSize,
@@ -25,7 +25,7 @@ index f44b045..9b82920 100644
      pub pinned: bool,
      pub recent: bool,
      /// Buttons for the user's own folders at the bottom of Start.
-@@ -1240,6 +1249,7 @@ impl Default for SearchCfg {
+@@ -1277,6 +1286,7 @@ impl Default for SearchCfg {
              windows_start: false,
              start_at: StartAt::Pill,
              start_size: StartSize::Normal,
@@ -33,7 +33,7 @@ index f44b045..9b82920 100644
              pinned: true,
              recent: true,
              places: false,
-@@ -1393,6 +1403,8 @@ impl Config {
+@@ -1438,6 +1448,8 @@ impl Config {
          }
          let size = &mut self.general.size;
          *size = if size.is_finite() { size.clamp(General::SIZE_MIN, General::SIZE_MAX).round() } else { 100.0 };
@@ -42,7 +42,7 @@ index f44b045..9b82920 100644
          self.bar.repair();
          let mut seen = std::collections::HashSet::new();
          self.quick.tiles.retain(|t| seen.insert(*t));
-@@ -1897,6 +1909,16 @@ mod tests {
+@@ -1954,6 +1966,16 @@ mod tests {
          assert_eq!(Engine::KNOWN.len() + 1, Engine::ALL.len());
      }
      #[test]
@@ -59,11 +59,47 @@ index f44b045..9b82920 100644
      fn bar_scale_and_icons_stay_in_bounds() {
          let c = Config::parse("[general]\nsize = 'normal'\n[bar]\nicon_size = 26.0");
          assert_eq!((c.general.size, c.bar.icon_size), (100.0, 26.0));
+diff --git a/crates/core/src/lang/ar.txt b/crates/core/src/lang/ar.txt
+index a10aa0d..f7e4041 100644
+--- a/crates/core/src/lang/ar.txt
++++ b/crates/core/src/lang/ar.txt
+@@ -962,3 +962,4 @@ Accept = قبول
+ Decline = رفض
+ Split Chip = كبسولة مقسمة
+ Move the date and time to the pill = نقل التاريخ والوقت إلى الكبسولة
++Start menu icon size = حجم أيقونات قائمة ابدأ
+diff --git a/crates/core/src/lang/bg.txt b/crates/core/src/lang/bg.txt
+index 2328393..70a087d 100644
+--- a/crates/core/src/lang/bg.txt
++++ b/crates/core/src/lang/bg.txt
+@@ -960,3 +960,4 @@ Accept = Приемане
+ Decline = Отказ
+ Split Chip = Разделена капсула
+ Move the date and time to the pill = Преместване на датата и часа в капсулата
++Start menu icon size = Размер на иконите в менюто „Старт“
+diff --git a/crates/core/src/lang/bn.txt b/crates/core/src/lang/bn.txt
+index 6df22e8..585b56f 100644
+--- a/crates/core/src/lang/bn.txt
++++ b/crates/core/src/lang/bn.txt
+@@ -956,3 +956,4 @@ Accept = গ্রহণ করুন
+ Decline = প্রত্যাখ্যান করুন
+ Split Chip = বিভক্ত ক্যাপসুল
+ Move the date and time to the pill = তারিখ ও সময় ক্যাপসুলে সরান
++Start menu icon size = স্টার্ট মেনুর আইকনের আকার
+diff --git a/crates/core/src/lang/ca.txt b/crates/core/src/lang/ca.txt
+index a02724a..cc93018 100644
+--- a/crates/core/src/lang/ca.txt
++++ b/crates/core/src/lang/ca.txt
+@@ -961,3 +961,4 @@ Accept = Accepta
+ Decline = Rebutja
+ Split Chip = Càpsula dividida
+ Move the date and time to the pill = Mou la data i l’hora a la càpsula
++Start menu icon size = Mida de les icones del menú Inici
 diff --git a/crates/core/src/lang/cs.txt b/crates/core/src/lang/cs.txt
-index df0fc12..e0704a4 100644
+index 0ccef8d..054c3a2 100644
 --- a/crates/core/src/lang/cs.txt
 +++ b/crates/core/src/lang/cs.txt
-@@ -582,6 +582,7 @@ Where Start opens = Kde se otevírá Start
+@@ -603,6 +603,7 @@ Where Start opens = Kde se otevírá Start
  At the pill = U pilulky
  In the middle = Uprostřed
  At its button = U tlačítka
@@ -71,11 +107,20 @@ index df0fc12..e0704a4 100644
  Size of Start = Velikost nabídky Start
  Small = Malá
  Large = Velká
+diff --git a/crates/core/src/lang/da.txt b/crates/core/src/lang/da.txt
+index ab9885f..c9fccba 100644
+--- a/crates/core/src/lang/da.txt
++++ b/crates/core/src/lang/da.txt
+@@ -957,3 +957,4 @@ Accept = Besvar
+ Decline = Afvis
+ Split Chip = Delt kapsel
+ Move the date and time to the pill = Flyt dato og klokkeslæt til kapslen
++Start menu icon size = Ikonstørrelse i menuen Start
 diff --git a/crates/core/src/lang/de.txt b/crates/core/src/lang/de.txt
-index 6459bbf..72a4fe9 100644
+index e2a23ef..3c9acbe 100644
 --- a/crates/core/src/lang/de.txt
 +++ b/crates/core/src/lang/de.txt
-@@ -582,6 +582,7 @@ Where Start opens = Wo sich Start öffnet
+@@ -603,6 +603,7 @@ Where Start opens = Wo sich Start öffnet
  At the pill = An der Pille
  In the middle = In der Mitte
  At its button = An der Schaltfläche
@@ -83,11 +128,20 @@ index 6459bbf..72a4fe9 100644
  Size of Start = Größe von Start
  Small = Klein
  Large = Groß
+diff --git a/crates/core/src/lang/el.txt b/crates/core/src/lang/el.txt
+index 9f23282..0f113e8 100644
+--- a/crates/core/src/lang/el.txt
++++ b/crates/core/src/lang/el.txt
+@@ -957,3 +957,4 @@ Accept = Αποδοχή
+ Decline = Απόρριψη
+ Split Chip = Διαιρεμένη κάψουλα
+ Move the date and time to the pill = Μετακίνηση ημερομηνίας και ώρας στην κάψουλα
++Start menu icon size = Μέγεθος εικονιδίων μενού Έναρξη
 diff --git a/crates/core/src/lang/es.txt b/crates/core/src/lang/es.txt
-index 3a2c02b..447c287 100644
+index ea1d4d9..08e41f3 100644
 --- a/crates/core/src/lang/es.txt
 +++ b/crates/core/src/lang/es.txt
-@@ -589,6 +589,7 @@ Where Start opens = Dónde se abre Inicio
+@@ -610,6 +610,7 @@ Where Start opens = Dónde se abre Inicio
  At the pill = En la píldora
  In the middle = En el centro
  At its button = En su botón
@@ -95,23 +149,68 @@ index 3a2c02b..447c287 100644
  Size of Start = Tamaño de Inicio
  Small = Pequeño
  Large = Grande
+diff --git a/crates/core/src/lang/et.txt b/crates/core/src/lang/et.txt
+index b689856..3e8f3b0 100644
+--- a/crates/core/src/lang/et.txt
++++ b/crates/core/src/lang/et.txt
+@@ -957,3 +957,4 @@ Accept = Vasta
+ Decline = Keeldu
+ Split Chip = Jagatud kapsel
+ Move the date and time to the pill = Teisalda kuupäev ja kellaaeg kapslisse
++Start menu icon size = Menüü Start ikoonide suurus
+diff --git a/crates/core/src/lang/fa.txt b/crates/core/src/lang/fa.txt
+index 0a8ecce..8af902b 100644
+--- a/crates/core/src/lang/fa.txt
++++ b/crates/core/src/lang/fa.txt
+@@ -962,3 +962,4 @@ Accept = پذیرش
+ Decline = رد کردن
+ Split Chip = کپسول دوبخشی
+ Move the date and time to the pill = انتقال تاریخ و ساعت به کپسول
++Start menu icon size = اندازه نمادهای منوی شروع
+diff --git a/crates/core/src/lang/fi.txt b/crates/core/src/lang/fi.txt
+index 2b6e5b8..734d5be 100644
+--- a/crates/core/src/lang/fi.txt
++++ b/crates/core/src/lang/fi.txt
+@@ -958,3 +958,4 @@ Accept = Vastaa
+ Decline = Hylkää
+ Split Chip = Jaettu kapseli
+ Move the date and time to the pill = Siirrä päivämäärä ja aika kapseliin
++Start menu icon size = Aloitusvalikon kuvakkeiden koko
 diff --git a/crates/core/src/lang/fr.txt b/crates/core/src/lang/fr.txt
-index ac85ae5..5f1b90a 100644
+index 2ffdc1b..736dec2 100644
 --- a/crates/core/src/lang/fr.txt
 +++ b/crates/core/src/lang/fr.txt
-@@ -583,6 +583,7 @@ Where Start opens = Où s’ouvre Démarrer
+@@ -609,6 +609,7 @@ Where Start opens = Où s’ouvre le menu Démarrer
  At the pill = À la pilule
  In the middle = Au milieu
  At its button = À son bouton
 +Start menu icon size = Taille des icônes du menu Démarrer
- Size of Start = Taille de Démarrer
+ Size of Start = Taille du menu Démarrer
  Small = Petite
  Large = Grande
+diff --git a/crates/core/src/lang/hi.txt b/crates/core/src/lang/hi.txt
+index a2d2b75..e75314d 100644
+--- a/crates/core/src/lang/hi.txt
++++ b/crates/core/src/lang/hi.txt
+@@ -953,3 +953,4 @@ Accept = स्वीकार करें
+ Decline = अस्वीकार करें
+ Split Chip = विभाजित कैप्सूल
+ Move the date and time to the pill = दिनांक और समय को कैप्सूल में ले जाएँ
++Start menu icon size = स्टार्ट मेनू के आइकन का आकार
+diff --git a/crates/core/src/lang/hr.txt b/crates/core/src/lang/hr.txt
+index f939ed5..233222f 100644
+--- a/crates/core/src/lang/hr.txt
++++ b/crates/core/src/lang/hr.txt
+@@ -960,3 +960,4 @@ Accept = Prihvati
+ Decline = Odbij
+ Split Chip = Podijeljena kapsula
+ Move the date and time to the pill = Premjesti datum i vrijeme u kapsulu
++Start menu icon size = Veličina ikona izbornika Start
 diff --git a/crates/core/src/lang/hu.txt b/crates/core/src/lang/hu.txt
-index 8f26a89..63e684e 100644
+index 729df29..12066b8 100644
 --- a/crates/core/src/lang/hu.txt
 +++ b/crates/core/src/lang/hu.txt
-@@ -584,6 +584,7 @@ Where Start opens = Hol nyíljon meg a Start
+@@ -604,6 +604,7 @@ Where Start opens = Hol nyíljon meg a Start
  At the pill = A pirulánál
  In the middle = Középen
  At its button = A gombjánál
@@ -119,11 +218,20 @@ index 8f26a89..63e684e 100644
  Size of Start = A Start mérete
  Small = Kicsi
  Large = Nagy
+diff --git a/crates/core/src/lang/id.txt b/crates/core/src/lang/id.txt
+index f58837f..4683487 100644
+--- a/crates/core/src/lang/id.txt
++++ b/crates/core/src/lang/id.txt
+@@ -956,3 +956,4 @@ Accept = Terima
+ Decline = Tolak
+ Split Chip = Kapsul terbagi
+ Move the date and time to the pill = Pindahkan tanggal dan waktu ke kapsul
++Start menu icon size = Ukuran ikon menu Mulai
 diff --git a/crates/core/src/lang/it.txt b/crates/core/src/lang/it.txt
-index 2ec2033..9944386 100644
+index 8d243a7..d98261d 100644
 --- a/crates/core/src/lang/it.txt
 +++ b/crates/core/src/lang/it.txt
-@@ -581,6 +581,7 @@ Where Start opens = Dove si apre Start
+@@ -602,6 +602,7 @@ Where Start opens = Dove si apre Start
  At the pill = Dalla pillola
  In the middle = Al centro
  At its button = Dal suo pulsante
@@ -132,10 +240,10 @@ index 2ec2033..9944386 100644
  Small = Piccola
  Large = Grande
 diff --git a/crates/core/src/lang/ja.txt b/crates/core/src/lang/ja.txt
-index 6fb2266..6d532cb 100644
+index a9f122c..6ab7962 100644
 --- a/crates/core/src/lang/ja.txt
 +++ b/crates/core/src/lang/ja.txt
-@@ -585,6 +585,7 @@ Where Start opens = スタートを開く場所
+@@ -606,6 +606,7 @@ Where Start opens = スタートを開く場所
  At the pill = ピル
  In the middle = 中央
  At its button = ボタンの位置
@@ -143,11 +251,20 @@ index 6fb2266..6d532cb 100644
  Size of Start = スタートのサイズ
  Small = 小
  Large = 大
+diff --git a/crates/core/src/lang/kk.txt b/crates/core/src/lang/kk.txt
+index 09f4ad8..26ba3d6 100644
+--- a/crates/core/src/lang/kk.txt
++++ b/crates/core/src/lang/kk.txt
+@@ -958,3 +958,4 @@ Accept = Қабылдау
+ Decline = Қабылдамау
+ Split Chip = Бөлінген капсула
+ Move the date and time to the pill = Күн мен уақытты капсулаға жылжыту
++Start menu icon size = Бастау мәзірі белгішелерінің өлшемі
 diff --git a/crates/core/src/lang/ko.txt b/crates/core/src/lang/ko.txt
-index 9af2224..b15dce2 100644
+index 7a51ddb..46702d3 100644
 --- a/crates/core/src/lang/ko.txt
 +++ b/crates/core/src/lang/ko.txt
-@@ -584,6 +584,7 @@ Where Start opens = 시작이 열리는 위치
+@@ -605,6 +605,7 @@ Where Start opens = 시작이 열리는 위치
  At the pill = 캡슐 위치
  In the middle = 가운데
  At its button = 버튼 위치
@@ -155,11 +272,47 @@ index 9af2224..b15dce2 100644
  Size of Start = 시작 크기
  Small = 작게
  Large = 크게
+diff --git a/crates/core/src/lang/lt.txt b/crates/core/src/lang/lt.txt
+index 127230a..549d2fb 100644
+--- a/crates/core/src/lang/lt.txt
++++ b/crates/core/src/lang/lt.txt
+@@ -959,3 +959,4 @@ Accept = Atsiliepti
+ Decline = Atmesti
+ Split Chip = Padalyta kapsulė
+ Move the date and time to the pill = Perkelti datą ir laiką į kapsulę
++Start menu icon size = Pradžios meniu piktogramų dydis
+diff --git a/crates/core/src/lang/lv.txt b/crates/core/src/lang/lv.txt
+index 3c4d082..db77743 100644
+--- a/crates/core/src/lang/lv.txt
++++ b/crates/core/src/lang/lv.txt
+@@ -959,3 +959,4 @@ Accept = Atbildēt
+ Decline = Noraidīt
+ Split Chip = Dalīta kapsula
+ Move the date and time to the pill = Pārvietot datumu un laiku uz kapsulu
++Start menu icon size = Izvēlnes Sākt ikonu lielums
+diff --git a/crates/core/src/lang/nb.txt b/crates/core/src/lang/nb.txt
+index 3b4054e..c8b66ba 100644
+--- a/crates/core/src/lang/nb.txt
++++ b/crates/core/src/lang/nb.txt
+@@ -958,3 +958,4 @@ Accept = Svar
+ Decline = Avvis
+ Split Chip = Delt kapsel
+ Move the date and time to the pill = Flytt dato og klokkeslett til kapselen
++Start menu icon size = Ikonstørrelse i Start-menyen
+diff --git a/crates/core/src/lang/nl.txt b/crates/core/src/lang/nl.txt
+index 2b59ed6..993dddf 100644
+--- a/crates/core/src/lang/nl.txt
++++ b/crates/core/src/lang/nl.txt
+@@ -958,3 +958,4 @@ Accept = Opnemen
+ Decline = Weigeren
+ Split Chip = Gesplitste pil
+ Move the date and time to the pill = Datum en tijd naar de pil verplaatsen
++Start menu icon size = Pictogramgrootte in het startmenu
 diff --git a/crates/core/src/lang/pl.txt b/crates/core/src/lang/pl.txt
-index 9d927fd..4192853 100644
+index 2c4adfd..fae790f 100644
 --- a/crates/core/src/lang/pl.txt
 +++ b/crates/core/src/lang/pl.txt
-@@ -581,6 +581,7 @@ Where Start opens = Gdzie otwiera się Start
+@@ -602,6 +602,7 @@ Where Start opens = Gdzie otwiera się Start
  At the pill = Przy pigułce
  In the middle = Na środku
  At its button = Przy przycisku
@@ -168,10 +321,10 @@ index 9d927fd..4192853 100644
  Small = Mały
  Large = Duży
 diff --git a/crates/core/src/lang/pt.txt b/crates/core/src/lang/pt.txt
-index 98c5559..4b78e96 100644
+index b143908..6c693f2 100644
 --- a/crates/core/src/lang/pt.txt
 +++ b/crates/core/src/lang/pt.txt
-@@ -586,6 +586,7 @@ Where Start opens = Onde o Iniciar abre
+@@ -607,6 +607,7 @@ Where Start opens = Onde o Iniciar abre
  At the pill = Na pílula
  In the middle = No meio
  At its button = No botão
@@ -179,11 +332,20 @@ index 98c5559..4b78e96 100644
  Size of Start = Tamanho do Iniciar
  Small = Pequeno
  Large = Grande
+diff --git a/crates/core/src/lang/ro.txt b/crates/core/src/lang/ro.txt
+index 2992c52..b47eea8 100644
+--- a/crates/core/src/lang/ro.txt
++++ b/crates/core/src/lang/ro.txt
+@@ -955,3 +955,4 @@ Accept = Acceptă
+ Decline = Respinge
+ Split Chip = Capsulă divizată
+ Move the date and time to the pill = Mută data și ora în capsulă
++Start menu icon size = Dimensiunea pictogramelor din meniul Start
 diff --git a/crates/core/src/lang/ru.txt b/crates/core/src/lang/ru.txt
-index 5809a56..b93a9db 100644
+index 22a3711..0386216 100644
 --- a/crates/core/src/lang/ru.txt
 +++ b/crates/core/src/lang/ru.txt
-@@ -583,6 +583,7 @@ Where Start opens = Где открывается «Пуск»
+@@ -604,6 +604,7 @@ Where Start opens = Где открывается «Пуск»
  At the pill = У капсулы
  In the middle = По центру
  At its button = У кнопки
@@ -191,11 +353,56 @@ index 5809a56..b93a9db 100644
  Size of Start = Размер меню «Пуск»
  Small = Маленький
  Large = Большой
+diff --git a/crates/core/src/lang/sk.txt b/crates/core/src/lang/sk.txt
+index 9256f89..35bb78c 100644
+--- a/crates/core/src/lang/sk.txt
++++ b/crates/core/src/lang/sk.txt
+@@ -959,3 +959,4 @@ Accept = Prijať
+ Decline = Odmietnuť
+ Split Chip = Rozdelená kapsula
+ Move the date and time to the pill = Presunúť dátum a čas do kapsuly
++Start menu icon size = Veľkosť ikon ponuky Štart
+diff --git a/crates/core/src/lang/sl.txt b/crates/core/src/lang/sl.txt
+index 2802605..d235936 100644
+--- a/crates/core/src/lang/sl.txt
++++ b/crates/core/src/lang/sl.txt
+@@ -959,3 +959,4 @@ Accept = Sprejmi
+ Decline = Zavrni
+ Split Chip = Razdeljena kapsula
+ Move the date and time to the pill = Premakni datum in čas v kapsulo
++Start menu icon size = Velikost ikon menija Start
+diff --git a/crates/core/src/lang/sr.txt b/crates/core/src/lang/sr.txt
+index 5e067e7..eac62fe 100644
+--- a/crates/core/src/lang/sr.txt
++++ b/crates/core/src/lang/sr.txt
+@@ -960,3 +960,4 @@ Accept = Prihvati
+ Decline = Odbij
+ Split Chip = Podeljena kapsula
+ Move the date and time to the pill = Premesti datum i vreme u kapsulu
++Start menu icon size = Veličina ikona menija Start
+diff --git a/crates/core/src/lang/sv.txt b/crates/core/src/lang/sv.txt
+index ba1e22c..6a78541 100644
+--- a/crates/core/src/lang/sv.txt
++++ b/crates/core/src/lang/sv.txt
+@@ -957,3 +957,4 @@ Accept = Svara
+ Decline = Avvisa
+ Split Chip = Delad kapsel
+ Move the date and time to the pill = Flytta datum och tid till kapseln
++Start menu icon size = Ikonstorlek på Start-menyn
+diff --git a/crates/core/src/lang/th.txt b/crates/core/src/lang/th.txt
+index b3d4420..120eb50 100644
+--- a/crates/core/src/lang/th.txt
++++ b/crates/core/src/lang/th.txt
+@@ -958,3 +958,4 @@ Accept = รับสาย
+ Decline = ปฏิเสธ
+ Split Chip = แคปซูลแบบแบ่งส่วน
+ Move the date and time to the pill = ย้ายวันที่และเวลาไปที่แคปซูล
++Start menu icon size = ขนาดไอคอนเมนูเริ่ม
 diff --git a/crates/core/src/lang/tr.txt b/crates/core/src/lang/tr.txt
-index 1df41f1..cbb95d3 100644
+index 517de8b..a3deea6 100644
 --- a/crates/core/src/lang/tr.txt
 +++ b/crates/core/src/lang/tr.txt
-@@ -587,6 +587,7 @@ Where Start opens = Başlat nerede açılsın
+@@ -607,6 +607,7 @@ Where Start opens = Başlat nerede açılsın
  At the pill = Kapsülde
  In the middle = Ortada
  At its button = Düğmesinde
@@ -203,11 +410,20 @@ index 1df41f1..cbb95d3 100644
  Size of Start = Başlat boyutu
  Small = Küçük
  Large = Büyük
+diff --git a/crates/core/src/lang/uk.txt b/crates/core/src/lang/uk.txt
+index 393515d..c623b72 100644
+--- a/crates/core/src/lang/uk.txt
++++ b/crates/core/src/lang/uk.txt
+@@ -958,3 +958,4 @@ Accept = Прийняти
+ Decline = Відхилити
+ Split Chip = Розділена капсула
+ Move the date and time to the pill = Перемістити дату й час до капсули
++Start menu icon size = Розмір піктограм меню «Пуск»
 diff --git a/crates/core/src/lang/vi.txt b/crates/core/src/lang/vi.txt
-index fea211e..5df535c 100644
+index ab8a7cd..e32986d 100644
 --- a/crates/core/src/lang/vi.txt
 +++ b/crates/core/src/lang/vi.txt
-@@ -587,6 +587,7 @@ Where Start opens = Nơi mở Start
+@@ -608,6 +608,7 @@ Where Start opens = Nơi mở Start
  At the pill = Tại nút trung tâm
  In the middle = Ở giữa
  At its button = Tại nút Start
@@ -216,10 +432,10 @@ index fea211e..5df535c 100644
  Small = Nhỏ
  Large = Lớn
 diff --git a/crates/core/src/lang/zh-cn.txt b/crates/core/src/lang/zh-cn.txt
-index 913699c..165a1b2 100644
+index 3c58229..b8bf8c7 100644
 --- a/crates/core/src/lang/zh-cn.txt
 +++ b/crates/core/src/lang/zh-cn.txt
-@@ -585,6 +585,7 @@ Where Start opens = “开始”在哪里打开
+@@ -606,6 +606,7 @@ Where Start opens = “开始”在哪里打开
  At the pill = 胶囊处
  In the middle = 屏幕中间
  At its button = 按钮处
@@ -228,10 +444,10 @@ index 913699c..165a1b2 100644
  Small = 小
  Large = 大
 diff --git a/crates/core/src/lang/zh-tw.txt b/crates/core/src/lang/zh-tw.txt
-index 3f6e22e..bb20280 100644
+index 9763650..6042afd 100644
 --- a/crates/core/src/lang/zh-tw.txt
 +++ b/crates/core/src/lang/zh-tw.txt
-@@ -585,6 +585,7 @@ Where Start opens = 「開始」在哪裡開啟
+@@ -606,6 +606,7 @@ Where Start opens = 「開始」在哪裡開啟
  At the pill = 膠囊列處
  In the middle = 螢幕中間
  At its button = 按鈕處
@@ -240,19 +456,19 @@ index 3f6e22e..bb20280 100644
  Small = 小
  Large = 大
 diff --git a/crates/shell/src/input.rs b/crates/shell/src/input.rs
-index fca6a05..2c2abbe 100644
+index a719b24..3663eaf 100644
 --- a/crates/shell/src/input.rs
 +++ b/crates/shell/src/input.rs
-@@ -11,7 +11,7 @@ use crate::ui::{g, Role, Spot};
- use crate::uia::Ask;
+@@ -12,7 +12,7 @@ use crate::uia::Ask;
  use crate::views::topic;
  use crate::win::{self, Button, Ev, Touch};
+ use smooth_compose::reading::starts_rtl;
 -use smooth_core::config::{Bar, General, Island, Scrolling, TrayDrop, Wheel};
 +use smooth_core::config::{Bar, General, Island, Scrolling, SearchCfg, TrayDrop, Wheel};
  use smooth_core::edit::{Move, TextBox};
  use smooth_core::finger::{self, Finger, Lift, Step, Under};
  use smooth_core::i18n::{plural, tr};
-@@ -984,6 +984,7 @@ impl App {
+@@ -992,6 +992,7 @@ impl App {
              Slide::Recent => self.set(|c| c.bar.recent = (Bar::RECENT_MAX as f32 * v).round() as u8),
              Slide::Shadows => self.set(|c| c.look.shadows = (v * 20.0).round() * 5.0),
              Slide::Corners => self.set(|c| c.look.corners = (v * 20.0).round() * 5.0),
@@ -261,10 +477,10 @@ index fca6a05..2c2abbe 100644
          }
      }
 diff --git a/crates/shell/src/state.rs b/crates/shell/src/state.rs
-index 0b1ae4f..0aaa3f3 100644
+index 96d24ac..ddc2dae 100644
 --- a/crates/shell/src/state.rs
 +++ b/crates/shell/src/state.rs
-@@ -192,6 +192,7 @@ pub enum Slide {
+@@ -198,6 +198,7 @@ pub enum Slide {
      Shadows,
      Corners,
      IconSize,
@@ -273,10 +489,10 @@ index 0b1ae4f..0aaa3f3 100644
      Recent,
      Distance,
 diff --git a/crates/shell/src/views/settings.rs b/crates/shell/src/views/settings.rs
-index 96db054..714379d 100644
+index 0f8cd27..cf9a44a 100644
 --- a/crates/shell/src/views/settings.rs
 +++ b/crates/shell/src/views/settings.rs
-@@ -434,6 +434,7 @@ fn keys_of(p: Page) -> &'static [&'static str] {
+@@ -454,6 +454,7 @@ fn keys_of(p: Page) -> &'static [&'static str] {
              "search.windows_start",
              "search.start_at",
              "search.start_size",
@@ -284,7 +500,7 @@ index 96db054..714379d 100644
              "search.pinned",
              "search.recent",
              "search.places",
-@@ -1048,6 +1049,8 @@ fn search(l: &mut List) {
+@@ -1081,6 +1082,8 @@ fn search(l: &mut List) {
      let now = places.iter().map(|p| p.1).find(|p| *p == cfg.search.start_at).unwrap_or(StartAt::Button);
      let put = |to: StartAt| -> Change { Rc::new(move |c: &mut Config| c.search.start_at = to) };
      l.pick(tr("Where Start opens"), "", &places.iter().map(|(name, to)| (*name, now == *to, put(*to))).collect::<Vec<_>>());

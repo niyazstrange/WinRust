@@ -67,10 +67,10 @@ index 2adb4a6..feba31d 100644
      fn local_fallback_and_active_calls() {
          let kind = |body| inspect("Microsoft.YourPhone_123!App", "", "Alice", body, "").unwrap().kind;
 diff --git a/crates/platform/src/notify.rs b/crates/platform/src/notify.rs
-index bd59ca5..f84c232 100644
+index 5f5b3bd..7c4f484 100644
 --- a/crates/platform/src/notify.rs
 +++ b/crates/platform/src/notify.rs
-@@ -37,7 +37,17 @@ pub struct Note {
+@@ -35,7 +35,17 @@ pub struct Note {
      /// It waits for an answer, which only the banner of Windows can take.
      pub asks: bool,
  }
@@ -88,7 +88,7 @@ index bd59ca5..f84c232 100644
      /// The program, and the website if there is one.
      pub fn whole_sender(&self) -> String {
          self.source.as_ref().map_or_else(|| self.app.clone(), |s| format!("{} · {s}", self.app))
-@@ -54,6 +64,10 @@ pub enum Event {
+@@ -52,6 +62,10 @@ pub enum Event {
  pub enum Cmd {
      Look,
      Remove(u32),
@@ -97,31 +97,22 @@ index bd59ca5..f84c232 100644
 +    CallEnded,
 +    Arrival(u32),
      Clear,
-     /// Something may have been written.
-     Changed,
-@@ -202,7 +216,7 @@ pub(crate) fn watch(tx: Sender<Cmd>) {
-                 }
-             }
-             // One notification is dozens of writes within a second.
--            std::thread::sleep(if told { Duration::from_millis(250) } else { TURN });
-+            std::thread::sleep(if told { Duration::from_millis(65) } else { TURN });
-         }
-         if let Some(h) = h {
-             let _ = FindCloseChangeNotification(h);
-@@ -214,6 +228,7 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
+     /// The end of it. Without this it goes on, even when nobody can ask for anything any more.
+     Stop,
+@@ -194,6 +208,7 @@ fn still_gone(gone: &mut HashSet<u32>, present: &[u32]) {
+ pub fn start(post: Post<Event>) -> Sender<Cmd> {
      let (tx, rx) = channel();
      let _ = tx.send(Cmd::Look);
-     watch(tx.clone());
 +    let changed = tx.clone();
      crate::util::thread("notifications", move || {
          let Ok(l) = UserNotificationListener::Current() else { return post(Event::Denied) };
          let allowed = |s: Result<UserNotificationListenerAccessStatus>| s.is_ok_and(|s| s == UserNotificationListenerAccessStatus::Allowed);
-@@ -221,7 +236,21 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
+@@ -201,7 +216,21 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
          if denied {
              post(Event::Denied);
          }
-+        // The WinRT event may be unavailable to unpackaged shells. Keep the existing
-+        // file change signal as a fallback and to obtain the full toast action XML.
++        // The WinRT event may be unavailable to unpackaged shells. Keep upstream
++        // database polling as a fallback and to obtain the full toast action XML.
 +        let token = l.NotificationChanged(&windows::Foundation::TypedEventHandler::new(
 +            move |_, args: windows::core::Ref<UserNotificationChangedEventArgs>| {
 +                if let Some(a) = args.as_ref() {
@@ -138,14 +129,14 @@ index bd59ca5..f84c232 100644
          // Since when it cannot be read, and when to ask Windows instead.
          let (mut late, mut asks): (Option<Instant>, _) = (None, Asks::default());
          let mut seen: Option<HashSet<u32>> = None;
-@@ -229,24 +258,72 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
+@@ -209,18 +238,65 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
          let mut gone: HashSet<u32> = HashSet::new();
-         let (mut looks, mut before) = (Looks::default(), Instant::now());
+         let mut looks = Looks::default();
          loop {
 -            // The change event only works for packaged apps, so see whether something was written. Now and then look
 -            // anyway: some run out.
--            match rx.recv_timeout(if looks.quiet() { IDLE.saturating_sub(before.elapsed()) } else { TURN }) {
-+            let wait = if retry { Duration::from_millis(90) } else if looks.quiet() { IDLE.saturating_sub(before.elapsed()) } else { TURN };
+-            match rx.recv_timeout(TURN) {
++            let wait = if retry { Duration::from_millis(90) } else { TURN };
 +            let mut arrival = None;
 +
 +            let command = rx.recv_timeout(wait);
@@ -209,15 +200,7 @@ index bd59ca5..f84c232 100644
                          gone.insert(n.id);
                      }
                      looks.again();
-                 }
-                 Ok(Cmd::Look) => looks.again(),
--                Ok(Cmd::Changed) | Err(RecvTimeoutError::Timeout) => {}
-+                Ok(Cmd::Changed) => { retry = true; }
-+                Err(RecvTimeoutError::Timeout) => {}
-                 Ok(Cmd::Stop) | Err(_) => break,
-             }
-             if before.elapsed() >= IDLE {
-@@ -262,6 +339,7 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
+@@ -238,6 +314,7 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
                  // It can be taken back at any time. No answer is not a no.
                  if access.is_ok() && !std::mem::replace(&mut denied, true) {
                      last.clear();
@@ -225,7 +208,7 @@ index bd59ca5..f84c232 100644
                      seen = None;
                      post(Event::Denied);
                  }
-@@ -274,6 +352,10 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
+@@ -250,6 +327,10 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
                      (v.iter().map(|n| n.id).collect(), v)
                  }
                  // Windows may be busy with it.
@@ -236,7 +219,7 @@ index bd59ca5..f84c232 100644
                  None if late.get_or_insert_with(Instant::now).elapsed() < 5 * TURN => {
                      looks.again();
                      continue;
-@@ -300,6 +382,19 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
+@@ -276,6 +357,19 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
                  }
              };
              still_gone(&mut gone, &ids);
@@ -256,7 +239,7 @@ index bd59ca5..f84c232 100644
              now.retain(|n| !n.title.is_empty() || !n.body.is_empty());
              // Leave out the ones the user got rid of, so a closed panel stays cleared.
              now.retain(|n| !gone.contains(&n.id));
-@@ -309,7 +404,8 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
+@@ -285,7 +379,8 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
              let mut new: Vec<_> = seen.as_ref().map_or(vec![], |s| ids.difference(s).copied().collect());
              for n in &now {
                  use smooth_core::toast::comms::Kind;
@@ -266,7 +249,7 @@ index bd59ca5..f84c232 100644
                      old.id == n.id && old.aumid == n.aumid && old.card.as_ref().is_some_and(|c| c.kind == Kind::Incoming)
                  ) {
                      new.push(n.id);
-@@ -322,10 +418,36 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
+@@ -298,10 +393,36 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
                  post(Event::All(now, new));
              }
          }
@@ -303,7 +286,7 @@ index bd59ca5..f84c232 100644
  #[cfg(test)]
  mod tests {
      use super::*;
-@@ -366,6 +488,23 @@ mod tests {
+@@ -342,6 +463,23 @@ mod tests {
          assert_eq!(rx.try_recv().unwrap(), ("Some.App".to_string(), "action=open&chat=7".to_string()));
      }
      #[test]
@@ -507,10 +490,10 @@ index 0000000..422ad18
 +    });
 +}
 diff --git a/crates/shell/src/acts.rs b/crates/shell/src/acts.rs
-index 57b9421..e48f053 100644
+index 11f71b4..59b8b55 100644
 --- a/crates/shell/src/acts.rs
 +++ b/crates/shell/src/acts.rs
-@@ -405,6 +405,9 @@ impl App {
+@@ -429,6 +429,9 @@ impl App {
                  let home = self.st.toast.as_ref().is_some_and(|t| t.note.id == id && t.to == To::Timer(true));
                  self.dismiss(id);
                  match note {
@@ -519,10 +502,10 @@ index 57b9421..e48f053 100644
 +                    }
                      _ if home => self.open(What::Home, Some(at.monitor), None),
                      Some(notify::Note { click: Some(Click::Open(l)), .. }) => self.act(Act::Url(l), at),
-                     Some(notify::Note { click: Some(Click::Tell(words)), aumid, app, .. }) if !aumid.is_empty() => self.hand_over(aumid, &app, words),
-@@ -866,8 +869,9 @@ impl App {
-         let Some(card) = &t.note.card else { return };
-         let target = card.link(action).map(String::from);
+                     Some(notify::Note { click: Some(c @ Click::Tell(_)), aumid, app, .. }) if !aumid.is_empty() => self.hand_over(aumid, &app, c),
+@@ -929,8 +932,9 @@ impl App {
+             }
+         }
          let sender = self.st.sender(&t.note);
 -        let window = self.st.wins.iter().find(|w| self.st.owner.get(&w.hwnd) == Some(&sender)
 -            || (!w.aumid.is_empty() && w.aumid == t.note.aumid)).map(|w| w.hwnd);
@@ -533,19 +516,19 @@ index 57b9421..e48f053 100644
          self.close(false);
          // Private callbacks and inline reply inputs belong to the sender. Hand off
 diff --git a/crates/shell/src/app.rs b/crates/shell/src/app.rs
-index f3b7806..f725a2a 100644
+index 06989c3..8e007a3 100644
 --- a/crates/shell/src/app.rs
 +++ b/crates/shell/src/app.rs
-@@ -14,7 +14,7 @@ use smooth_compose::{Bitmap, Gfx};
- use smooth_core::agents::{Agent, Maker, Phase};
+@@ -15,7 +15,7 @@ use smooth_core::agents::{Agent, Maker, Phase};
+ use smooth_core::blink::{Blinks, REST};
  use smooth_core::color::Color;
  use smooth_core::config::{
 -    Agents, AppsAs, AppsOn, Backing, Config, Corner, DiskShows, Edge, Glass, GpuShows, Hide, Island, MotionSpeed, MotionStyle, Scrolling, Showing, Shows, StartButton, Symbol, TellOn, Theme, Tile,
 +    Agents, AppsAs, AppsOn, Backing, Config, DiskShows, Edge, Glass, GpuShows, Hide, Island, MotionSpeed, MotionStyle, Scrolling, Showing, Shows, StartButton, Symbol, TellOn, Theme, Tile,
  };
  use smooth_core::edit::TextBox;
- use smooth_core::i18n::tr;
-@@ -1752,6 +1752,19 @@ impl App {
+ use smooth_core::i18n::{comma, pair, tr};
+@@ -1780,6 +1780,19 @@ impl App {
                  }
              }
              Msg::Windows(wins::Change::Moved) => self.after(Tick::Look, 60),
@@ -565,7 +548,7 @@ index f3b7806..f725a2a 100644
              Msg::Windows(wins::Change::Banner) => {
                  self.to.notes(notify::Cmd::Look);
                  if self.banner.shown(Instant::now()) {
-@@ -2624,7 +2637,7 @@ impl App {
+@@ -2693,7 +2706,7 @@ impl App {
          let song = st.music().is_some() && st.song_until.is_some_and(|t| t > now);
          let typing = st.keyboard_until.is_some_and(|t| t > now);
          let level = [st.volume_until, st.light.map(|l| l.1)].into_iter().flatten().any(|t| t > now);
@@ -574,7 +557,7 @@ index f3b7806..f725a2a 100644
          let told = st.tells(monitor) && (code || toast);
          level || (!full || st.cfg.alerts.over_full) && told || !full && (shot || song || typing)
      }
-@@ -3039,7 +3052,7 @@ impl App {
+@@ -3117,7 +3130,7 @@ impl App {
                      self.banner.told(Instant::now());
                  }
                  // Even from an app that is muted. The banner may be a moment behind.
@@ -583,7 +566,7 @@ index f3b7806..f725a2a 100644
                      self.banner.asked(Instant::now());
                  }
                  // Pictures of people go when their messages do.
-@@ -3079,7 +3092,7 @@ impl App {
+@@ -3157,7 +3170,7 @@ impl App {
              self.st.toast.as_mut().unwrap().note.tray = n.tray.clone();
          }
          self.said = (text, Instant::now());
@@ -592,7 +575,7 @@ index f3b7806..f725a2a 100644
              return;
          }
          // Agents are told about by `agents`, which knows the thread. OpenCode has more to say than it writes down.
-@@ -3088,7 +3101,7 @@ impl App {
+@@ -3166,7 +3179,7 @@ impl App {
          }
          let secs = Duration::from_secs(self.st.cfg.alerts.seconds as u64);
          let call = n.card.as_ref().is_some_and(|c| c.kind != smooth_core::toast::comms::Kind::Message);
@@ -601,7 +584,7 @@ index f3b7806..f725a2a 100644
              if let Some(d) = smooth_core::codes::find(&format!("{}\n{}", n.title, n.body)) {
                  let from = if n.title.is_empty() { n.app.clone() } else { n.title.clone() };
                  self.keep(StashKind::Code { code: d.clone(), from: from.clone() });
-@@ -3102,8 +3115,14 @@ impl App {
+@@ -3180,8 +3193,14 @@ impl App {
              }
          }
          if self.st.cfg.alerts.in_pill && !self.quiet() {
@@ -618,10 +601,10 @@ index f3b7806..f725a2a 100644
          }
      }
 diff --git a/crates/shell/src/state.rs b/crates/shell/src/state.rs
-index 48dfea2..55c6b22 100644
+index fa3560d..9d6673b 100644
 --- a/crates/shell/src/state.rs
 +++ b/crates/shell/src/state.rs
-@@ -675,6 +675,7 @@ pub struct State {
+@@ -701,6 +701,7 @@ pub struct State {
      pub top: Vec<os::stats::Process>,
  
      pub notes: Vec<os::notify::Note>,
@@ -629,7 +612,7 @@ index 48dfea2..55c6b22 100644
      pub notes_denied: bool,
      /// The sender whose notifications are all listed.
      pub unfolded: Option<String>,
-@@ -893,6 +894,7 @@ impl State {
+@@ -924,6 +925,7 @@ impl State {
              adapters: vec![],
              top: vec![],
              notes: vec![],
@@ -637,7 +620,7 @@ index 48dfea2..55c6b22 100644
              notes_denied: false,
              unfolded: None,
              toast: None,
-@@ -1271,9 +1273,12 @@ impl State {
+@@ -1339,9 +1341,12 @@ impl State {
          self.told_on.is_none_or(|m| m == monitor)
      }
      /// The corner of that screen that has a card for the newest notification now.
@@ -651,7 +634,7 @@ index 48dfea2..55c6b22 100644
      }
      /// What the pill of that screen shows.
      pub fn pill(&self, monitor: isize) -> Pill {
-@@ -1293,7 +1298,7 @@ impl State {
+@@ -1361,7 +1366,7 @@ impl State {
      /// What it shows when that moment is over.
      pub fn pill_below(&self, monitor: isize) -> Pill {
          let now = Instant::now();

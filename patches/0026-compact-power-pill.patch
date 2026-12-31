@@ -1,5 +1,473 @@
+diff --git a/crates/core/src/lang/ar.txt b/crates/core/src/lang/ar.txt
+index f7e4041..02420cb 100644
+--- a/crates/core/src/lang/ar.txt
++++ b/crates/core/src/lang/ar.txt
+@@ -195,6 +195,7 @@ Lock = قفل
+ Sleep = سكون
+ Hibernate = إسبات
+ Sign out = تسجيل الخروج
++Close all apps and end your session = إغلاق كل التطبيقات وإنهاء الجلسة
+ Restart = إعادة التشغيل
+ Shut down = إيقاف التشغيل
+ Unpin = إلغاء التثبيت
+diff --git a/crates/core/src/lang/bg.txt b/crates/core/src/lang/bg.txt
+index 70a087d..3be30e8 100644
+--- a/crates/core/src/lang/bg.txt
++++ b/crates/core/src/lang/bg.txt
+@@ -193,6 +193,7 @@ Lock = Заключване
+ Sleep = Заспиване
+ Hibernate = Хибернация
+ Sign out = Излизане
++Close all apps and end your session = Затваряне на приложенията и край на сесията
+ Restart = Рестартиране
+ Shut down = Изключване
+ Unpin = Откачане
+diff --git a/crates/core/src/lang/bn.txt b/crates/core/src/lang/bn.txt
+index 585b56f..99b13f7 100644
+--- a/crates/core/src/lang/bn.txt
++++ b/crates/core/src/lang/bn.txt
+@@ -189,6 +189,7 @@ Lock = লক করো
+ Sleep = স্লিপ
+ Hibernate = হাইবারনেট
+ Sign out = সাইন আউট
++Close all apps and end your session = সব অ্যাপ বন্ধ করে সেশন শেষ করুন
+ Restart = রিস্টার্ট
+ Shut down = শাট ডাউন
+ Unpin = আনপিন করো
+diff --git a/crates/core/src/lang/ca.txt b/crates/core/src/lang/ca.txt
+index cc93018..9788552 100644
+--- a/crates/core/src/lang/ca.txt
++++ b/crates/core/src/lang/ca.txt
+@@ -194,6 +194,7 @@ Lock = Bloqueja
+ Sleep = Suspèn
+ Hibernate = Hiberna
+ Sign out = Tanca la sessió
++Close all apps and end your session = Tanca totes les aplicacions i finalitza la sessió
+ Restart = Reinicia
+ Shut down = Apaga
+ Unpin = Desancora
+diff --git a/crates/core/src/lang/cs.txt b/crates/core/src/lang/cs.txt
+index 054c3a2..434dc83 100644
+--- a/crates/core/src/lang/cs.txt
++++ b/crates/core/src/lang/cs.txt
+@@ -186,6 +186,7 @@ Lock = Zamknout
+ Sleep = Uspat
+ Hibernate = Hibernovat
+ Sign out = Odhlásit se
++Close all apps and end your session = Zavřít všechny aplikace a ukončit relaci
+ Restart = Restartovat
+ Shut down = Vypnout
+ Unpin = Odepnout
+diff --git a/crates/core/src/lang/da.txt b/crates/core/src/lang/da.txt
+index c9fccba..2d1ce97 100644
+--- a/crates/core/src/lang/da.txt
++++ b/crates/core/src/lang/da.txt
+@@ -190,6 +190,7 @@ Lock = Lås
+ Sleep = Slumre
+ Hibernate = Dvale
+ Sign out = Log af
++Close all apps and end your session = Luk alle apps, og log af
+ Restart = Genstart
+ Shut down = Luk computeren
+ Unpin = Frigør
+diff --git a/crates/core/src/lang/de.txt b/crates/core/src/lang/de.txt
+index 3c9acbe..16e5ecd 100644
+--- a/crates/core/src/lang/de.txt
++++ b/crates/core/src/lang/de.txt
+@@ -186,6 +186,7 @@ Lock = Sperren
+ Sleep = Energiesparen
+ Hibernate = Ruhezustand
+ Sign out = Abmelden
++Close all apps and end your session = Alle Apps schließen und abmelden
+ Restart = Neu starten
+ Shut down = Herunterfahren
+ Unpin = Lösen
+diff --git a/crates/core/src/lang/el.txt b/crates/core/src/lang/el.txt
+index 0f113e8..ab78072 100644
+--- a/crates/core/src/lang/el.txt
++++ b/crates/core/src/lang/el.txt
+@@ -190,6 +190,7 @@ Lock = Κλείδωμα
+ Sleep = Αναστολή
+ Hibernate = Αδρανοποίηση
+ Sign out = Αποσύνδεση
++Close all apps and end your session = Κλείσιμο όλων των εφαρμογών και αποσύνδεση
+ Restart = Επανεκκίνηση
+ Shut down = Τερματισμός
+ Unpin = Ξεκαρφίτσωμα
+diff --git a/crates/core/src/lang/es.txt b/crates/core/src/lang/es.txt
+index 08e41f3..2445926 100644
+--- a/crates/core/src/lang/es.txt
++++ b/crates/core/src/lang/es.txt
+@@ -193,6 +193,7 @@ Lock = Bloquear
+ Sleep = Suspender
+ Hibernate = Hibernar
+ Sign out = Cerrar sesión
++Close all apps and end your session = Cerrar todas las aplicaciones y la sesión
+ Restart = Reiniciar
+ Shut down = Apagar
+ Unpin = Desanclar
+diff --git a/crates/core/src/lang/et.txt b/crates/core/src/lang/et.txt
+index 3e8f3b0..79ddb05 100644
+--- a/crates/core/src/lang/et.txt
++++ b/crates/core/src/lang/et.txt
+@@ -190,6 +190,7 @@ Lock = Lukusta
+ Sleep = Unerežiim
+ Hibernate = Talveuni
+ Sign out = Logi välja
++Close all apps and end your session = Sule kõik rakendused ja logi välja
+ Restart = Taaskäivita
+ Shut down = Lülita välja
+ Unpin = Vabasta
+diff --git a/crates/core/src/lang/fa.txt b/crates/core/src/lang/fa.txt
+index 8af902b..ce0b818 100644
+--- a/crates/core/src/lang/fa.txt
++++ b/crates/core/src/lang/fa.txt
+@@ -195,6 +195,7 @@ Lock = قفل
+ Sleep = خواب
+ Hibernate = خواب زمستانی
+ Sign out = خروج از حساب
++Close all apps and end your session = بستن همه برنامه‌ها و پایان نشست
+ Restart = راه‌اندازی مجدد
+ Shut down = خاموش کردن
+ Unpin = برداشتن پین
+diff --git a/crates/core/src/lang/fi.txt b/crates/core/src/lang/fi.txt
+index 734d5be..7feb1a8 100644
+--- a/crates/core/src/lang/fi.txt
++++ b/crates/core/src/lang/fi.txt
+@@ -191,6 +191,7 @@ Lock = Lukitse
+ Sleep = Lepotila
+ Hibernate = Horrostila
+ Sign out = Kirjaudu ulos
++Close all apps and end your session = Sulje kaikki sovellukset ja kirjaudu ulos
+ Restart = Käynnistä uudelleen
+ Shut down = Sammuta
+ Unpin = Irrota
+diff --git a/crates/core/src/lang/fr.txt b/crates/core/src/lang/fr.txt
+index 736dec2..fc27f12 100644
+--- a/crates/core/src/lang/fr.txt
++++ b/crates/core/src/lang/fr.txt
+@@ -192,6 +192,7 @@ Lock = Verrouiller
+ Sleep = Mettre en veille
+ Hibernate = Mettre en veille prolongée
+ Sign out = Se déconnecter
++Close all apps and end your session = Fermer les applications et la session
+ Restart = Redémarrer
+ Shut down = Arrêter
+ Unpin = Désépingler
+diff --git a/crates/core/src/lang/hi.txt b/crates/core/src/lang/hi.txt
+index e75314d..7eaf2ef 100644
+--- a/crates/core/src/lang/hi.txt
++++ b/crates/core/src/lang/hi.txt
+@@ -186,6 +186,7 @@ Lock = लॉक करें
+ Sleep = स्लीप
+ Hibernate = हाइबरनेट
+ Sign out = साइन आउट करें
++Close all apps and end your session = सभी ऐप बंद करें और सत्र समाप्त करें
+ Restart = रीस्टार्ट करें
+ Shut down = शट डाउन करें
+ Unpin = अनपिन करें
+diff --git a/crates/core/src/lang/hr.txt b/crates/core/src/lang/hr.txt
+index 233222f..8b0bce4 100644
+--- a/crates/core/src/lang/hr.txt
++++ b/crates/core/src/lang/hr.txt
+@@ -193,6 +193,7 @@ Lock = Zaključaj
+ Sleep = Mirovanje
+ Hibernate = Hibernacija
+ Sign out = Odjava
++Close all apps and end your session = Zatvori sve aplikacije i odjavi se
+ Restart = Ponovno pokreni
+ Shut down = Isključi
+ Unpin = Otkvači
+diff --git a/crates/core/src/lang/hu.txt b/crates/core/src/lang/hu.txt
+index 12066b8..d040214 100644
+--- a/crates/core/src/lang/hu.txt
++++ b/crates/core/src/lang/hu.txt
+@@ -187,6 +187,7 @@ Lock = Zárolás
+ Sleep = Alvó állapot
+ Hibernate = Hibernálás
+ Sign out = Kijelentkezés
++Close all apps and end your session = Minden alkalmazás bezárása és kijelentkezés
+ Restart = Újraindítás
+ Shut down = Leállítás
+ Unpin = Leválasztás
+diff --git a/crates/core/src/lang/id.txt b/crates/core/src/lang/id.txt
+index 4683487..983b4cf 100644
+--- a/crates/core/src/lang/id.txt
++++ b/crates/core/src/lang/id.txt
+@@ -189,6 +189,7 @@ Lock = Kunci
+ Sleep = Tidur
+ Hibernate = Hibernasi
+ Sign out = Keluar akun
++Close all apps and end your session = Tutup semua aplikasi dan akhiri sesi
+ Restart = Mulai ulang
+ Shut down = Matikan
+ Unpin = Lepas sematan
+diff --git a/crates/core/src/lang/it.txt b/crates/core/src/lang/it.txt
+index d98261d..2f6be61 100644
+--- a/crates/core/src/lang/it.txt
++++ b/crates/core/src/lang/it.txt
+@@ -185,6 +185,7 @@ Lock = Blocca
+ Sleep = Sospendi
+ Hibernate = Ibernazione
+ Sign out = Disconnetti
++Close all apps and end your session = Chiudi tutte le app e termina la sessione
+ Restart = Riavvia
+ Shut down = Arresta il sistema
+ Unpin = Sgancia
+diff --git a/crates/core/src/lang/ja.txt b/crates/core/src/lang/ja.txt
+index 6ab7962..2105967 100644
+--- a/crates/core/src/lang/ja.txt
++++ b/crates/core/src/lang/ja.txt
+@@ -189,6 +189,7 @@ Lock = ロック
+ Sleep = スリープ
+ Hibernate = 休止状態
+ Sign out = サインアウト
++Close all apps and end your session = すべてのアプリを閉じてサインアウトします
+ Restart = 再起動
+ Shut down = シャットダウン
+ Unpin = ピン留めを外す
+diff --git a/crates/core/src/lang/kk.txt b/crates/core/src/lang/kk.txt
+index 26ba3d6..05bb79a 100644
+--- a/crates/core/src/lang/kk.txt
++++ b/crates/core/src/lang/kk.txt
+@@ -191,6 +191,7 @@ Lock = Құлыптау
+ Sleep = Ұйқы режимі
+ Hibernate = Гибернация
+ Sign out = Жүйеден шығу
++Close all apps and end your session = Барлық қолданбаларды жауып, жүйеден шығу
+ Restart = Қайта іске қосу
+ Shut down = Өшіру
+ Unpin = Босату
+diff --git a/crates/core/src/lang/ko.txt b/crates/core/src/lang/ko.txt
+index 46702d3..99b7366 100644
+--- a/crates/core/src/lang/ko.txt
++++ b/crates/core/src/lang/ko.txt
+@@ -188,6 +188,7 @@ Lock = 잠금
+ Sleep = 절전
+ Hibernate = 최대 절전 모드
+ Sign out = 로그아웃
++Close all apps and end your session = 모든 앱을 닫고 로그아웃합니다
+ Restart = 다시 시작
+ Shut down = 시스템 종료
+ Unpin = 고정 해제
+diff --git a/crates/core/src/lang/lt.txt b/crates/core/src/lang/lt.txt
+index 549d2fb..73b73e9 100644
+--- a/crates/core/src/lang/lt.txt
++++ b/crates/core/src/lang/lt.txt
+@@ -192,6 +192,7 @@ Lock = Užrakinti
+ Sleep = Miego režimas
+ Hibernate = Hibernavimas
+ Sign out = Atsijungti
++Close all apps and end your session = Uždaryti visas programas ir atsijungti
+ Restart = Paleisti iš naujo
+ Shut down = Išjungti
+ Unpin = Atsegti
+diff --git a/crates/core/src/lang/lv.txt b/crates/core/src/lang/lv.txt
+index db77743..6a37d60 100644
+--- a/crates/core/src/lang/lv.txt
++++ b/crates/core/src/lang/lv.txt
+@@ -192,6 +192,7 @@ Lock = Bloķēt
+ Sleep = Miega režīms
+ Hibernate = Hibernācija
+ Sign out = Izrakstīties
++Close all apps and end your session = Aizvērt visas programmas un izrakstīties
+ Restart = Restartēt
+ Shut down = Izslēgt
+ Unpin = Atspraust
+diff --git a/crates/core/src/lang/nb.txt b/crates/core/src/lang/nb.txt
+index c8b66ba..5b74b25 100644
+--- a/crates/core/src/lang/nb.txt
++++ b/crates/core/src/lang/nb.txt
+@@ -191,6 +191,7 @@ Lock = Lås
+ Sleep = Hvilemodus
+ Hibernate = Dvalemodus
+ Sign out = Logg av
++Close all apps and end your session = Lukk alle apper og logg av
+ Restart = Start på nytt
+ Shut down = Slå av
+ Unpin = Løsne
+diff --git a/crates/core/src/lang/nl.txt b/crates/core/src/lang/nl.txt
+index 993dddf..f02af3f 100644
+--- a/crates/core/src/lang/nl.txt
++++ b/crates/core/src/lang/nl.txt
+@@ -191,6 +191,7 @@ Lock = Vergrendelen
+ Sleep = Slaapstand
+ Hibernate = Sluimerstand
+ Sign out = Afmelden
++Close all apps and end your session = Alle apps sluiten en afmelden
+ Restart = Opnieuw opstarten
+ Shut down = Uitschakelen
+ Unpin = Losmaken
+diff --git a/crates/core/src/lang/pl.txt b/crates/core/src/lang/pl.txt
+index fae790f..d36f0da 100644
+--- a/crates/core/src/lang/pl.txt
++++ b/crates/core/src/lang/pl.txt
+@@ -185,6 +185,7 @@ Lock = Zablokuj
+ Sleep = Uśpij
+ Hibernate = Hibernuj
+ Sign out = Wyloguj
++Close all apps and end your session = Zamknij wszystkie aplikacje i wyloguj się
+ Restart = Uruchom ponownie
+ Shut down = Zamknij system
+ Unpin = Odepnij
+diff --git a/crates/core/src/lang/pt.txt b/crates/core/src/lang/pt.txt
+index 6c693f2..616d2fb 100644
+--- a/crates/core/src/lang/pt.txt
++++ b/crates/core/src/lang/pt.txt
+@@ -190,6 +190,7 @@ Lock = Bloquear
+ Sleep = Suspender
+ Hibernate = Hibernar
+ Sign out = Sair da conta
++Close all apps and end your session = Fechar todos os aplicativos e sair da sessão
+ Restart = Reiniciar
+ Shut down = Desligar
+ Unpin = Desafixar
+diff --git a/crates/core/src/lang/ro.txt b/crates/core/src/lang/ro.txt
+index b47eea8..bf85a60 100644
+--- a/crates/core/src/lang/ro.txt
++++ b/crates/core/src/lang/ro.txt
+@@ -188,6 +188,7 @@ Lock = Blochează
+ Sleep = Repaus
+ Hibernate = Hibernare
+ Sign out = Deconectează-te
++Close all apps and end your session = Închide toate aplicațiile și încheie sesiunea
+ Restart = Repornește
+ Shut down = Închide computerul
+ Unpin = Anulează fixarea
+diff --git a/crates/core/src/lang/ru.txt b/crates/core/src/lang/ru.txt
+index 0386216..81ccd88 100644
+--- a/crates/core/src/lang/ru.txt
++++ b/crates/core/src/lang/ru.txt
+@@ -187,6 +187,7 @@ Lock = Заблокировать
+ Sleep = Спящий режим
+ Hibernate = Гибернация
+ Sign out = Выйти из системы
++Close all apps and end your session = Закрыть все приложения и выйти из системы
+ Restart = Перезагрузить
+ Shut down = Завершить работу
+ Unpin = Открепить
+diff --git a/crates/core/src/lang/sk.txt b/crates/core/src/lang/sk.txt
+index 35bb78c..31dff76 100644
+--- a/crates/core/src/lang/sk.txt
++++ b/crates/core/src/lang/sk.txt
+@@ -192,6 +192,7 @@ Lock = Zamknúť
+ Sleep = Uspať
+ Hibernate = Uviesť do dlhodobého spánku
+ Sign out = Odhlásiť sa
++Close all apps and end your session = Zavrieť všetky aplikácie a odhlásiť sa
+ Restart = Reštartovať
+ Shut down = Vypnúť
+ Unpin = Odopnúť
+diff --git a/crates/core/src/lang/sl.txt b/crates/core/src/lang/sl.txt
+index d235936..826b59e 100644
+--- a/crates/core/src/lang/sl.txt
++++ b/crates/core/src/lang/sl.txt
+@@ -192,6 +192,7 @@ Lock = Zakleni
+ Sleep = Spanje
+ Hibernate = Mirovanje
+ Sign out = Odjava
++Close all apps and end your session = Zapri vse aplikacije in se odjavi
+ Restart = Znova zaženi
+ Shut down = Zaustavitev
+ Unpin = Odpni
+diff --git a/crates/core/src/lang/sr.txt b/crates/core/src/lang/sr.txt
+index eac62fe..bd79782 100644
+--- a/crates/core/src/lang/sr.txt
++++ b/crates/core/src/lang/sr.txt
+@@ -193,6 +193,7 @@ Lock = Zaključaj
+ Sleep = Spavanje
+ Hibernate = Hibernacija
+ Sign out = Odjavi se
++Close all apps and end your session = Zatvori sve aplikacije i odjavi se
+ Restart = Ponovo pokreni
+ Shut down = Isključi
+ Unpin = Otkači
+diff --git a/crates/core/src/lang/sv.txt b/crates/core/src/lang/sv.txt
+index 6a78541..754328b 100644
+--- a/crates/core/src/lang/sv.txt
++++ b/crates/core/src/lang/sv.txt
+@@ -190,6 +190,7 @@ Lock = Lås
+ Sleep = Strömsparläge
+ Hibernate = Viloläge
+ Sign out = Logga ut
++Close all apps and end your session = Stäng alla appar och logga ut
+ Restart = Starta om
+ Shut down = Stäng av
+ Unpin = Lossa
+diff --git a/crates/core/src/lang/th.txt b/crates/core/src/lang/th.txt
+index 120eb50..835a7a4 100644
+--- a/crates/core/src/lang/th.txt
++++ b/crates/core/src/lang/th.txt
+@@ -191,6 +191,7 @@ Lock = ล็อก
+ Sleep = พักเครื่อง
+ Hibernate = ไฮเบอร์เนต
+ Sign out = ออกจากระบบ
++Close all apps and end your session = ปิดแอปทั้งหมดและออกจากระบบ
+ Restart = รีสตาร์ท
+ Shut down = ปิดเครื่อง
+ Unpin = ถอนหมุด
+diff --git a/crates/core/src/lang/tr.txt b/crates/core/src/lang/tr.txt
+index a3deea6..a8928c8 100644
+--- a/crates/core/src/lang/tr.txt
++++ b/crates/core/src/lang/tr.txt
+@@ -190,6 +190,7 @@ Lock = Kilitle
+ Sleep = Uyku
+ Hibernate = Hazırda beklet
+ Sign out = Oturumu kapat
++Close all apps and end your session = Tüm uygulamaları kapat ve oturumu sonlandır
+ Restart = Yeniden başlat
+ Shut down = Bilgisayarı kapat
+ Unpin = Sabitlemeyi kaldır
+diff --git a/crates/core/src/lang/uk.txt b/crates/core/src/lang/uk.txt
+index c623b72..d69022c 100644
+--- a/crates/core/src/lang/uk.txt
++++ b/crates/core/src/lang/uk.txt
+@@ -191,6 +191,7 @@ Lock = Заблокувати
+ Sleep = Режим сну
+ Hibernate = Гібернація
+ Sign out = Вийти із системи
++Close all apps and end your session = Закрити всі програми та вийти із системи
+ Restart = Перезавантажити
+ Shut down = Завершити роботу
+ Unpin = Відкріпити
+diff --git a/crates/core/src/lang/vi.txt b/crates/core/src/lang/vi.txt
+index e32986d..b8999e0 100644
+--- a/crates/core/src/lang/vi.txt
++++ b/crates/core/src/lang/vi.txt
+@@ -191,6 +191,7 @@ Lock = Khóa
+ Sleep = Ngủ
+ Hibernate = Ngủ đông
+ Sign out = Đăng xuất
++Close all apps and end your session = Đóng mọi ứng dụng và đăng xuất
+ Restart = Khởi động lại
+ Shut down = Tắt máy
+ Unpin = Bỏ ghim
+diff --git a/crates/core/src/lang/zh-cn.txt b/crates/core/src/lang/zh-cn.txt
+index b8bf8c7..432c829 100644
+--- a/crates/core/src/lang/zh-cn.txt
++++ b/crates/core/src/lang/zh-cn.txt
+@@ -189,6 +189,7 @@ Lock = 锁定
+ Sleep = 睡眠
+ Hibernate = 休眠
+ Sign out = 注销
++Close all apps and end your session = 关闭所有应用并注销
+ Restart = 重启
+ Shut down = 关机
+ Unpin = 取消固定
+diff --git a/crates/core/src/lang/zh-tw.txt b/crates/core/src/lang/zh-tw.txt
+index 6042afd..8a9db7e 100644
+--- a/crates/core/src/lang/zh-tw.txt
++++ b/crates/core/src/lang/zh-tw.txt
+@@ -189,6 +189,7 @@ Lock = 鎖定
+ Sleep = 睡眠
+ Hibernate = 休眠
+ Sign out = 登出
++Close all apps and end your session = 關閉所有應用程式並登出
+ Restart = 重新啟動
+ Shut down = 關機
+ Unpin = 取消保留
 diff --git a/crates/core/src/lib.rs b/crates/core/src/lib.rs
-index 782058a1..9cc68d48 100644
+index 0f6efba..6bfa783 100644
 --- a/crates/core/src/lib.rs
 +++ b/crates/core/src/lib.rs
 @@ -1,5 +1,6 @@
@@ -8,28 +476,28 @@ index 782058a1..9cc68d48 100644
 +pub mod power_pill;
  pub mod applist;
  pub mod banner;
- pub mod bluetooth;
+ pub mod blink;
 diff --git a/crates/core/src/power_pill.rs b/crates/core/src/power_pill.rs
 new file mode 100644
-index 00000000..5ed221f3
+index 0000000..1d0c5e0
 --- /dev/null
 +++ b/crates/core/src/power_pill.rs
-@@ -0,0 +1,126 @@
+@@ -0,0 +1,139 @@
 +//! A local deadline only. No Windows power request exists until it expires.
 +use std::time::{Duration, Instant};
 +
 +#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-+pub enum Button { ShutDown, Restart, Sleep, Cancel }
++pub enum Button { ShutDown, Restart, Sleep, SignOut, Cancel }
 +use Button::*;
 +
-+pub const ACTIONS: [Button; 3] = [ShutDown, Restart, Sleep];
++pub const ACTIONS: [Button; 4] = [ShutDown, Restart, Sleep, SignOut];
 +const WAIT: Duration = Duration::from_secs(3);
 +const FADE: Duration = Duration::from_millis(135);
 +
 +#[derive(Default)]
 +pub struct PowerPill {
 +    index: usize,
-+    transition: Option<(Instant, [f32; 3])>,
++    transition: Option<(Instant, [f32; ACTIONS.len()])>,
 +    pending: Option<(Button, bool, Instant)>,
 +}
 +
@@ -53,8 +521,8 @@ index 00000000..5ed221f3
 +        self.transition.is_some_and(|(at, _)| now.saturating_duration_since(at) < FADE)
 +    }
 +
-+    pub fn weights(&self, now: Instant) -> [f32; 3] {
-+        let mut result = [0.0; 3];
++    pub fn weights(&self, now: Instant) -> [f32; ACTIONS.len()] {
++        let mut result = [0.0; ACTIONS.len()];
 +        result[self.index] = 1.0;
 +        if let Some((at, from)) = self.transition {
 +            let t = (now.saturating_duration_since(at).as_secs_f32() / FADE.as_secs_f32()).min(1.0);
@@ -65,7 +533,7 @@ index 00000000..5ed221f3
 +    }
 +
 +    pub fn arm(&mut self, button: Button, shift: bool, now: Instant) {
-+        if matches!(button, Restart | ShutDown) && !self.pending() {
++        if matches!(button, Restart | ShutDown | SignOut) && !self.pending() {
 +            self.transition = None;
 +            self.pending = Some((button, shift, now + WAIT));
 +        }
@@ -92,8 +560,8 @@ index 00000000..5ed221f3
 +        let t = Instant::now();
 +        let mut p = PowerPill::default();
 +        assert_eq!(p.selected(), ShutDown);
-+        assert_eq!(p.adjacent(-1), Sleep);
-+        for b in [Restart, Sleep, ShutDown] {
++        assert_eq!(p.adjacent(-1), SignOut);
++        for b in [Restart, Sleep, SignOut, ShutDown] {
 +            assert_eq!(p.adjacent(1), b);
 +            assert!(p.select(b, t, false));
 +            assert_eq!(p.selected(), b);
@@ -112,7 +580,7 @@ index 00000000..5ed221f3
 +        assert!(midway[1] > 0.0 && midway[1] < 1.0);
 +        p.select(Sleep, next, true);
 +        assert_eq!(midway, p.weights(next));
-+        assert_eq!(p.weights(next + FADE), [0.0, 0.0, 1.0]);
++        assert_eq!(p.weights(next + FADE), [0.0, 0.0, 1.0, 0.0]);
 +        assert!(!p.animating(next + FADE));
 +    }
 +
@@ -131,6 +599,19 @@ index 00000000..5ed221f3
 +    }
 +
 +    #[test]
++    fn sign_out_waits_three_seconds_and_fires_once() {
++        let t = Instant::now();
++        let mut p = PowerPill::default();
++        p.select(SignOut, t, true);
++        assert_eq!(p.weights(t + FADE), [0.0, 0.0, 0.0, 1.0]);
++        p.arm(p.selected(), false, t);
++        assert_eq!(p.countdown(t), Some((SignOut, 3, 1.0)));
++        assert_eq!(p.finish(t + Duration::from_millis(2999)), None);
++        assert_eq!(p.finish(t + Duration::from_secs(3)), Some((SignOut, false)));
++        assert_eq!(p.finish(t + WAIT), None);
++    }
++
++    #[test]
 +    fn cancel_discards_the_deadline() {
 +        let t = Instant::now();
 +        let mut p = PowerPill::default();
@@ -142,7 +623,7 @@ index 00000000..5ed221f3
 +    }
 +}
 diff --git a/crates/platform/src/keys.rs b/crates/platform/src/keys.rs
-index aff36991..031832f8 100644
+index 176530f..60b6c64 100644
 --- a/crates/platform/src/keys.rs
 +++ b/crates/platform/src/keys.rs
 @@ -11,6 +11,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
@@ -153,7 +634,7 @@ index aff36991..031832f8 100644
      /// The Windows key on its own.
      Win,
      /// Win+1…9, counted from 0; with Shift: a new window.
-@@ -541,6 +542,17 @@ unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
+@@ -543,6 +544,17 @@ unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
                      }
                  }
                  let h = Held { win: held(VK_LWIN) || held(VK_RWIN), alt: held(VK_MENU), shift: held(VK_SHIFT), ctrl: held(VK_CONTROL) };
@@ -172,10 +653,10 @@ index aff36991..031832f8 100644
                  if language > 0 && may_change_language(vk, down, h, language > 1) {
                      STATE.with_borrow(|(_, post)| post.iter().for_each(|p| p(Key::Language)));
 diff --git a/crates/shell/src/acts.rs b/crates/shell/src/acts.rs
-index e48f053c..edfb0e51 100644
+index 59b8b55..45d34c5 100644
 --- a/crates/shell/src/acts.rs
 +++ b/crates/shell/src/acts.rs
-@@ -474,9 +474,13 @@ impl App {
+@@ -499,9 +499,13 @@ impl App {
                  }
              }
  
@@ -191,7 +672,7 @@ index e48f053c..edfb0e51 100644
                  self.close(false);
                  self.save_now();
                  match s {
-@@ -484,8 +488,7 @@ impl App {
+@@ -509,8 +513,7 @@ impl App {
                      Session::Sleep => util::session::sleep(),
                      Session::Hibernate => util::session::hibernate(),
                      Session::SignOut => util::session::sign_out(),
@@ -201,7 +682,7 @@ index e48f053c..edfb0e51 100644
                  }
              }
  
-@@ -857,6 +860,68 @@ impl App {
+@@ -910,6 +913,69 @@ impl App {
              }
          });
      }
@@ -231,7 +712,7 @@ index e48f053c..edfb0e51 100644
 +        match button {
 +            Cancel => self.close(true),
 +            Sleep => self.act(Act::Session(Session::Sleep), self.keyboard()),
-+            Restart | ShutDown => {
++            Restart | ShutDown | SignOut => {
 +                self.st.power_pill.arm(button, win::held(VK_SHIFT), Instant::now());
 +                self.later(Tick::PowerPill, 16);
 +            }
@@ -260,6 +741,7 @@ index e48f053c..edfb0e51 100644
 +            match button {
 +                smooth_core::power_pill::Button::Restart => util::session::restart(shift),
 +                smooth_core::power_pill::Button::ShutDown => util::session::shut_down(),
++                smooth_core::power_pill::Button::SignOut => util::session::sign_out(),
 +                _ => {}
 +            }
 +        } else {
@@ -271,10 +753,10 @@ index e48f053c..edfb0e51 100644
          self.st.timer = Some(t);
          self.timer_changed();
 diff --git a/crates/shell/src/app.rs b/crates/shell/src/app.rs
-index f725a2a5..cd0d57d4 100644
+index 8e007a3..6969cda 100644
 --- a/crates/shell/src/app.rs
 +++ b/crates/shell/src/app.rs
-@@ -89,6 +89,7 @@ pub enum Tick {
+@@ -91,6 +91,7 @@ pub enum Tick {
      /// Put what was chosen where the user was writing.
      Paste,
      Snip,
@@ -282,7 +764,7 @@ index f725a2a5..cd0d57d4 100644
      /// The picture of a screenshot reaches the pill.
      Land,
      /// Does a banner that was put away have to come back?
-@@ -974,6 +975,7 @@ impl App {
+@@ -984,6 +985,7 @@ impl App {
                  self.shot_expires();
                  self.dirty |= topic::PILL | topic::NOTES;
              }
@@ -290,7 +772,7 @@ index f725a2a5..cd0d57d4 100644
              Tick::Snip => self.look_around(),
              Tick::Paste => self.go_on_pasting(),
              Tick::Land => self.land(),
-@@ -1183,6 +1185,10 @@ impl App {
+@@ -1203,6 +1205,10 @@ impl App {
                      return;
                  }
                  self.active = on;
@@ -301,7 +783,7 @@ index f725a2a5..cd0d57d4 100644
                  // Windows may handle the shortcut before our posted hotkey arrives.
                  if !on && !self.snipping && keys::since_snip() == Some(0) {
                      self.begin_snip();
-@@ -1272,6 +1278,7 @@ impl App {
+@@ -1291,6 +1297,7 @@ impl App {
                  self.refresh_power();
              }
              Ev::Visible(on) => {
@@ -309,7 +791,7 @@ index f725a2a5..cd0d57d4 100644
                  self.screen_time();
                  self.visible = on;
                  self.look_at_keyboard();
-@@ -2146,6 +2153,7 @@ impl App {
+@@ -2213,6 +2220,7 @@ impl App {
          self.after(Tick::Display, 2000);
      }
      pub fn start_over(&mut self) {
@@ -317,7 +799,7 @@ index f725a2a5..cd0d57d4 100644
          self.end_peek();
          (self.shown, self.hover, self.edge, self.pointer, self.focus, self.switch_cursor) = (Shown::default(), None, None, None, None, None);
          self.st.keys = None;
-@@ -2720,6 +2728,10 @@ impl App {
+@@ -2789,6 +2797,10 @@ impl App {
              win::capture(None);
              self.let_go();
          }
@@ -328,7 +810,7 @@ index f725a2a5..cd0d57d4 100644
          if what != What::Start {
              self.st.start_folder = None;
          }
-@@ -2900,6 +2912,7 @@ impl App {
+@@ -2970,6 +2982,7 @@ impl App {
      }
      /// Close what is open. `back`: return the keyboard to whoever had it.
      pub fn close(&mut self, back: bool) {
@@ -337,10 +819,10 @@ index f725a2a5..cd0d57d4 100644
          self.cancel(Tick::Snip);
          self.end_peek();
 diff --git a/crates/shell/src/input.rs b/crates/shell/src/input.rs
-index 00606fff..c0456bbe 100644
+index 4cc4536..cab842f 100644
 --- a/crates/shell/src/input.rs
 +++ b/crates/shell/src/input.rs
-@@ -153,7 +153,10 @@ impl App {
+@@ -154,7 +154,10 @@ impl App {
              Ev::Touch(h, t, x, y) => self.touch(h, t, x, y),
              // Somebody else may use it as well.
              Ev::Keyboard(h, at) if self.keyboard == Some(h) => self.make_room(h, at),
@@ -352,7 +834,7 @@ index 00606fff..c0456bbe 100644
              Ev::Char(c) => self.typed(c),
              Ev::Ime(ime) => self.ime(ime),
              _ => {}
-@@ -182,6 +185,7 @@ impl App {
+@@ -183,6 +186,7 @@ impl App {
      fn moved(&mut self, h: isize, sx: i32, sy: i32) {
          let Some(n) = self.index(h) else { return };
          let pos = (sx, sy);
@@ -360,7 +842,7 @@ index 00606fff..c0456bbe 100644
          self.last = pos;
          if self.switch_cursor.is_some() && pointer_moved(&mut self.switch_cursor, pos) && matches!(self.hover, Some((_, Slot::Sheet, _))) {
              // Re-evaluate hover if a synthetic move already cached the spot under the still cursor.
-@@ -198,6 +202,16 @@ impl App {
+@@ -199,6 +203,16 @@ impl App {
              Grab::None => {
                  self.point(n, Some((x, y)));
                  self.point_clip();
@@ -377,7 +859,7 @@ index 00606fff..c0456bbe 100644
              }
              Grab::Press { slot, place, x: px, y: py, take: Some(id), button: Button::Left, .. } => {
                  if (x - px).hypot(y - py) > TAKE_DRAG {
-@@ -1443,6 +1457,25 @@ impl App {
+@@ -1473,6 +1487,25 @@ impl App {
      fn key_down(&mut self, k: u16) {
          let k = VIRTUAL_KEY(k);
          self.key_used = false;
@@ -388,7 +870,7 @@ index 00606fff..c0456bbe 100644
 +                VK_ESCAPE => self.power_button(Button::Cancel),
 +                _ if self.st.power_pill.pending() => (),
 +                VK_LEFT | VK_RIGHT | VK_TAB => {
-+                    let back = k == VK_LEFT || k == VK_TAB && win::held(VK_SHIFT);
++                    let back = if k == VK_TAB { win::held(VK_SHIFT) } else { (k == VK_LEFT) != self.st.rtl };
 +                    self.select_power(self.st.power_pill.adjacent(if back { -1 } else { 1 }));
 +                }
 +                VK_RETURN | VK_SPACE => self.power_button(self.st.power_pill.selected()),
@@ -403,7 +885,7 @@ index 00606fff..c0456bbe 100644
          if matches!(self.grab, Grab::Start { .. }) {
              self.key_used = true;
              if k == VK_ESCAPE {
-@@ -1790,6 +1823,7 @@ impl App {
+@@ -1832,6 +1865,7 @@ impl App {
              }
          };
          match k {
@@ -412,7 +894,7 @@ index 00606fff..c0456bbe 100644
              Key::Win => toggle(self, What::Start, true),
              Key::System => {
 diff --git a/crates/shell/src/overlay.rs b/crates/shell/src/overlay.rs
-index a8389add..2b8c003d 100644
+index d01673b..4b538f5 100644
 --- a/crates/shell/src/overlay.rs
 +++ b/crates/shell/src/overlay.rs
 @@ -102,6 +102,7 @@ pub fn place_of(st: &State, sh: &Shared, ctx: Ctx, p: &Panel, apps: Option<Rect>
@@ -432,7 +914,7 @@ index a8389add..2b8c003d 100644
  }
  
  /// Room around the bar for its shadow, for magnified apps and for the light where the pointer calls it.
-@@ -749,8 +750,13 @@ impl Overlay {
+@@ -748,8 +749,13 @@ impl Overlay {
                  folder_icon = parent.and_then(|s| s.folder_icon(*id, self.scale));
              }
          }
@@ -459,10 +941,10 @@ index a8389add..2b8c003d 100644
                      // From one app to the next the pointer is waiting for the pictures.
                      let quick = s.what == p.what || matches!((&s.what, &p.what), (What::Windows(_), What::Windows(_)));
 diff --git a/crates/shell/src/state.rs b/crates/shell/src/state.rs
-index 55c6b221..bcc143c1 100644
+index 9d6673b..19136fb 100644
 --- a/crates/shell/src/state.rs
 +++ b/crates/shell/src/state.rs
-@@ -29,6 +29,8 @@ use std::time::{Duration, Instant};
+@@ -30,6 +30,8 @@ use std::time::{Duration, Instant};
  /// Something that can be shown in a piece of glass.
  #[derive(Clone, Debug, PartialEq)]
  pub enum What {
@@ -471,7 +953,7 @@ index 55c6b221..bcc143c1 100644
      Island(Island),
      Home,
      /// The music card of Home on its own.
-@@ -329,6 +331,7 @@ pub enum Act {
+@@ -341,6 +343,7 @@ pub enum Act {
      Slide(Slide),
      Result(usize),
      Session(Session),
@@ -479,7 +961,7 @@ index 55c6b221..bcc143c1 100644
      Wifi(bool),
      RefreshWifi,
      Bluetooth(bool),
-@@ -724,6 +727,7 @@ pub struct State {
+@@ -750,6 +753,7 @@ pub struct State {
      pub desks: os::desks::Desks,
      pub wallpapers: Vec<String>,
      pub recent: Vec<(String, String)>,
@@ -487,7 +969,7 @@ index 55c6b221..bcc143c1 100644
      pub timer: Option<Timer>,
  
      // The interface itself.
-@@ -929,6 +933,7 @@ impl State {
+@@ -960,6 +964,7 @@ impl State {
              desks: Default::default(),
              wallpapers: vec![],
              recent: vec![],
@@ -496,10 +978,10 @@ index 55c6b221..bcc143c1 100644
              tab: Tab::Stash,
              day: Date::of(now),
 diff --git a/crates/shell/src/surface.rs b/crates/shell/src/surface.rs
-index 260bcede..812c2bed 100644
+index 8b723c5..b440b8c 100644
 --- a/crates/shell/src/surface.rs
 +++ b/crates/shell/src/surface.rs
-@@ -593,7 +593,7 @@ impl Page {
+@@ -598,7 +598,7 @@ impl Page {
          let mut out = Out::default();
          self.chrome.paint(at.w, at.h, k, |p| {
              let mut ui = Ui::new(p, cx.st, cx.ctx);
@@ -508,7 +990,7 @@ index 260bcede..812c2bed 100644
                  // Sample only the cached desktop thumbnail under this island. No screen reads.
                  let image = cx.st.desktops.get(&cx.ctx.monitor);
                  let mut risk = 0.0_f32;
-@@ -1199,7 +1199,7 @@ impl Surface {
+@@ -1205,7 +1205,7 @@ impl Surface {
          if matches!(what, What::Menu(_) | What::StartFolder(_)) {
              glass.over()?;
          }
@@ -517,7 +999,7 @@ index 260bcede..812c2bed 100644
          glass.set_anchor(anchor.0, anchor.1)?;
          let mut s = Surface { what: what.clone(), key: views::key(cx.st, what, cx.ctx.monitor), swapped: false, page: Page::new(cx, &glass)?, glass, old: vec![], rect: r };
          s.glass.move_to(s.shape(cx, r), None)?;
-@@ -1291,7 +1291,7 @@ impl Surface {
+@@ -1297,7 +1297,7 @@ impl Surface {
      }
      /// Colours or sizes changed: start over, without a transition.
      pub fn redo(&mut self, cx: &Cx, style: &GlassStyle) -> Result<()> {
@@ -527,7 +1009,7 @@ index 260bcede..812c2bed 100644
              p.remove(&self.glass);
          }
 diff --git a/crates/shell/src/views/mod.rs b/crates/shell/src/views/mod.rs
-index 93830f28..12c3ce59 100644
+index 93830f2..12c3ce5 100644
 --- a/crates/shell/src/views/mod.rs
 +++ b/crates/shell/src/views/mod.rs
 @@ -6,6 +6,7 @@ pub mod marks;
@@ -602,10 +1084,10 @@ index 93830f28..12c3ce59 100644
          What::Player => home::draw_player(ui),
 diff --git a/crates/shell/src/views/shutdown.rs b/crates/shell/src/views/shutdown.rs
 new file mode 100644
-index 00000000..cdd420c8
+index 0000000..a37a1c0
 --- /dev/null
 +++ b/crates/shell/src/views/shutdown.rs
-@@ -0,0 +1,161 @@
+@@ -0,0 +1,162 @@
 +//! Two real glass surfaces. The gap between the controls and the hint is empty.
 +use crate::state::{Act, State, What};
 +use crate::ui::{g, Ctx, Ui};
@@ -643,6 +1125,7 @@ index 00000000..cdd420c8
 +        ShutDown => (tr("Shut down"), "Close all apps and turn off your PC", g::POWER, rgb(0xef4444)),
 +        Restart => (tr("Restart"), "Close all apps and restart Windows", g::RESTART, rgb(0xf59e0b)),
 +        Sleep => (tr("Sleep"), "Keep your session open in low power", g::MOON, rgb(0x6366f1)),
++        SignOut => (tr("Sign out"), tr("Close all apps and end your session"), g::SIGN_OUT, rgb(0x0ea5e9)),
 +        Cancel => unreachable!("Cancel has its own button"),
 +    }
 +}
@@ -657,7 +1140,7 @@ index 00000000..cdd420c8
 +    } else if st.power_pill.pending() {
 +        (room.min(356.0), ((ctx.h - 248.0) * 0.5).round(), 248.0)
 +    } else {
-+        (room.min(310.0), top, HEIGHT)
++        (room.min(406.0), top, HEIGHT)
 +    };
 +    rect(((ctx.w - w) * 0.5).round(), y, w, h)
 +}
@@ -718,7 +1201,7 @@ index 00000000..cdd420c8
 +        return;
 +    }
 +    let weights = power.weights(now);
-+    let cells = area.inset(16.0, 12.0).columns(3, 10.0);
++    let cells = area.inset(16.0, 12.0).columns(ACTIONS.len(), 10.0);
 +    for ((button, amount), cell) in ACTIONS.into_iter().zip(weights).zip(cells) {
 +        let (label, desc, icon, color) = info(button);
 +        let mut stack = cell;
@@ -754,13 +1237,13 @@ index 00000000..cdd420c8
 +        assert_eq!(top.y + bottom.bottom(), ctx.h);
 +        let easel = Easel::new();
 +        let out = easel.draw(&st, ctx, (top.w, top.h), draw);
-+        assert_eq!(out.spots.len(), 3);
++        assert_eq!(out.spots.len(), ACTIONS.len());
 +        for (spot, expected) in out.spots.iter().zip(ACTIONS) {
 +            assert!(matches!(spot.act, Act::PowerButton(b) if b == expected));
 +        }
 +        let hint = easel.draw(&st, ctx, (bottom.w, bottom.h), hint);
 +        assert!(matches!(hint.spots[0].act, Act::PowerButton(Cancel)));
-+        st.power_pill.arm(Restart, false, Instant::now());
++        st.power_pill.arm(SignOut, false, Instant::now());
 +        let card = bounds(&st, ctx, false);
 +        let armed = easel.draw(&st, ctx, (card.w, card.h), draw);
 +        assert_eq!(armed.spots.len(), 1);
@@ -768,7 +1251,7 @@ index 00000000..cdd420c8
 +    }
 +}
 diff --git a/crates/shell/src/win.rs b/crates/shell/src/win.rs
-index a5195717..a4589cf3 100644
+index 0862f1c..a632eec 100644
 --- a/crates/shell/src/win.rs
 +++ b/crates/shell/src/win.rs
 @@ -60,7 +60,7 @@ pub enum Ev {
@@ -780,7 +1263,7 @@ index a5195717..a4589cf3 100644
      Char(char),
      Ime(Ime),
      Active(isize, bool),
-@@ -282,7 +282,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
+@@ -284,7 +284,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
              WM_KEYDOWN | WM_SYSKEYDOWN => {
                  // Keys consumed by an input method arrive as VK_PROCESSKEY; do not fire shell shortcuts for them.
                  if w.0 as u16 != VK_PROCESSKEY.0 {

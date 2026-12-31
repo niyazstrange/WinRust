@@ -1,8 +1,8 @@
 diff --git a/crates/shell/src/app.rs b/crates/shell/src/app.rs
-index f55374e..074071e 100644
+index 2e83bbf..c6251a7 100644
 --- a/crates/shell/src/app.rs
 +++ b/crates/shell/src/app.rs
-@@ -803,7 +803,7 @@ impl App {
+@@ -814,7 +814,7 @@ impl App {
              Some(What::Quick(Quick::Sound)) => true,
              Some(What::Quick(Quick::Main)) => self.st.mixer,
              Some(What::Home) => self.st.cfg.home.media && self.st.track.is_some(),
@@ -11,7 +11,7 @@ index f55374e..074071e 100644
              _ => false,
          };
          if mixing != std::mem::replace(&mut self.mixing, mixing) {
-@@ -1532,7 +1532,7 @@ impl App {
+@@ -1564,7 +1564,7 @@ impl App {
          st.track = t;
          self.dirty |= topic::MEDIA;
          self.lyrics();
@@ -21,10 +21,10 @@ index f55374e..074071e 100644
          }
      }
 diff --git a/crates/shell/src/input.rs b/crates/shell/src/input.rs
-index 2e471a7..c987637 100644
+index c293229..14c61cc 100644
 --- a/crates/shell/src/input.rs
 +++ b/crates/shell/src/input.rs
-@@ -515,6 +515,11 @@ impl App {
+@@ -516,6 +516,11 @@ impl App {
          self.tray_hover.to(icon, x, y, place);
      }
  
@@ -36,7 +36,7 @@ index 2e471a7..c987637 100644
      /// Tooltips, and pictures of an app's windows when pointing at it.
      fn previews(&mut self, hit: Option<(isize, Slot, Option<Place>)>, spot: Option<(Act, Option<String>)>) {
          self.hide_tip();
-@@ -533,12 +538,25 @@ impl App {
+@@ -534,12 +539,25 @@ impl App {
          };
          // The pictures of its windows are what one points at an app for.
          let rest = if calling { 1000 } else { [450, 250][windows.is_some() as usize] };
@@ -63,7 +63,7 @@ index 2e471a7..c987637 100644
                      self.cancel(Tick::Unhover);
                      self.after(Tick::Tip, 60);
                  }
-@@ -601,6 +619,10 @@ impl App {
+@@ -602,6 +620,10 @@ impl App {
              }
              return;
          }
@@ -75,7 +75,7 @@ index 2e471a7..c987637 100644
              if self.st.previewed(id, mon) {
                  if self.soft || self.shown.panel.is_none() {
 diff --git a/crates/shell/src/overlay.rs b/crates/shell/src/overlay.rs
-index 3d4fb3d..7795417 100644
+index c4e9e15..4f65eeb 100644
 --- a/crates/shell/src/overlay.rs
 +++ b/crates/shell/src/overlay.rs
 @@ -65,13 +65,13 @@ pub fn grows_from(st: &State, w: &What) -> Option<Island> {
@@ -94,7 +94,7 @@ index 3d4fb3d..7795417 100644
          What::Quick(_) => Some(Island::Status),
          _ => layout::widget_owner(w),
      }
-@@ -1603,6 +1603,7 @@ mod tests {
+@@ -1604,6 +1604,7 @@ mod tests {
          let mut st = State::new(Default::default(), look);
          for floating in [false, true, false] {
              st.cfg.bar.floating_panels = floating;
@@ -103,10 +103,10 @@ index 3d4fb3d..7795417 100644
                  assert_eq!(grows_from(&st, &what), (!floating).then_some(Island::Pill));
              }
 diff --git a/crates/shell/src/state.rs b/crates/shell/src/state.rs
-index 5204993..a5490c6 100644
+index 7d74ae9..95ca741 100644
 --- a/crates/shell/src/state.rs
 +++ b/crates/shell/src/state.rs
-@@ -33,6 +33,7 @@ pub enum What {
+@@ -34,6 +34,7 @@ pub enum What {
      Home,
      /// The music card of Home on its own.
      Player,
@@ -115,10 +115,10 @@ index 5204993..a5490c6 100644
      Calendar,
      Start,
 diff --git a/crates/shell/src/views/home.rs b/crates/shell/src/views/home.rs
-index 619b420..1f4d3b8 100644
+index f1066eb..c1227c2 100644
 --- a/crates/shell/src/views/home.rs
 +++ b/crates/shell/src/views/home.rs
-@@ -248,7 +248,7 @@ pub fn player_name(st: &State, source: &str) -> String {
+@@ -252,7 +252,7 @@ pub fn player_name(st: &State, source: &str) -> String {
      }
  }
  

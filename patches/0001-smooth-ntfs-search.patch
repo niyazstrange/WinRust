@@ -1,5 +1,5 @@
 diff --git a/Cargo.lock b/Cargo.lock
-index dafbabc..3445fb5 100644
+index 0957452..a8ba229 100644
 --- a/Cargo.lock
 +++ b/Cargo.lock
 @@ -8,18 +8,130 @@ version = "2.0.1"
@@ -246,7 +246,7 @@ index dafbabc..3445fb5 100644
 +
  [[package]]
  name = "smooth-compose"
- version = "0.6.1"
+ version = "0.7.1"
 @@ -164,6 +355,7 @@ dependencies = [
   "windows-collections",
   "windows-core",
@@ -506,7 +506,7 @@ index dafbabc..3445fb5 100644
 + "simd-adler32",
 +]
 diff --git a/crates/core/src/search.rs b/crates/core/src/search.rs
-index 0c5be6f..f1a2c39 100644
+index 639b6a8..0519f8d 100644
 --- a/crates/core/src/search.rs
 +++ b/crates/core/src/search.rs
 @@ -1,5 +1,56 @@
@@ -656,10 +656,10 @@ index f375cad..e8b7452 100644
          for n in 0..data.len() {
              assert_eq!(parse(&data[..n], 1), None);
 diff --git a/crates/platform/src/util.rs b/crates/platform/src/util.rs
-index ff051df..86022ec 100644
+index 000692d..f794e74 100644
 --- a/crates/platform/src/util.rs
 +++ b/crates/platform/src/util.rs
-@@ -438,7 +438,7 @@ fn by_explorer(command: &str) -> bool {
+@@ -459,7 +459,7 @@ fn by_explorer(command: &str) -> bool {
  }
  /// Show a file selected in its folder.
  pub fn reveal(path: &str) {
@@ -669,10 +669,10 @@ index ff051df..86022ec 100644
  
  /// Windows asks before it does this, and says so when it did not work. Blocks, as `recycle` does.
 diff --git a/crates/shell/src/jobs.rs b/crates/shell/src/jobs.rs
-index 6e4739f..cafa00c 100644
+index 199e745..60df259 100644
 --- a/crates/shell/src/jobs.rs
 +++ b/crates/shell/src/jobs.rs
-@@ -393,7 +393,8 @@ pub fn files(link: &Link, query: String, everything: bool) {
+@@ -432,7 +432,8 @@ pub fn files(link: &Link, query: String, everything: bool) {
          const MAX: usize = 8;
          // Something else may be typed in the meantime.
          let current = || QUERY.load(SeqCst) == turn;
@@ -683,7 +683,7 @@ index 6e4739f..cafa00c 100644
                  link.send(Msg::Files(query, hits));
              }
 diff --git a/crates/shell/src/search.rs b/crates/shell/src/search.rs
-index 4334578..a940acd 100644
+index ee8bce4..f5c5daf 100644
 --- a/crates/shell/src/search.rs
 +++ b/crates/shell/src/search.rs
 @@ -129,7 +129,7 @@ pub fn pins_changed(st: &mut State) {

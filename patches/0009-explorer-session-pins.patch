@@ -90,10 +90,10 @@ index 4ce0c1b..da4b6c8 100644
          return crate::util::open(id);
      }
 diff --git a/crates/platform/src/util.rs b/crates/platform/src/util.rs
-index 86022ec..d3ee2da 100644
+index f794e74..de13e2c 100644
 --- a/crates/platform/src/util.rs
 +++ b/crates/platform/src/util.rs
-@@ -712,6 +712,25 @@ pub fn give_back() {
+@@ -733,6 +733,25 @@ pub fn give_back() {
      }
  }
  
@@ -120,18 +120,18 @@ index 86022ec..d3ee2da 100644
  mod tests {
      #[test]
 diff --git a/crates/shell/src/acts.rs b/crates/shell/src/acts.rs
-index aaa3df9..d728e82 100644
+index 585adb9..6e27ae4 100644
 --- a/crates/shell/src/acts.rs
 +++ b/crates/shell/src/acts.rs
-@@ -180,6 +180,7 @@ impl App {
-             }
+@@ -183,6 +183,7 @@ impl App {
+             Act::Document(id, file) => self.open_files(id, vec![file]),
              Act::NewWindow(id) => self.launch(id, false),
              Act::Pin(id) => {
 +                let id = self.st.bar_id(&id).to_owned();
                  let mut v = self.st.pins().to_vec();
                  if !v.contains(&id) {
                      v.push(id.clone());
-@@ -192,6 +193,7 @@ impl App {
+@@ -195,6 +196,7 @@ impl App {
                  });
              }
              Act::Unpin(id) => {
@@ -140,10 +140,10 @@ index aaa3df9..d728e82 100644
                  v.retain(|p| *p != id);
                  self.set(|c| c.bar.pins = Some(v));
 diff --git a/crates/shell/src/app.rs b/crates/shell/src/app.rs
-index 6da2d1a..b892ab0 100644
+index af43383..e7603a4 100644
 --- a/crates/shell/src/app.rs
 +++ b/crates/shell/src/app.rs
-@@ -2273,8 +2273,9 @@ impl App {
+@@ -2344,8 +2344,9 @@ impl App {
      fn mend_pins(&mut self) {
          let st = &mut self.st;
          let apps: Vec<(&str, &str)> = st.apps.iter().map(|a| (a.id.as_str(), a.target.as_str())).collect();
@@ -154,7 +154,7 @@ index 6da2d1a..b892ab0 100644
          let bar = st.cfg.bar.pins.as_deref().map(mend);
          let mut start = st.cfg.bar.start_pins.clone();
          if let Some(pins) = &mut start {
-@@ -2313,6 +2314,10 @@ impl App {
+@@ -2384,6 +2385,10 @@ impl App {
          let pins = st.pins().to_vec();
          let mut owner = HashMap::new();
          for (w, _) in &all {
@@ -184,7 +184,7 @@ index e8ee0ed..25a13e6 100644
              if let Err(e) = render::run(&args[1..]) {
                  eprintln!("{e}");
 diff --git a/crates/shell/src/search.rs b/crates/shell/src/search.rs
-index a940acd..3689ad3 100644
+index f5c5daf..afc2808 100644
 --- a/crates/shell/src/search.rs
 +++ b/crates/shell/src/search.rs
 @@ -108,7 +108,8 @@ fn app_actions(st: &State, id: &str, app: Option<&App>) -> [Vec<(char, &'static
@@ -198,26 +198,26 @@ index a940acd..3689ad3 100644
      v.push(if bar { (g::UNPIN, tr("Unpin from the bar"), Act::Unpin(id.into())) } else { (g::PIN, tr("Pin to the bar"), Act::Pin(id.into())) });
      let gone = match app.map_or(&Remove::No, |a| &a.remove) {
 diff --git a/crates/shell/src/state.rs b/crates/shell/src/state.rs
-index 21717b9..531625a 100644
+index e70b9f2..6597699 100644
 --- a/crates/shell/src/state.rs
 +++ b/crates/shell/src/state.rs
-@@ -627,6 +627,7 @@ pub struct State {
-     pub jumps: Vec<Group>,
+@@ -651,6 +651,7 @@ pub struct State {
+     pub in_tray: bool,
      pub order: Vec<String>,
      pub taskbar_pins: Vec<String>,
 +    pub explorer: Option<String>,
      /// The same pins as Windows keeps them.
      pub shortcuts: Vec<smooth_core::tasks::Shortcut>,
      pub icons: RefCell<HashMap<String, Option<Rc<Bitmap>>>>,
-@@ -846,6 +847,7 @@ impl State {
-             jumps: vec![],
+@@ -877,6 +878,7 @@ impl State {
+             in_tray: false,
              order: vec![],
              taskbar_pins: vec![],
 +            explorer: None,
              shortcuts: vec![],
              icons: Default::default(),
              wanted: Default::default(),
-@@ -1095,6 +1097,11 @@ impl State {
+@@ -1169,6 +1171,11 @@ impl State {
      pub fn profile(&self, id: &str) -> Option<&Profile> {
          self.profiles.get(id).or_else(|| self.cfg.bar.profiles.get(id))
      }

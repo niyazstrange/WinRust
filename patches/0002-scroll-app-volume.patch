@@ -1,8 +1,8 @@
 diff --git a/crates/core/src/config.rs b/crates/core/src/config.rs
-index 9ff9f07..ec2a873 100644
+index 7a0c139..9237f53 100644
 --- a/crates/core/src/config.rs
 +++ b/crates/core/src/config.rs
-@@ -1124,7 +1124,7 @@ impl Default for Bar {
+@@ -1154,7 +1154,7 @@ impl Default for Bar {
              recycle_bin: false,
              middle_click_closes: false,
              several: Several::Next,
@@ -149,10 +149,10 @@ index 0000000..de1a935
 +    }
 +}
 diff --git a/crates/shell/src/app.rs b/crates/shell/src/app.rs
-index 096fd4d..6086069 100644
+index e4a0142..f5c8b24 100644
 --- a/crates/shell/src/app.rs
 +++ b/crates/shell/src/app.rs
-@@ -81,6 +81,7 @@ pub enum Tick {
+@@ -83,6 +83,7 @@ pub enum Tick {
      Lyrics,
      /// A shortcut has rested over another shortcut.
      StartGroup,
@@ -160,7 +160,7 @@ index 096fd4d..6086069 100644
      /// The pointer left a preview.
      Unhover,
      /// Nothing has come of what was started.
-@@ -312,6 +313,7 @@ pub struct App {
+@@ -321,6 +322,7 @@ pub struct App {
      pub steps: smooth_core::wheel::Steps,
      /// The window the wheel went to last, and when.
      pub flipped: Option<(isize, Instant)>,
@@ -168,7 +168,7 @@ index 096fd4d..6086069 100644
      pub grab: crate::input::Grab,
      pub focus_tray: bool,
      pub focus: Option<(isize, Slot, Place)>,
-@@ -447,7 +449,7 @@ impl App {
+@@ -456,7 +458,7 @@ impl App {
          st.installed = crate::install::installed();
          media::quiet(&st.cfg.pill.quiet);
          let to = Services {
@@ -177,7 +177,7 @@ index 096fd4d..6086069 100644
              media: media::start(link.post(Msg::Track), link.post(Msg::Players)),
              net: net::start(link.post(Msg::Net), link.post(|()| Msg::Device)),
              notes: st.cfg.reads_notifications().then(|| notify::start(link.post(Msg::Notes))),
-@@ -505,6 +507,7 @@ impl App {
+@@ -515,6 +517,7 @@ impl App {
              turned: 0,
              steps: Default::default(),
              flipped: None,
@@ -185,7 +185,7 @@ index 096fd4d..6086069 100644
              grab: crate::input::Grab::None,
              focus_tray: false,
              focus: None,
-@@ -1013,6 +1016,10 @@ impl App {
+@@ -1025,6 +1028,10 @@ impl App {
                      self.dirty |= topic::PILL;
                  }
              }
@@ -196,7 +196,7 @@ index 096fd4d..6086069 100644
              Tick::Unhover => {
                  if self.soft {
                      self.close(false);
-@@ -1569,6 +1576,13 @@ impl App {
+@@ -1601,6 +1608,13 @@ impl App {
                      s.levels(&v, Duration::from_millis(60));
                  }
              }
@@ -211,10 +211,10 @@ index 096fd4d..6086069 100644
                  let louder = s.stepped.take().and_then(|(exe, v)| Some((st.owner.get(&st.wins.iter().find(|w| w.exe == exe)?.hwnd)?.clone(), v)));
                  // While a slider is being dragged it knows better.
 diff --git a/crates/shell/src/input.rs b/crates/shell/src/input.rs
-index 7f6c97c..2e471a7 100644
+index 8cf3f29..c293229 100644
 --- a/crates/shell/src/input.rs
 +++ b/crates/shell/src/input.rs
-@@ -450,6 +450,7 @@ impl App {
+@@ -451,6 +451,7 @@ impl App {
                  self.dirty |= topic::VIEW;
              }
          }
@@ -222,7 +222,7 @@ index 7f6c97c..2e471a7 100644
          self.previews(hit, spot.map(|s| (s.act, s.tip)));
          match peek_change(self.peeked, self.peek_target().map(|t| t.0), self.peek_panel_hovered()) {
              Peek::Wait => self.after(Tick::Peek, 400),
-@@ -1136,6 +1137,7 @@ impl App {
+@@ -1156,6 +1157,7 @@ impl App {
              if steps != 0 {
                  self.turned -= steps * 60;
                  self.volume(steps);
@@ -230,7 +230,7 @@ index 7f6c97c..2e471a7 100644
              }
              return;
          }
-@@ -1164,7 +1166,25 @@ impl App {
+@@ -1185,7 +1187,25 @@ impl App {
      }
      /// The wheel over an app of the bar.
      fn wheel_over(&mut self, id: String, monitor: isize, delta: i32) {
@@ -257,7 +257,7 @@ index 7f6c97c..2e471a7 100644
          self.turned += delta;
          let steps = self.turned / notch;
          self.turned -= steps * notch;
-@@ -1172,12 +1192,6 @@ impl App {
+@@ -1193,12 +1213,6 @@ impl App {
          if steps == 0 || all.is_empty() {
              return;
          }
@@ -271,10 +271,10 @@ index 7f6c97c..2e471a7 100644
          let last = self.flipped.map(|(h, t)| (h, t.elapsed().as_millis()));
          if last.is_some_and(|l| l.1 < 120) {
 diff --git a/crates/shell/src/jobs.rs b/crates/shell/src/jobs.rs
-index cafa00c..9b6d624 100644
+index 60df259..cb739cf 100644
 --- a/crates/shell/src/jobs.rs
 +++ b/crates/shell/src/jobs.rs
-@@ -53,6 +53,7 @@ pub enum Msg {
+@@ -54,6 +54,7 @@ pub enum Msg {
      Sound(os::audio::Sound),
      /// A key has changed the brightness, or could do no more.
      Brightness(u8),
@@ -283,10 +283,10 @@ index cafa00c..9b6d624 100644
      /// A Bluetooth device has connected or left.
      Device,
 diff --git a/crates/shell/src/state.rs b/crates/shell/src/state.rs
-index 7152034..927dce8 100644
+index 3bfa57a..06144e8 100644
 --- a/crates/shell/src/state.rs
 +++ b/crates/shell/src/state.rs
-@@ -637,6 +637,7 @@ pub struct State {
+@@ -661,6 +661,7 @@ pub struct State {
      pub cover: Option<(Arc<Pixels>, Rc<Bitmap>, Option<Color>)>,
      pub levels: [f32; os::audio::BANDS],
      pub sound: os::audio::Sound,
@@ -294,7 +294,7 @@ index 7152034..927dce8 100644
      pub mixer: bool,
      pub net: os::net::Net,
      pub battery: Option<os::power::Battery>,
-@@ -852,6 +853,7 @@ impl State {
+@@ -883,6 +884,7 @@ impl State {
              cover: None,
              levels: Default::default(),
              sound: Default::default(),
@@ -303,10 +303,10 @@ index 7152034..927dce8 100644
              net: Default::default(),
              battery: None,
 diff --git a/crates/shell/src/ui.rs b/crates/shell/src/ui.rs
-index d9640bf..d9e86dc 100644
+index 03ae10a..ca6fff5 100644
 --- a/crates/shell/src/ui.rs
 +++ b/crates/shell/src/ui.rs
-@@ -200,6 +200,7 @@ pub enum Drawn {
+@@ -202,6 +202,7 @@ pub enum Drawn {
      Icon(Rc<Bitmap>, f32),
      /// Name to take a letter from while there is no icon.
      Letter(String),
@@ -314,7 +314,7 @@ index d9640bf..d9e86dc 100644
      Dot(Color),
      /// The mark of Start.
      Mark,
-@@ -217,6 +218,7 @@ impl PartialEq for Drawn {
+@@ -219,6 +220,7 @@ impl PartialEq for Drawn {
          match (self, o) {
              (Drawn::Icon(a, x), Drawn::Icon(b, y)) => Rc::ptr_eq(a, b) && x == y,
              (Drawn::Letter(a), Drawn::Letter(b)) => a == b,
@@ -322,7 +322,7 @@ index d9640bf..d9e86dc 100644
              (Drawn::Dot(a), Drawn::Dot(b)) => a == b,
              (Drawn::Mark, Drawn::Mark) | (Drawn::Squares, Drawn::Squares) => true,
              _ => false,
-@@ -558,6 +560,14 @@ pub fn draw_sprite(p: &Painter, c: &Palette, d: &Drawn, r: Rect) {
+@@ -600,6 +602,14 @@ pub fn draw_sprite(p: &Painter, c: &Palette, d: &Drawn, r: Rect) {
      match d {
          Drawn::Icon(b, o) => p.image_fit(b, r, *o),
          Drawn::Letter(n) => letter(p, c, n, r),
@@ -335,13 +335,13 @@ index d9640bf..d9e86dc 100644
 +            }
 +        }
          Drawn::Dot(col) => p.fill(r, r.h / 2.0, *col),
-         // Four drops around a point, or four squares.
+         // Four drops around a point, or four squares; the same in every language.
          Drawn::Mark | Drawn::Squares => {
 diff --git a/crates/shell/src/views/bar.rs b/crates/shell/src/views/bar.rs
-index 4f365dc..4302283 100644
+index ee579e0..45a7a7f 100644
 --- a/crates/shell/src/views/bar.rs
 +++ b/crates/shell/src/views/bar.rs
-@@ -1063,6 +1063,12 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
+@@ -1073,6 +1073,12 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
                  _ if alert => tr("Wants your attention").into(),
                  _ => String::new(),
              };

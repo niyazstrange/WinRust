@@ -27,10 +27,10 @@ index 361fb64..bb92c47 100644
      #[test]
      fn only_the_brightness_stays_unseen() {
 diff --git a/crates/shell/src/app.rs b/crates/shell/src/app.rs
-index a1e4121..94612aa 100644
+index 5fa51e7..1449b0b 100644
 --- a/crates/shell/src/app.rs
 +++ b/crates/shell/src/app.rs
-@@ -1269,7 +1269,12 @@ impl App {
+@@ -1292,7 +1292,12 @@ impl App {
              }
              Ev::Brightness(v) => {
                  let was = self.st.bright.replace(v);
@@ -44,7 +44,7 @@ index a1e4121..94612aa 100644
                  // The slider in the panel follows.
                  if matches!(self.panel(), Some(What::Quick(_))) && !matches!(&self.grab, crate::input::Grab::Slide(Slide::Brightness(_), ..)) {
                      let _ = self.to.light.send(power::Cmd::Refresh);
-@@ -1610,7 +1615,10 @@ impl App {
+@@ -1642,7 +1647,10 @@ impl App {
              // One connection is reported many times.
              Msg::Device => self.device_came(1500),
              Msg::Brightness(v) => {
@@ -142,10 +142,10 @@ index bacd5e9..d79cc3e 100644
          for mode in [AtRest::Greeting, AtRest::Words, AtRest::Date, AtRest::Weather, AtRest::Dot, AtRest::Nothing] {
              st.cfg.pill.at_rest = mode;
 diff --git a/crates/shell/src/win.rs b/crates/shell/src/win.rs
-index b4696fe..a328266 100644
+index 3ec2851..520ec9f 100644
 --- a/crates/shell/src/win.rs
 +++ b/crates/shell/src/win.rs
-@@ -351,7 +351,19 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
+@@ -355,7 +355,19 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                      } else if s.PowerSetting == GUID_ACTIVE_POWERSCHEME {
                          push(Ev::Plan);
                      } else if s.PowerSetting == GUID_DEVICE_POWER_POLICY_VIDEO_BRIGHTNESS {

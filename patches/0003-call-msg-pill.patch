@@ -1,8 +1,56 @@
+diff --git a/crates/core/src/lang/ar.txt b/crates/core/src/lang/ar.txt
+index 75b94f5..22e95f3 100644
+--- a/crates/core/src/lang/ar.txt
++++ b/crates/core/src/lang/ar.txt
+@@ -956,3 +956,7 @@ km/h = كم/س
+ 10 s = 10 ث
+ 20 s = 20 ث
+ Auto = تلقائي
++Incoming call = مكالمة واردة
++Active call = مكالمة جارية
++Accept = قبول
++Decline = رفض
+diff --git a/crates/core/src/lang/bg.txt b/crates/core/src/lang/bg.txt
+index d4f09c2..fdbefe8 100644
+--- a/crates/core/src/lang/bg.txt
++++ b/crates/core/src/lang/bg.txt
+@@ -954,3 +954,7 @@ km/h = км/ч
+ 20 s = 20 с
+ Auto = Авто
+ Every app = Всички приложения
++Incoming call = Входящо повикване
++Active call = Активно повикване
++Accept = Приемане
++Decline = Отказ
+diff --git a/crates/core/src/lang/bn.txt b/crates/core/src/lang/bn.txt
+index 1ce10f3..a9e7618 100644
+--- a/crates/core/src/lang/bn.txt
++++ b/crates/core/src/lang/bn.txt
+@@ -950,3 +950,7 @@ km/h = কিমি/ঘ
+ 20 s = 20 সে
+ Auto = অটো
+ Every app = প্রতিটি অ্যাপ
++Incoming call = ইনকামিং কল
++Active call = চলমান কল
++Accept = গ্রহণ করুন
++Decline = প্রত্যাখ্যান করুন
+diff --git a/crates/core/src/lang/ca.txt b/crates/core/src/lang/ca.txt
+index 4c69e3a..9a29b05 100644
+--- a/crates/core/src/lang/ca.txt
++++ b/crates/core/src/lang/ca.txt
+@@ -955,3 +955,7 @@ km/h = km/h
+ 20 s = 20 s
+ Auto = Auto
+ Every app = Totes
++Incoming call = Trucada entrant
++Active call = Trucada en curs
++Accept = Accepta
++Decline = Rebutja
 diff --git a/crates/core/src/lang/cs.txt b/crates/core/src/lang/cs.txt
-index 4ec5e3d..7a66b90 100644
+index 306d9d5..80c8cc2 100644
 --- a/crates/core/src/lang/cs.txt
 +++ b/crates/core/src/lang/cs.txt
-@@ -923,3 +923,7 @@ km/h = km/h
+@@ -947,3 +947,7 @@ km/h = km/h
  10 s = 10 s
  20 s = 20 s
  Auto = Auto
@@ -10,11 +58,23 @@ index 4ec5e3d..7a66b90 100644
 +Active call = Probíhající hovor
 +Accept = Přijmout
 +Decline = Odmítnout
+diff --git a/crates/core/src/lang/da.txt b/crates/core/src/lang/da.txt
+index 507b9fd..916a704 100644
+--- a/crates/core/src/lang/da.txt
++++ b/crates/core/src/lang/da.txt
+@@ -951,3 +951,7 @@ km/h = km/t
+ 20 s = 20 s
+ Auto = Auto
+ Every app = Alle apps
++Incoming call = Indgående opkald
++Active call = Igangværende opkald
++Accept = Besvar
++Decline = Afvis
 diff --git a/crates/core/src/lang/de.txt b/crates/core/src/lang/de.txt
-index 0f3c720..75232b3 100644
+index 01a3d15..0b742bf 100644
 --- a/crates/core/src/lang/de.txt
 +++ b/crates/core/src/lang/de.txt
-@@ -923,3 +923,7 @@ km/h = km/h
+@@ -947,3 +947,7 @@ km/h = km/h
  10 s = 10 s
  20 s = 20 s
  Auto = Auto
@@ -22,23 +82,71 @@ index 0f3c720..75232b3 100644
 +Active call = Aktiver Anruf
 +Accept = Annehmen
 +Decline = Ablehnen
+diff --git a/crates/core/src/lang/el.txt b/crates/core/src/lang/el.txt
+index e949ed6..3e1df99 100644
+--- a/crates/core/src/lang/el.txt
++++ b/crates/core/src/lang/el.txt
+@@ -951,3 +951,7 @@ km/h = χλμ/ώ
+ 20 s = 20 δ
+ Auto = Αυτόματο
+ Every app = Όλες οι εφαρμογές
++Incoming call = Εισερχόμενη κλήση
++Active call = Ενεργή κλήση
++Accept = Αποδοχή
++Decline = Απόρριψη
 diff --git a/crates/core/src/lang/es.txt b/crates/core/src/lang/es.txt
-index 92937ee..1e30cee 100644
+index b9adbe5..4daf91d 100644
 --- a/crates/core/src/lang/es.txt
 +++ b/crates/core/src/lang/es.txt
-@@ -930,3 +930,7 @@ km/h = km/h
+@@ -954,3 +954,7 @@ km/h = km/h
  10 s = 10 s
  20 s = 20 s
- Auto = Auto
+ Auto = Automático
 +Incoming call = Llamada entrante
 +Active call = Llamada en curso
 +Accept = Aceptar
 +Decline = Rechazar
+diff --git a/crates/core/src/lang/et.txt b/crates/core/src/lang/et.txt
+index d042ee1..79aca56 100644
+--- a/crates/core/src/lang/et.txt
++++ b/crates/core/src/lang/et.txt
+@@ -951,3 +951,7 @@ km/h = km/h
+ 20 s = 20 s
+ Auto = Auto
+ Every app = Kõik rakendused
++Incoming call = Sissetulev kõne
++Active call = Käimasolev kõne
++Accept = Vasta
++Decline = Keeldu
+diff --git a/crates/core/src/lang/fa.txt b/crates/core/src/lang/fa.txt
+index 91e4cc7..ff2f5c4 100644
+--- a/crates/core/src/lang/fa.txt
++++ b/crates/core/src/lang/fa.txt
+@@ -956,3 +956,7 @@ km/h = km/h
+ 10 s = 10 ثانیه
+ 20 s = 20 ثانیه
+ Auto = خودکار
++Incoming call = تماس ورودی
++Active call = تماس فعال
++Accept = پذیرش
++Decline = رد کردن
+diff --git a/crates/core/src/lang/fi.txt b/crates/core/src/lang/fi.txt
+index 92f14fe..1bd5d3c 100644
+--- a/crates/core/src/lang/fi.txt
++++ b/crates/core/src/lang/fi.txt
+@@ -952,3 +952,7 @@ km/h = km/h
+ 20 s = 20 s
+ Auto = Auto
+ Every app = Kaikki sovellukset
++Incoming call = Saapuva puhelu
++Active call = Puhelu käynnissä
++Accept = Vastaa
++Decline = Hylkää
 diff --git a/crates/core/src/lang/fr.txt b/crates/core/src/lang/fr.txt
-index 5142083..4f83a4f 100644
+index e481ec6..61d40ea 100644
 --- a/crates/core/src/lang/fr.txt
 +++ b/crates/core/src/lang/fr.txt
-@@ -924,3 +924,7 @@ km/h = km/h
+@@ -953,3 +953,7 @@ km/h = km/h
  10 s = 10 s
  20 s = 20 s
  Auto = Auto
@@ -46,11 +154,35 @@ index 5142083..4f83a4f 100644
 +Active call = Appel en cours
 +Accept = Accepter
 +Decline = Refuser
+diff --git a/crates/core/src/lang/hi.txt b/crates/core/src/lang/hi.txt
+index 626e24f..81d522a 100644
+--- a/crates/core/src/lang/hi.txt
++++ b/crates/core/src/lang/hi.txt
+@@ -947,3 +947,7 @@ km/h = किमी/घं
+ 20 s = 20 से
+ Auto = स्वतः
+ Every app = सभी ऐप्स
++Incoming call = इनकमिंग कॉल
++Active call = कॉल जारी है
++Accept = स्वीकार करें
++Decline = अस्वीकार करें
+diff --git a/crates/core/src/lang/hr.txt b/crates/core/src/lang/hr.txt
+index 05f1a8f..a9d96d1 100644
+--- a/crates/core/src/lang/hr.txt
++++ b/crates/core/src/lang/hr.txt
+@@ -954,3 +954,7 @@ km/h = km/h
+ 20 s = 20 s
+ Auto = Auto
+ Every app = Sve aplikacije
++Incoming call = Dolazni poziv
++Active call = Poziv u tijeku
++Accept = Prihvati
++Decline = Odbij
 diff --git a/crates/core/src/lang/hu.txt b/crates/core/src/lang/hu.txt
-index 158ce41..c497b3b 100644
+index 6258654..a7b3d78 100644
 --- a/crates/core/src/lang/hu.txt
 +++ b/crates/core/src/lang/hu.txt
-@@ -925,3 +925,7 @@ km/h = km/h
+@@ -948,3 +948,7 @@ km/h = km/h
  10 s = 10 mp
  20 s = 20 mp
  Auto = Auto
@@ -58,11 +190,23 @@ index 158ce41..c497b3b 100644
 +Active call = Folyamatban lévő hívás
 +Accept = Fogadás
 +Decline = Elutasítás
+diff --git a/crates/core/src/lang/id.txt b/crates/core/src/lang/id.txt
+index 4ff5710..1643598 100644
+--- a/crates/core/src/lang/id.txt
++++ b/crates/core/src/lang/id.txt
+@@ -950,3 +950,7 @@ km/h = km/h
+ 20 s = 20 dtk
+ Auto = Auto
+ Every app = Semua aplikasi
++Incoming call = Panggilan masuk
++Active call = Panggilan aktif
++Accept = Terima
++Decline = Tolak
 diff --git a/crates/core/src/lang/it.txt b/crates/core/src/lang/it.txt
-index 121a9c9..eff5f48 100644
+index f659528..6257bcc 100644
 --- a/crates/core/src/lang/it.txt
 +++ b/crates/core/src/lang/it.txt
-@@ -922,3 +922,7 @@ km/h = km/h
+@@ -946,3 +946,7 @@ km/h = km/h
  10 s = 10 s
  20 s = 20 s
  Auto = Auto
@@ -71,10 +215,10 @@ index 121a9c9..eff5f48 100644
 +Accept = Accetta
 +Decline = Rifiuta
 diff --git a/crates/core/src/lang/ja.txt b/crates/core/src/lang/ja.txt
-index abfba33..1e8acb5 100644
+index 7bdc46d..e6e6a4d 100644
 --- a/crates/core/src/lang/ja.txt
 +++ b/crates/core/src/lang/ja.txt
-@@ -926,3 +926,7 @@ km/h = km/h
+@@ -950,3 +950,7 @@ km/h = km/h
  10 s = 10 秒
  20 s = 20 秒
  Auto = 自動
@@ -82,11 +226,23 @@ index abfba33..1e8acb5 100644
 +Active call = 通話中
 +Accept = 応答
 +Decline = 拒否
+diff --git a/crates/core/src/lang/kk.txt b/crates/core/src/lang/kk.txt
+index 430d070..9e8ae37 100644
+--- a/crates/core/src/lang/kk.txt
++++ b/crates/core/src/lang/kk.txt
+@@ -952,3 +952,7 @@ km/h = км/сағ
+ 20 s = 20 с
+ Auto = Авто
+ Every app = Әр қолданба
++Incoming call = Кіріс қоңырау
++Active call = Белсенді қоңырау
++Accept = Қабылдау
++Decline = Қабылдамау
 diff --git a/crates/core/src/lang/ko.txt b/crates/core/src/lang/ko.txt
-index 17b513f..799078e 100644
+index de171ec..1f47063 100644
 --- a/crates/core/src/lang/ko.txt
 +++ b/crates/core/src/lang/ko.txt
-@@ -925,3 +925,7 @@ km/h = km/h
+@@ -949,3 +949,7 @@ km/h = km/h
  10 s = 10초
  20 s = 20초
  Auto = 자동
@@ -94,11 +250,59 @@ index 17b513f..799078e 100644
 +Active call = 통화 중
 +Accept = 수락
 +Decline = 거절
+diff --git a/crates/core/src/lang/lt.txt b/crates/core/src/lang/lt.txt
+index a5cadd8..ed13f92 100644
+--- a/crates/core/src/lang/lt.txt
++++ b/crates/core/src/lang/lt.txt
+@@ -953,3 +953,7 @@ km/h = km/h
+ 20 s = 20 s
+ Auto = Auto
+ Every app = Visos programos
++Incoming call = Gaunamas skambutis
++Active call = Vykstantis pokalbis
++Accept = Atsiliepti
++Decline = Atmesti
+diff --git a/crates/core/src/lang/lv.txt b/crates/core/src/lang/lv.txt
+index 5507dc8..698d040 100644
+--- a/crates/core/src/lang/lv.txt
++++ b/crates/core/src/lang/lv.txt
+@@ -953,3 +953,7 @@ km/h = km/h
+ 20 s = 20 s
+ Auto = Auto
+ Every app = Visas lietotnes
++Incoming call = Ienākošais zvans
++Active call = Aktīvais zvans
++Accept = Atbildēt
++Decline = Noraidīt
+diff --git a/crates/core/src/lang/nb.txt b/crates/core/src/lang/nb.txt
+index 38a1705..992c762 100644
+--- a/crates/core/src/lang/nb.txt
++++ b/crates/core/src/lang/nb.txt
+@@ -952,3 +952,7 @@ km/h = km/t
+ 20 s = 20 s
+ Auto = Auto
+ Every app = Alle apper
++Incoming call = Innkommende anrop
++Active call = Pågående samtale
++Accept = Svar
++Decline = Avvis
+diff --git a/crates/core/src/lang/nl.txt b/crates/core/src/lang/nl.txt
+index 202d9b0..f60379d 100644
+--- a/crates/core/src/lang/nl.txt
++++ b/crates/core/src/lang/nl.txt
+@@ -952,3 +952,7 @@ km/h = km/u
+ 20 s = 20 s
+ Auto = Auto
+ Every app = Elke app
++Incoming call = Inkomende oproep
++Active call = Actief gesprek
++Accept = Opnemen
++Decline = Weigeren
 diff --git a/crates/core/src/lang/pl.txt b/crates/core/src/lang/pl.txt
-index 7a59e78..918e843 100644
+index f2232f1..0fa9202 100644
 --- a/crates/core/src/lang/pl.txt
 +++ b/crates/core/src/lang/pl.txt
-@@ -922,3 +922,7 @@ km/h = km/h
+@@ -946,3 +946,7 @@ km/h = km/h
  10 s = 10 s
  20 s = 20 s
  Auto = Auto
@@ -107,10 +311,10 @@ index 7a59e78..918e843 100644
 +Accept = Odbierz
 +Decline = Odrzuć
 diff --git a/crates/core/src/lang/pt.txt b/crates/core/src/lang/pt.txt
-index 3789bcd..37719df 100644
+index 692d173..f5d9d43 100644
 --- a/crates/core/src/lang/pt.txt
 +++ b/crates/core/src/lang/pt.txt
-@@ -927,3 +927,7 @@ km/h = km/h
+@@ -951,3 +951,7 @@ km/h = km/h
  10 s = 10 s
  20 s = 20 s
  Auto = Auto
@@ -118,11 +322,23 @@ index 3789bcd..37719df 100644
 +Active call = Chamada em curso
 +Accept = Aceitar
 +Decline = Recusar
+diff --git a/crates/core/src/lang/ro.txt b/crates/core/src/lang/ro.txt
+index 49bc9a1..aaca768 100644
+--- a/crates/core/src/lang/ro.txt
++++ b/crates/core/src/lang/ro.txt
+@@ -949,3 +949,7 @@ km/h = km/h
+ 20 s = 20 s
+ Auto = Auto
+ Every app = Toate aplicațiile
++Incoming call = Apel primit
++Active call = Apel în curs
++Accept = Acceptă
++Decline = Respinge
 diff --git a/crates/core/src/lang/ru.txt b/crates/core/src/lang/ru.txt
-index 118f1dc..9f09b93 100644
+index baf818b..f8f19ee 100644
 --- a/crates/core/src/lang/ru.txt
 +++ b/crates/core/src/lang/ru.txt
-@@ -924,3 +924,7 @@ km/h = км/ч
+@@ -948,3 +948,7 @@ km/h = км/ч
  10 s = 10 с
  20 s = 20 с
  Auto = Авто
@@ -130,11 +346,71 @@ index 118f1dc..9f09b93 100644
 +Active call = Текущий звонок
 +Accept = Принять
 +Decline = Отклонить
+diff --git a/crates/core/src/lang/sk.txt b/crates/core/src/lang/sk.txt
+index be95f01..8f838e2 100644
+--- a/crates/core/src/lang/sk.txt
++++ b/crates/core/src/lang/sk.txt
+@@ -953,3 +953,7 @@ km/h = km/h
+ 20 s = 20 s
+ Auto = Auto
+ Every app = Každá aplikácia
++Incoming call = Prichádzajúci hovor
++Active call = Prebiehajúci hovor
++Accept = Prijať
++Decline = Odmietnuť
+diff --git a/crates/core/src/lang/sl.txt b/crates/core/src/lang/sl.txt
+index 78cdc35..8da5ab2 100644
+--- a/crates/core/src/lang/sl.txt
++++ b/crates/core/src/lang/sl.txt
+@@ -953,3 +953,7 @@ km/h = km/h
+ 20 s = 20 s
+ Auto = Auto
+ Every app = Vse aplikacije
++Incoming call = Dohodni klic
++Active call = Aktivni klic
++Accept = Sprejmi
++Decline = Zavrni
+diff --git a/crates/core/src/lang/sr.txt b/crates/core/src/lang/sr.txt
+index b7beb97..53ce983 100644
+--- a/crates/core/src/lang/sr.txt
++++ b/crates/core/src/lang/sr.txt
+@@ -954,3 +954,7 @@ km/h = km/h
+ 20 s = 20 s
+ Auto = Auto
+ Every app = Sve aplikacije
++Incoming call = Dolazni poziv
++Active call = Poziv u toku
++Accept = Prihvati
++Decline = Odbij
+diff --git a/crates/core/src/lang/sv.txt b/crates/core/src/lang/sv.txt
+index 7fee7bb..1537c64 100644
+--- a/crates/core/src/lang/sv.txt
++++ b/crates/core/src/lang/sv.txt
+@@ -951,3 +951,7 @@ km/h = km/h
+ 20 s = 20 s
+ Auto = Auto
+ Every app = Alla appar
++Incoming call = Inkommande samtal
++Active call = Pågående samtal
++Accept = Svara
++Decline = Avvisa
+diff --git a/crates/core/src/lang/th.txt b/crates/core/src/lang/th.txt
+index 5ab8ffd..96f285d 100644
+--- a/crates/core/src/lang/th.txt
++++ b/crates/core/src/lang/th.txt
+@@ -952,3 +952,7 @@ km/h = กม./ชม.
+ 20 s = 20 วินาที
+ Auto = อัตโนมัติ
+ Every app = ทุกแอป
++Incoming call = สายเรียกเข้า
++Active call = กำลังโทร
++Accept = รับสาย
++Decline = ปฏิเสธ
 diff --git a/crates/core/src/lang/tr.txt b/crates/core/src/lang/tr.txt
-index 8ee2172..130a6c5 100644
+index d141d69..fd9fee3 100644
 --- a/crates/core/src/lang/tr.txt
 +++ b/crates/core/src/lang/tr.txt
-@@ -928,3 +928,7 @@ km/h = km/h
+@@ -951,3 +951,7 @@ km/h = km/h
  10 s = 10 sn
  20 s = 20 sn
  Auto = Otomatik
@@ -142,11 +418,23 @@ index 8ee2172..130a6c5 100644
 +Active call = Devam eden arama
 +Accept = Kabul et
 +Decline = Reddet
+diff --git a/crates/core/src/lang/uk.txt b/crates/core/src/lang/uk.txt
+index 6f6c80b..e84371f 100644
+--- a/crates/core/src/lang/uk.txt
++++ b/crates/core/src/lang/uk.txt
+@@ -952,3 +952,7 @@ km/h = км/год
+ 20 s = 20 с
+ Auto = Авто
+ Every app = Усі
++Incoming call = Вхідний виклик
++Active call = Активний виклик
++Accept = Прийняти
++Decline = Відхилити
 diff --git a/crates/core/src/lang/vi.txt b/crates/core/src/lang/vi.txt
-index c5b419d..3823754 100644
+index de1514d..a017da0 100644
 --- a/crates/core/src/lang/vi.txt
 +++ b/crates/core/src/lang/vi.txt
-@@ -928,3 +928,7 @@ km/h = km/h
+@@ -952,3 +952,7 @@ km/h = km/h
  10 s = 10 giây
  20 s = 20 giây
  Auto = Tự động
@@ -155,10 +443,10 @@ index c5b419d..3823754 100644
 +Accept = Chấp nhận
 +Decline = Từ chối
 diff --git a/crates/core/src/lang/zh-cn.txt b/crates/core/src/lang/zh-cn.txt
-index 771a1f1..36d3b25 100644
+index 4a3e831..6d270f1 100644
 --- a/crates/core/src/lang/zh-cn.txt
 +++ b/crates/core/src/lang/zh-cn.txt
-@@ -926,3 +926,7 @@ km/h = km/h
+@@ -950,3 +950,7 @@ km/h = km/h
  10 s = 10 秒
  20 s = 20 秒
  Auto = 自动
@@ -167,10 +455,10 @@ index 771a1f1..36d3b25 100644
 +Accept = 接听
 +Decline = 拒绝
 diff --git a/crates/core/src/lang/zh-tw.txt b/crates/core/src/lang/zh-tw.txt
-index fbc3d52..3c78cc3 100644
+index 7285434..24d1cc8 100644
 --- a/crates/core/src/lang/zh-tw.txt
 +++ b/crates/core/src/lang/zh-tw.txt
-@@ -926,3 +926,7 @@ km/h = km/h
+@@ -950,3 +950,7 @@ km/h = km/h
  10 s = 10 秒
  20 s = 20 秒
  Auto = 自動
@@ -179,7 +467,7 @@ index fbc3d52..3c78cc3 100644
 +Accept = 接聽
 +Decline = 拒絕
 diff --git a/crates/core/src/toast.rs b/crates/core/src/toast.rs
-index b6629c5..6aa14e5 100644
+index a15974b..fd1b1cb 100644
 --- a/crates/core/src/toast.rs
 +++ b/crates/core/src/toast.rs
 @@ -1,5 +1,7 @@
@@ -341,10 +629,10 @@ index 0000000..2adb4a6
 +    }
 +}
 diff --git a/crates/platform/src/notify.rs b/crates/platform/src/notify.rs
-index 665ff44..bd59ca5 100644
+index 4334123..5f5b3bd 100644
 --- a/crates/platform/src/notify.rs
 +++ b/crates/platform/src/notify.rs
-@@ -28,6 +28,7 @@ pub struct Note {
+@@ -26,6 +26,7 @@ pub struct Note {
      /// Seconds since 1970, UTC.
      pub at: i64,
      pub face: Option<Face>,
@@ -352,7 +640,7 @@ index 665ff44..bd59ca5 100644
      pub click: Option<Click>,
      /// The website, when a browser passes on what one of them says.
      pub source: Option<String>,
-@@ -110,13 +111,16 @@ fn notes(db: &Db, now: i64, booted: i64, known: &[Note]) -> Option<Vec<Note>> {
+@@ -106,13 +107,16 @@ fn notes(db: &Db, now: i64, booted: i64, known: &[Note]) -> Option<Vec<Note>> {
          let values: Vec<(String, String)> = values.into_iter().filter_map(|r| <[String; 2]>::try_from(r).ok()).map(|[k, v]| (k, v)).collect();
          let mut lines = lines(&xml, &values);
          let title = if lines.is_empty() { String::new() } else { lines.remove(0) };
@@ -363,7 +651,7 @@ index 665ff44..bd59ca5 100644
 -            app: known.iter().find(|n| n.aumid == sender).map_or_else(|| crate::apps::sender_name(&sender), |n| n.app.clone()),
 +            card: smooth_core::toast::comms::inspect(&sender, &app, &title, &body, &xml),
 +            app,
-             click: session(&sender, &group).map(Click::Open).or_else(|| click(&xml)),
+             click: session(&sender, &group).map(Click::Open).or_else(|| click_named(&xml, &tag)),
              aumid: sender,
              title,
 -            body: lines.join("\n"),
@@ -371,7 +659,7 @@ index 665ff44..bd59ca5 100644
              at: at.parse::<i64>().unwrap_or(0) / SECOND - EPOCH,
              face: face(&xml),
              source: source(&xml, &values),
-@@ -140,7 +144,7 @@ fn ask(n: &UserNotification) -> Result<Note> {
+@@ -136,7 +140,7 @@ fn ask(n: &UserNotification) -> Result<Note> {
          }
      }
      let title = if lines.is_empty() { String::new() } else { lines.remove(0) };
@@ -380,7 +668,7 @@ index 665ff44..bd59ca5 100644
          id: n.Id()?,
          app: info.as_ref().and_then(|i| i.DisplayInfo().ok()?.DisplayName().ok()).map(|s| s.to_string()).unwrap_or_default(),
          aumid: info.and_then(|i| i.AppUserModelId().ok()).map(|s| s.to_string()).unwrap_or_default(),
-@@ -153,7 +157,10 @@ fn ask(n: &UserNotification) -> Result<Note> {
+@@ -149,7 +153,10 @@ fn ask(n: &UserNotification) -> Result<Note> {
          // There is no telling, so Windows had better show it.
          asks: true,
          tray: None,
@@ -392,7 +680,7 @@ index 665ff44..bd59ca5 100644
  }
  
  /// Tell a program which of its notifications was clicked, so that it can go to the right place, as the banners of Windows
-@@ -254,6 +261,8 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
+@@ -230,6 +237,8 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
              if !allowed(access.clone()) {
                  // It can be taken back at any time. No answer is not a no.
                  if access.is_ok() && !std::mem::replace(&mut denied, true) {
@@ -401,7 +689,7 @@ index 665ff44..bd59ca5 100644
                      post(Event::Denied);
                  }
                  looks.again();
-@@ -297,7 +306,15 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
+@@ -273,7 +282,15 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
              now.sort_by_key(|n| std::cmp::Reverse((n.at, n.id)));
              let ids: HashSet<u32> = now.iter().map(|n| n.id).collect();
              // What was there before we started is not news.
@@ -418,7 +706,7 @@ index 665ff44..bd59ca5 100644
              seen = Some(ids);
              // Even if there is nothing, now that it may be read.
              if std::mem::take(&mut denied) || now != last {
-@@ -362,7 +379,7 @@ mod tests {
+@@ -338,7 +355,7 @@ mod tests {
          ] {
              db.rows(sql, 0).unwrap();
          }
@@ -428,10 +716,10 @@ index 665ff44..bd59ca5 100644
          assert_eq!(all.iter().map(|n| n.id).collect::<Vec<_>>(), [1, 3, 4, 8], "2 has run out, 5 is no toast, 6 and 7 are from before the restart");
          assert_eq!(all[0], Note { id: 1, title: "Hi".into(), body: "there".into(), at: 900, ..known });
 diff --git a/crates/shell/src/acts.rs b/crates/shell/src/acts.rs
-index c9a63c3..aaa3df9 100644
+index 771859b..585adb9 100644
 --- a/crates/shell/src/acts.rs
 +++ b/crates/shell/src/acts.rs
-@@ -399,6 +399,7 @@ impl App {
+@@ -423,6 +423,7 @@ impl App {
                      self.act(Act::Url(link), at);
                  }
              }
@@ -439,7 +727,7 @@ index c9a63c3..aaa3df9 100644
              Act::NoteOpen(id) => {
                  let note = self.st.note(id).cloned();
                  // After a while of focus: to the break that has begun, and to what came in the meantime.
-@@ -859,6 +860,34 @@ impl App {
+@@ -912,6 +913,44 @@ impl App {
              self.close(true);
          }
      }
@@ -447,6 +735,16 @@ index c9a63c3..aaa3df9 100644
 +        let Some(t) = self.st.toast.as_ref().filter(|t| t.note.id == id && t.until > Instant::now()) else { return };
 +        let Some(card) = &t.note.card else { return };
 +        let target = card.link(action).map(String::from);
++        // Electron remembers the chat by toast tag. Never turn call controls into a generic click.
++        if action == smooth_core::toast::comms::Action::Open && target.is_none()
++            && card.kind == smooth_core::toast::comms::Kind::Message && !t.note.aumid.is_empty()
++        {
++            if let Some(click @ Click::Named(_)) = &t.note.click {
++                let (aumid, app, click) = (t.note.aumid.clone(), t.note.app.clone(), click.clone());
++                self.dismiss(id);
++                return self.hand_over(aumid, &app, click);
++            }
++        }
 +        let sender = self.st.sender(&t.note);
 +        let window = self.st.wins.iter().find(|w| self.st.owner.get(&w.hwnd) == Some(&sender)
 +            || (!w.aumid.is_empty() && w.aumid == t.note.aumid)).map(|w| w.hwnd);
@@ -475,10 +773,10 @@ index c9a63c3..aaa3df9 100644
          // Windows may have filed the message of a tray icon under a number of its own.
          let shown = self.st.toast.as_ref().map(|t| &t.note).filter(|n| n.id == 0 && id == 0);
 diff --git a/crates/shell/src/app.rs b/crates/shell/src/app.rs
-index 6086069..f55374e 100644
+index f5c8b24..2e83bbf 100644
 --- a/crates/shell/src/app.rs
 +++ b/crates/shell/src/app.rs
-@@ -2917,9 +2917,23 @@ impl App {
+@@ -2999,9 +2999,23 @@ impl App {
              return;
          }
          match e {
@@ -503,7 +801,7 @@ index 6086069..f55374e 100644
                  self.st.notes = v;
                  if !new.is_empty() {
                      self.banner.told(Instant::now());
-@@ -2973,7 +2987,8 @@ impl App {
+@@ -3055,7 +3069,8 @@ impl App {
              return;
          }
          let secs = Duration::from_secs(self.st.cfg.alerts.seconds as u64);
@@ -513,16 +811,16 @@ index 6086069..f55374e 100644
              if let Some(d) = smooth_core::codes::find(&format!("{}\n{}", n.title, n.body)) {
                  let from = if n.title.is_empty() { n.app.clone() } else { n.title.clone() };
                  self.keep(StashKind::Code { code: d.clone(), from: from.clone() });
-@@ -2998,7 +3013,7 @@ impl App {
-         if self.st.cfg.alerts.flashing && !told && !self.st.cfg.alerts.muted.contains(&id) {
-             let app = self.st.app_name(&id);
+@@ -3081,7 +3096,7 @@ impl App {
+         if alerts.flashing && !told && !alerts.muted.iter().chain(&alerts.no_flash).any(|m| m == id) {
+             let app = self.st.app_name(id);
              let body = tr("Wants your attention").into();
--            self.toast(notify::Note { id: 0, app: app.clone(), aumid: id, title: app, body, at: util::now(), face: None, click: None, source: None, tray: None, asks: false });
-+            self.toast(notify::Note { id: 0, app: app.clone(), aumid: id, title: app, body, at: util::now(), face: None, click: None, source: None, tray: None, card: None, asks: false });
-         }
-     }
-     /// The screen that tells about what has just come; none if all of them do.
-@@ -3033,7 +3048,7 @@ impl App {
+-            self.toast(notify::Note { id: 0, app: app.clone(), aumid: id.into(), title: app, body, at: util::now(), face: None, click: None, source: None, tray: None, asks: false });
++            self.toast(notify::Note { id: 0, app: app.clone(), aumid: id.into(), title: app, body, at: util::now(), face: None, click: None, source: None, tray: None, card: None, asks: false });
+             if let Some(t) = self.st.toast.as_mut().filter(|t| t.note.aumid == id) {
+                 t.to = To::Flash;
+             }
+@@ -3142,7 +3157,7 @@ impl App {
              click: None,
              source: None,
              tray: None,
@@ -531,7 +829,7 @@ index 6086069..f55374e 100644
          };
          self.st.toast = Some(Toast { note: n, until: Instant::now() + Duration::from_secs(self.st.cfg.alerts.seconds as u64), to: To::Sender });
          self.st.told_on = self.teller();
-@@ -3151,7 +3166,7 @@ impl App {
+@@ -3263,7 +3278,7 @@ impl App {
                  let id = self.st.app_of(util::process_path(tray::window_pid(hwnd)).unwrap_or_default());
                  if !self.st.cfg.alerts.muted.contains(&id) {
                      let app = self.st.app_name(&id);
@@ -540,7 +838,7 @@ index 6086069..f55374e 100644
                  }
              }
          }
-@@ -3465,6 +3480,10 @@ impl App {
+@@ -3580,6 +3595,10 @@ impl App {
              self.st.notes.clear();
              self.st.notes_denied = false;
          }
@@ -552,10 +850,10 @@ index 6086069..f55374e 100644
          if was.bar.badges != now.bar.badges {
              if let Some(old) = self.to.badges.take() {
 diff --git a/crates/shell/src/render.rs b/crates/shell/src/render.rs
-index 71697f7..0be4e8d 100644
+index 11d1498..4bf2322 100644
 --- a/crates/shell/src/render.rs
 +++ b/crates/shell/src/render.rs
-@@ -1114,7 +1114,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
+@@ -1137,7 +1137,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
          face: None,
          click: None,
          source: None,
@@ -565,10 +863,10 @@ index 71697f7..0be4e8d 100644
      };
      st.notes = vec![
 diff --git a/crates/shell/src/state.rs b/crates/shell/src/state.rs
-index 927dce8..5204993 100644
+index 06144e8..7d74ae9 100644
 --- a/crates/shell/src/state.rs
 +++ b/crates/shell/src/state.rs
-@@ -309,6 +309,7 @@ pub enum Act {
+@@ -321,6 +321,7 @@ pub enum Act {
      TodoDone(usize),
      TodoDelete(usize),
      NoteOpen(u32),
@@ -576,7 +874,7 @@ index 927dce8..5204993 100644
      /// Show a thread of T3 Code.
      Agent(String),
      NoteDismiss(u32),
-@@ -1477,7 +1478,7 @@ pub mod tests {
+@@ -1555,7 +1556,7 @@ pub mod tests {
              face: None,
              click: None,
              source: None,
@@ -585,7 +883,7 @@ index 927dce8..5204993 100644
              tray: None,
          };
          let balloon = note(0, "Mail", "there", 100);
-@@ -1550,7 +1551,7 @@ pub mod tests {
+@@ -1640,7 +1641,7 @@ pub mod tests {
      fn a_stale_notification_click_cannot_open_a_different_toast() {
          let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
          let note =
@@ -594,7 +892,7 @@ index 927dce8..5204993 100644
          st.notes.push(note(1));
          st.toast = Some(Toast { note: note(2), until: Instant::now(), to: To::Sender });
          assert_eq!(st.note(1), Some(&note(1)));
-@@ -1582,7 +1583,7 @@ pub mod tests {
+@@ -1672,7 +1673,7 @@ pub mod tests {
      #[test]
      fn news_is_in_the_pill_or_on_a_card() {
          let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
@@ -604,7 +902,7 @@ index 927dce8..5204993 100644
          assert!(st.pill(1) == Pill::Toast && st.card(1).is_none());
          st.cfg.alerts.card = Corner::TopRight;
 diff --git a/crates/shell/src/views/bar.rs b/crates/shell/src/views/bar.rs
-index 4302283..f6db0ff 100644
+index 45a7a7f..2a4c5a0 100644
 --- a/crates/shell/src/views/bar.rs
 +++ b/crates/shell/src/views/bar.rs
 @@ -17,6 +17,8 @@ use smooth_platform::media::Cmd;
@@ -616,7 +914,7 @@ index 4302283..f6db0ff 100644
  pub const H: f32 = 40.0;
  pub const PILL_H: f32 = 46.0;
  pub const SLOT: f32 = 42.0;
-@@ -1372,6 +1374,9 @@ fn says(f: &mut Flow, st: &State, ctx: Ctx, what: Pill, wide: f32) {
+@@ -1387,6 +1389,9 @@ fn says(f: &mut Flow, st: &State, ctx: Ctx, what: Pill, wide: f32) {
          Pill::Toast => {
              let Some(t @ Toast { note: n, to, .. }) = &st.toast else { return };
              let file = if let To::File(p) = to { Some(p) } else { None };
@@ -702,10 +1000,10 @@ index 0000000..c2a807c
 +    f.gap(8.0);
 +}
 diff --git a/crates/shell/src/views/home.rs b/crates/shell/src/views/home.rs
-index 96f584b..619b420 100644
+index d4e917d..f1066eb 100644
 --- a/crates/shell/src/views/home.rs
 +++ b/crates/shell/src/views/home.rs
-@@ -685,7 +685,7 @@ mod tests {
+@@ -720,7 +720,7 @@ mod tests {
  
      fn notes(n: u32) -> Vec<Note> {
          (1..=n)
@@ -715,7 +1013,7 @@ index 96f584b..619b420 100644
      }
  
 diff --git a/crates/shell/src/views/note.rs b/crates/shell/src/views/note.rs
-index 29f96cf..f2a53f6 100644
+index a75dfce..590c95c 100644
 --- a/crates/shell/src/views/note.rs
 +++ b/crates/shell/src/views/note.rs
 @@ -18,6 +18,7 @@ const MOST: f32 = 68.0;
@@ -723,6 +1021,6 @@ index 29f96cf..f2a53f6 100644
  pub fn whole(t: &Toast) -> (String, Act) {
      let act = match &t.to {
 +        To::Sender if t.note.card.is_some() => Act::Communicate(t.note.id, smooth_core::toast::comms::Action::Open),
-         To::Sender | To::Timer(_) | To::Event(_) => Act::NoteOpen(t.note.id),
+         To::Sender | To::Flash | To::Timer(_) | To::Event(_) => Act::NoteOpen(t.note.id),
          To::Thread(id) => Act::Agent(id.clone()),
          To::File(p) if smooth_core::downloads::starts_something(p) => Act::Reveal(p.clone()),

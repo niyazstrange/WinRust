@@ -88,7 +88,7 @@ index c8968f3..5e6c457 100644
                  let src = CompositionEffectSourceParameter::Create(h!("below"))?;
                  let brush = c.CreateEffectFactory(&Effect::blur(src.cast::<IGraphicsEffectSource>()?, s.shadow_reach * 0.6))?.CreateBrush()?;
 diff --git a/crates/shell/src/overlay.rs b/crates/shell/src/overlay.rs
-index b56edbc..a8389ad 100644
+index dc67541..d01673b 100644
 --- a/crates/shell/src/overlay.rs
 +++ b/crates/shell/src/overlay.rs
 @@ -214,7 +214,7 @@ pub struct Overlay {
@@ -133,7 +133,7 @@ index b56edbc..a8389ad 100644
                  self.feeler.SetBrush(b)?;
              }
          }
-@@ -1432,7 +1432,7 @@ impl Overlay {
+@@ -1433,7 +1433,7 @@ impl Overlay {
  
      /// What was open is gone, but the blur of the islands may still be the one from before.
      fn freshen(&self) {
