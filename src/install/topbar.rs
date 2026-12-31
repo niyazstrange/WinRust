@@ -195,7 +195,7 @@ pub(crate) fn bar_install() -> Result<(), String> {
             reg_add_str(RUN_KEY, "reshell", &format!("\"{}\"", rsh.display()))?; // fallback
         }
         let _ = winrust_common::launch::program(&rsh.to_string_lossy());
-        run(dst.to_str().unwrap(), &["--restore"])?; // clean state in case a killed instance left the taskbar hidden
+        run(dst.to_str().unwrap(), &["--restore-existing"])?; // clean state in case a killed instance left the taskbar hidden
         // The bar runs elevated (a task with the highest run level starts it at logon without a UAC prompt): that lets it close
         // elevated windows and click elevated apps' tray icons. It starts everything else through explorer, i.e. unelevated.
         // Fallback when the task cannot be made: the plain Run key and a normal-rights bar.

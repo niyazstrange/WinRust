@@ -16,12 +16,15 @@ pub(super) fn run() {
             let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
             std::process::exit(if activate_here(id) { 0 } else { 1 }); // the exit code tells whether the app started
         }
-        if winrust_common::launch::args().any(|a| a == "--restore") {
+        let installing = argv.iter().any(|a| a == "--restore-existing");
+        if installing || argv.iter().any(|a| a == "--restore") {
+            // Smooth installs a dormant copy too. No saved taskbar means no handoff to perform.
+            if installing && saved_taskbar_state().is_none() { return; }
             init_dpi_awareness(); // monitor, bar and work-area rectangles in real pixels here too
             let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
             touchpad::give_back(); system_theme::restore(); // a killed bar left Windows' swipes or tray theme changed
             barmon::apply();
-            restore_taskbar();
+            restore_taskbar(installing);
             announce(); // a killed bar took its tray icons with it; apps re-register with explorer
             return;
         }
