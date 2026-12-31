@@ -1,11 +1,21 @@
 diff --git a/crates/core/src/toast/comms.rs b/crates/core/src/toast/comms.rs
-index 2adb4a6..b2cede7 100644
+index 2adb4a6..feba31d 100644
 --- a/crates/core/src/toast/comms.rs
 +++ b/crates/core/src/toast/comms.rs
-@@ -77,6 +77,14 @@ fn buttons(xml: &str, scheme: &str) -> Vec<(Action, String)> {
+@@ -77,6 +77,24 @@ fn buttons(xml: &str, scheme: &str) -> Vec<(Action, String)> {
      out
  }
  
++/// Only these app windows warrant an accessibility query. The generic
++/// caption by itself never counts as an incoming call.
++pub fn popup_candidate(exe: &str, title: &str) -> bool {
++    title.trim().eq_ignore_ascii_case("WhatsApp") && whatsapp_process(exe)
++}
++
++pub fn whatsapp_process(exe: &str) -> bool {
++    ["WhatsApp", "WhatsAppBeta", "WhatsApp.Root"].iter().any(|name| exe.eq_ignore_ascii_case(name))
++}
++
 +/// Only for a top-level window owned by WhatsApp. Don't treat the chat list as a call.
 +pub fn call_window(title: &str) -> bool {
 +    let s = title.trim().to_lowercase();
@@ -17,7 +27,7 @@ index 2adb4a6..b2cede7 100644
  pub fn inspect(id: &str, app: &str, title: &str, body: &str, xml: &str) -> Option<Card> {
      if id.is_empty() {
          return None;
-@@ -92,7 +100,7 @@ pub fn inspect(id: &str, app: &str, title: &str, body: &str, xml: &str) -> Optio
+@@ -92,7 +110,7 @@ pub fn inspect(id: &str, app: &str, title: &str, body: &str, xml: &str) -> Optio
          Kind::Active
      } else if scenario.is_some_and(|s| s.eq_ignore_ascii_case("incomingCall"))
          || actions.iter().any(|a| a.0 == Action::Accept)
@@ -26,10 +36,22 @@ index 2adb4a6..b2cede7 100644
          Kind::Incoming
      } else {
          Kind::Message
-@@ -130,6 +138,17 @@ mod tests {
+@@ -130,6 +148,29 @@ mod tests {
          assert!(inspect("", "Discord", "", "incoming call", xml).is_none());
      }
  
++    #[test]
++    fn generic_caption_needs_the_real_process_and_an_incoming_control_check() {
++        assert!(popup_candidate("WhatsApp.Root", "WhatsApp"));
++        assert!(popup_candidate("whatsappBeta", " WhatsApp "));
++        assert!(!popup_candidate("chrome", "WhatsApp"));
++        assert!(!popup_candidate("WhatsApp", "Chats"));
++        assert!(!call_window("WhatsApp"));
++        let note = inspect("WhatsApp", "WhatsApp", "WhatsApp", "", r#"<toast scenario="incomingCall">"#).unwrap();
++        assert_eq!(note.kind, Kind::Incoming);
++        assert!(note.actions.is_empty());
++    }
++
 +    #[test]
 +    fn whatsapp_group_calls_and_unrelated_windows() {
 +        for title in ["Incoming group call", "Voice call · WhatsApp", "WhatsApp Call"] {
@@ -45,7 +67,7 @@ index 2adb4a6..b2cede7 100644
      fn local_fallback_and_active_calls() {
          let kind = |body| inspect("Microsoft.YourPhone_123!App", "", "Alice", body, "").unwrap().kind;
 diff --git a/crates/platform/src/notify.rs b/crates/platform/src/notify.rs
-index bd59ca5..4bf1876 100644
+index bd59ca5..f84c232 100644
 --- a/crates/platform/src/notify.rs
 +++ b/crates/platform/src/notify.rs
 @@ -37,7 +37,17 @@ pub struct Note {
@@ -66,17 +88,18 @@ index bd59ca5..4bf1876 100644
      /// The program, and the website if there is one.
      pub fn whole_sender(&self) -> String {
          self.source.as_ref().map_or_else(|| self.app.clone(), |s| format!("{} · {s}", self.app))
-@@ -54,6 +64,9 @@ pub enum Event {
+@@ -54,6 +64,10 @@ pub enum Event {
  pub enum Cmd {
      Look,
      Remove(u32),
 +    Handled(u32, i64),
 +    Call(isize),
++    CallEnded,
 +    Arrival(u32),
      Clear,
      /// Something may have been written.
      Changed,
-@@ -202,7 +215,7 @@ pub(crate) fn watch(tx: Sender<Cmd>) {
+@@ -202,7 +216,7 @@ pub(crate) fn watch(tx: Sender<Cmd>) {
                  }
              }
              // One notification is dozens of writes within a second.
@@ -85,7 +108,7 @@ index bd59ca5..4bf1876 100644
          }
          if let Some(h) = h {
              let _ = FindCloseChangeNotification(h);
-@@ -214,6 +227,7 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
+@@ -214,6 +228,7 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
      let (tx, rx) = channel();
      let _ = tx.send(Cmd::Look);
      watch(tx.clone());
@@ -93,7 +116,7 @@ index bd59ca5..4bf1876 100644
      crate::util::thread("notifications", move || {
          let Ok(l) = UserNotificationListener::Current() else { return post(Event::Denied) };
          let allowed = |s: Result<UserNotificationListenerAccessStatus>| s.is_ok_and(|s| s == UserNotificationListenerAccessStatus::Allowed);
-@@ -221,7 +235,21 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
+@@ -221,7 +236,21 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
          if denied {
              post(Event::Denied);
          }
@@ -115,7 +138,7 @@ index bd59ca5..4bf1876 100644
          // Since when it cannot be read, and when to ask Windows instead.
          let (mut late, mut asks): (Option<Instant>, _) = (None, Asks::default());
          let mut seen: Option<HashSet<u32>> = None;
-@@ -229,24 +257,52 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
+@@ -229,24 +258,72 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
          let mut gone: HashSet<u32> = HashSet::new();
          let (mut looks, mut before) = (Looks::default(), Instant::now());
          loop {
@@ -124,7 +147,7 @@ index bd59ca5..4bf1876 100644
 -            match rx.recv_timeout(if looks.quiet() { IDLE.saturating_sub(before.elapsed()) } else { TURN }) {
 +            let wait = if retry { Duration::from_millis(90) } else if looks.quiet() { IDLE.saturating_sub(before.elapsed()) } else { TURN };
 +            let mut arrival = None;
-+            let mut window = None;
++
 +            let command = rx.recv_timeout(wait);
 +            if std::mem::take(&mut retry) { looks.again(); }
 +            match command {
@@ -132,10 +155,30 @@ index bd59ca5..4bf1876 100644
 +                    arrival = Some(id);
 +                    looks.again();
 +                }
++                Ok(Cmd::CallEnded) => {
++                    popup = None;
++                    home.retain(|n| n.id != CALL_WINDOW);
++                    last.retain(|n| n.id != CALL_WINDOW);
++                    if let Some(ids) = &mut seen { ids.remove(&CALL_WINDOW); }
++                    if !denied { post(Event::All(last.clone(), vec![])); }
++                    continue;
++                }
 +                Ok(Cmd::Call(h)) => {
-+                    if denied || popup.is_some_and(|(old, at): (isize, Instant)| old == h && at.elapsed().as_secs() < 20) { continue; }
-+                    window = Some(h);
-+                    looks.again();
++                    if denied || !allowed(l.GetAccessStatus()) || popup.is_some_and(|(old, at): (isize, Instant)| old == h && at.elapsed().as_secs() < 20) { continue; }
++                    // A popup has no notification DB write to wait for.
++                    if let Some(n) = call_note(h) {
++                        popup = Some((h, Instant::now()));
++                        if last.iter().any(recent_call) { continue; }
++                        gone.remove(&CALL_WINDOW);
++                        home.retain(|old| old.id != CALL_WINDOW);
++                        home.insert(0, n.clone());
++                        home.truncate(40);
++                        last.retain(|old| old.id != CALL_WINDOW);
++                        last.insert(0, n);
++                        if let Some(ids) = &mut seen { ids.insert(CALL_WINDOW); }
++                        post(Event::All(last.clone(), vec![CALL_WINDOW]));
++                    }
++                    continue;
 +                }
 +                Ok(Cmd::Handled(id, at)) => {
 +                    // Only remove the exact toast the shell has presented. Keep a bounded,
@@ -174,7 +217,7 @@ index bd59ca5..4bf1876 100644
                  Ok(Cmd::Stop) | Err(_) => break,
              }
              if before.elapsed() >= IDLE {
-@@ -262,6 +318,7 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
+@@ -262,6 +339,7 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
                  // It can be taken back at any time. No answer is not a no.
                  if access.is_ok() && !std::mem::replace(&mut denied, true) {
                      last.clear();
@@ -182,18 +225,18 @@ index bd59ca5..4bf1876 100644
                      seen = None;
                      post(Event::Denied);
                  }
-@@ -274,6 +331,10 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
+@@ -274,6 +352,10 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
                      (v.iter().map(|n| n.id).collect(), v)
                  }
                  // Windows may be busy with it.
-+                None if arrival.is_some() || window.is_some() => {
++                None if arrival.is_some() => {
 +                    retry = true;
 +                    (last.iter().map(|n| n.id).collect(), last.clone())
 +                }
                  None if late.get_or_insert_with(Instant::now).elapsed() < 5 * TURN => {
                      looks.again();
                      continue;
-@@ -300,6 +361,27 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
+@@ -300,6 +382,19 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
                  }
              };
              still_gone(&mut gone, &ids);
@@ -206,22 +249,14 @@ index bd59ca5..4bf1876 100644
 +            merge_home(&mut home, &mut now);
 +            // A native call toast has richer actions. Prefer it to the provisional
 +            // window entry, in either arrival order.
-+            let recent = |n: &Note| n.id != CALL_WINDOW && n.wa_call() && crate::util::now().abs_diff(n.at) < 20;
-+            if now.iter().any(recent) {
++            if now.iter().any(recent_call) {
 +                home.retain(|n| n.id != CALL_WINDOW);
 +                now.retain(|n| n.id != CALL_WINDOW);
-+            } else if let Some(h) = window {
-+                if let Some(n) = call_note(h) {
-+                    popup = Some((h, Instant::now()));
-+                    gone.remove(&CALL_WINDOW);
-+                    now.retain(|n| n.id != CALL_WINDOW);
-+                    now.push(n);
-+                }
 +            }
              now.retain(|n| !n.title.is_empty() || !n.body.is_empty());
              // Leave out the ones the user got rid of, so a closed panel stays cleared.
              now.retain(|n| !gone.contains(&n.id));
-@@ -309,7 +391,8 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
+@@ -309,7 +404,8 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
              let mut new: Vec<_> = seen.as_ref().map_or(vec![], |s| ids.difference(s).copied().collect());
              for n in &now {
                  use smooth_core::toast::comms::Kind;
@@ -231,7 +266,7 @@ index bd59ca5..4bf1876 100644
                      old.id == n.id && old.aumid == n.aumid && old.card.as_ref().is_some_and(|c| c.kind == Kind::Incoming)
                  ) {
                      new.push(n.id);
-@@ -322,10 +405,32 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
+@@ -322,10 +418,36 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
                  post(Event::All(now, new));
              }
          }
@@ -252,6 +287,10 @@ index bd59ca5..4bf1876 100644
 +    }
 +}
 +
++fn recent_call(n: &Note) -> bool {
++    n.id != CALL_WINDOW && n.wa_call() && crate::util::now().abs_diff(n.at) < 20
++}
++
 +fn call_note(h: isize) -> Option<Note> {
 +    let aumid = crate::wins::whatsapp_call(h)?;
 +    let title = crate::wins::title(h);
@@ -264,7 +303,7 @@ index bd59ca5..4bf1876 100644
  #[cfg(test)]
  mod tests {
      use super::*;
-@@ -366,6 +471,23 @@ mod tests {
+@@ -366,6 +488,23 @@ mod tests {
          assert_eq!(rx.try_recv().unwrap(), ("Some.App".to_string(), "action=open&chat=7".to_string()));
      }
      #[test]
@@ -289,50 +328,184 @@ index bd59ca5..4bf1876 100644
          let db = Db::open(std::path::Path::new(":memory:")).unwrap();
          assert!(notes(&db, 0, 0, &[]).is_none(), "a list that looks different is not an empty one");
 diff --git a/crates/platform/src/wins.rs b/crates/platform/src/wins.rs
-index 7d9e3b8..d8e7910 100644
+index 7d9e3b8..1893def 100644
 --- a/crates/platform/src/wins.rs
 +++ b/crates/platform/src/wins.rs
-@@ -834,6 +834,23 @@ pub enum Change {
+@@ -834,6 +834,28 @@ pub enum Change {
      Banner,
      /// A window like the one Windows shows the volume in; which one.
      Bubble(isize),
 +    Call(isize),
++    CallEnded(isize),
 +}
++
++mod call_popup;
 +
 +/// Validate ownership again before handing a click to a window. A recycled HWND
 +/// or a browser with a WhatsApp tab is not a WhatsApp call.
-+pub fn whatsapp_call(window: isize) -> Option<String> {
++fn whatsapp_owner(window: isize) -> Option<(u32, String)> {
 +    let h = hwnd(window);
 +    if unsafe { GetAncestor(h, GA_ROOT) != h || !IsWindowVisible(h).as_bool() || IsIconic(h).as_bool() } {
 +        return None;
 +    }
 +    let p = pid(h);
 +    let exe = file_stem(&process_path(p)?);
-+    if !["WhatsApp", "WhatsAppBeta", "WhatsApp.Root"].iter().any(|name| exe.eq_ignore_ascii_case(name)) {
-+        return None;
-+    }
-+    if !smooth_core::toast::comms::call_window(&title(window)) { return None; }
++    smooth_core::toast::comms::whatsapp_process(&exe).then_some((p, exe))
++}
++
++pub fn whatsapp_call(window: isize) -> Option<String> {
++    let (p, _) = whatsapp_owner(window)?;
++    if !call_popup::confirmed(window, p) && !smooth_core::toast::comms::call_window(&title(window)) { return None; }
 +    Some(process_aumid(p).filter(|s| !s.is_empty()).unwrap_or_else(|| "WhatsApp".into()))
  }
  
  /// Keep the banners of Windows off the screen, because we show what they say.
-@@ -919,6 +936,8 @@ pub fn watch(post: Post<Change>) {
+@@ -919,6 +941,17 @@ pub fn watch(post: Post<Change>) {
                  MOVED.set(Some(now));
                  Change::Moved
              }
-+            EVENT_OBJECT_SHOW | EVENT_OBJECT_NAMECHANGE if whatsapp_call(id(h)).is_some() => Change::Call(id(h)),
++            EVENT_OBJECT_HIDE | EVENT_OBJECT_DESTROY => return call_popup::closed(id(h)),
++            EVENT_OBJECT_SHOW | EVENT_OBJECT_NAMECHANGE if whatsapp_owner(id(h)).is_some_and(|(p, exe)| {
++                let caption = title(id(h));
++                if smooth_core::toast::comms::popup_candidate(&exe, &caption) {
++                    POST.with_borrow(|post| {
++                        if let Some(post) = post { call_popup::probe(id(h), p, post.clone()); }
++                    });
++                }
++                smooth_core::toast::comms::call_window(&caption)
++            }) => Change::Call(id(h)),
 +            EVENT_OBJECT_NAMECHANGE => return,
              EVENT_OBJECT_SHOW => {
                  match class(h).as_str() {
                      "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" => {}
-@@ -989,6 +1008,7 @@ pub fn watch(post: Post<Change>) {
+@@ -988,7 +1021,8 @@ pub fn watch(post: Post<Change>) {
+             (EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND),
              (EVENT_SYSTEM_MOVESIZEEND, EVENT_SYSTEM_MOVESIZEEND),
              (EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND),
-             (EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW),
+-            (EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW),
++            (EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE),
 +            (EVENT_OBJECT_NAMECHANGE, EVENT_OBJECT_NAMECHANGE),
          ] {
              SetWinEventHook(a, b, None, Some(hook), 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
          }
+diff --git a/crates/platform/src/wins/call_popup.rs b/crates/platform/src/wins/call_popup.rs
+new file mode 100644
+index 0000000..422ad18
+--- /dev/null
++++ b/crates/platform/src/wins/call_popup.rs
+@@ -0,0 +1,112 @@
++//! The incoming call flyout can have the exact same caption as the chat window.
++//! Never query another process's control tree on the hook or shell thread.
++use super::*;
++use std::sync::mpsc::{channel, Sender};
++use windows::Win32::System::Variant::VARIANT;
++
++static ACTIVE: Mutex<Option<(isize, u32)>> = Mutex::new(None);
++static PENDING: Mutex<Vec<(isize, u32, Sender<Signal>)>> = Mutex::new(Vec::new());
++
++enum Signal { Check, Closed }
++
++pub(super) fn confirmed(h: isize, p: u32) -> bool {
++    *ACTIVE.lock().unwrap() == Some((h, p))
++}
++
++pub(super) fn closed(h: isize) {
++    if let Some((_, _, tx)) = PENDING.lock().unwrap().iter().find(|x| x.0 == h) {
++        let _ = tx.send(Signal::Closed);
++    }
++}
++
++#[implement(IUIAutomationStructureChangedEventHandler)]
++struct Changes(Sender<Signal>);
++
++impl IUIAutomationStructureChangedEventHandler_Impl for Changes_Impl {
++    fn HandleStructureChangedEvent(&self, _: Ref<IUIAutomationElement>, _: StructureChangeType,
++        _: *const windows::Win32::System::Com::SAFEARRAY) -> Result<()> {
++        let _ = self.0.send(Signal::Check);
++        Ok(())
++    }
++}
++
++#[implement(IUIAutomationPropertyChangedEventHandler)]
++struct Property(Sender<Signal>);
++
++impl IUIAutomationPropertyChangedEventHandler_Impl for Property_Impl {
++    fn HandlePropertyChangedEvent(&self, _: Ref<IUIAutomationElement>, _: UIA_PROPERTY_ID, _: &VARIANT) -> Result<()> {
++        let _ = self.0.send(Signal::Check);
++        Ok(())
++    }
++}
++
++// Use provider-side conditions. Do not read or copy the chat transcript.
++fn incoming(u: &IUIAutomation, root: &IUIAutomationElement) -> Result<bool> {
++    unsafe {
++        let name = |s: &str| u.CreatePropertyConditionEx(UIA_NamePropertyId, &VARIANT::from(s), PropertyConditionFlags_IgnoreCase);
++        let visible = u.CreatePropertyCondition(UIA_IsOffscreenPropertyId, &false.into())?;
++        let button = u.CreatePropertyCondition(UIA_ControlTypePropertyId, &UIA_ButtonControlTypeId.0.into())?;
++        let accept = u.CreateAndCondition(&name("Accept")?, &button)?;
++        let enabled = root.FindFirst(TreeScope_Descendants, &u.CreateAndCondition(&accept, &visible)?)?.CurrentIsEnabled()?.as_bool();
++        if !enabled { return Ok(false); }
++        let mut labels = name("Voice call")?;
++        for label in ["Video call", "Group call", "Group voice call", "Group video call", "Incoming voice call", "Incoming video call"] {
++            labels = u.CreateOrCondition(&labels, &name(label)?)?;
++        }
++        // Chat headers contain voice/video buttons, not an incoming call description.
++        let text = u.CreatePropertyCondition(UIA_ControlTypePropertyId, &UIA_TextControlTypeId.0.into())?;
++        let description = u.CreateAndCondition(&labels, &text)?;
++        Ok(root.FindFirst(TreeScope_Descendants, &u.CreateAndCondition(&description, &visible)?).is_ok())
++    }
++}
++
++pub(super) fn probe(h: isize, p: u32, post: Post<Change>) {
++    let (tx, rx) = channel();
++    {
++        let mut probes = PENDING.lock().unwrap();
++        if let Some((_, _, old)) = probes.iter().find(|entry| (entry.0, entry.1) == (h, p)) {
++            let _ = old.send(Signal::Check);
++            return;
++        }
++        probes.push((h, p, tx.clone()));
++    }
++    crate::util::thread("call-popup", move || {
++        let valid = || whatsapp_owner(h).is_some_and(|owner| owner.0 == p);
++        let inspect = || -> Result<()> {
++            if !valid() { return Ok(()); }
++            let u: IUIAutomation = unsafe { CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER)? };
++            let root = unsafe { u.ElementFromHandle(hwnd(h))? };
++            let events: IUIAutomationStructureChangedEventHandler = Changes(tx.clone()).into();
++            let subscribed = unsafe { u.AddStructureChangedEventHandler(&root, TreeScope_Subtree, None, &events).is_ok() };
++            // WinUI can publish the controls after EVENT_OBJECT_SHOW. Allow one
++            // bounded layout delay. After that only actual window/UIA events wake us.
++            let mut found = incoming(&u, &root).unwrap_or(false);
++            if !found && valid() {
++                std::thread::sleep(Duration::from_millis(450));
++                found = valid() && incoming(&u, &root).unwrap_or(false);
++            }
++            if found && valid() {
++                let prop: IUIAutomationPropertyChangedEventHandler = Property(tx).into();
++                let properties = [UIA_IsOffscreenPropertyId, UIA_IsEnabledPropertyId, UIA_NamePropertyId];
++                let hooked = unsafe { u.AddPropertyChangedEventHandlerNativeArray(&root, TreeScope_Subtree, None, &prop, &properties).is_ok() };
++                *ACTIVE.lock().unwrap() = Some((h, p));
++                post(Change::Call(h));
++                'events: while let Ok(Signal::Check) = rx.recv() {
++                    for event in rx.try_iter() {
++                        if matches!(event, Signal::Closed) { break 'events; }
++                    }
++                    // Answering can replace the button without replacing the HWND.
++                    if !valid() || !incoming(&u, &root).unwrap_or(false) { break; }
++                }
++                if hooked { let _ = unsafe { u.RemovePropertyChangedEventHandler(&root, &prop) }; }
++            }
++            if subscribed { let _ = unsafe { u.RemoveStructureChangedEventHandler(&root, &events) }; }
++            Ok(())
++        };
++        let _ = inspect();
++        PENDING.lock().unwrap().retain(|entry| (entry.0, entry.1) != (h, p));
++        if ACTIVE.lock().unwrap().take_if(|a| *a == (h, p)).is_some() {
++            post(Change::CallEnded(h));
++        }
++    });
++}
 diff --git a/crates/shell/src/acts.rs b/crates/shell/src/acts.rs
 index 57b9421..e48f053 100644
 --- a/crates/shell/src/acts.rs
@@ -360,7 +533,7 @@ index 57b9421..e48f053 100644
          self.close(false);
          // Private callbacks and inline reply inputs belong to the sender. Hand off
 diff --git a/crates/shell/src/app.rs b/crates/shell/src/app.rs
-index f3b7806..a4bdf5c 100644
+index f3b7806..f725a2a 100644
 --- a/crates/shell/src/app.rs
 +++ b/crates/shell/src/app.rs
 @@ -14,7 +14,7 @@ use smooth_compose::{Bitmap, Gfx};
@@ -372,10 +545,17 @@ index f3b7806..a4bdf5c 100644
  };
  use smooth_core::edit::TextBox;
  use smooth_core::i18n::tr;
-@@ -1752,6 +1752,12 @@ impl App {
+@@ -1752,6 +1752,19 @@ impl App {
                  }
              }
              Msg::Windows(wins::Change::Moved) => self.after(Tick::Look, 60),
++            Msg::Windows(wins::Change::CallEnded(h)) => {
++                if st.wa_window == Some(h) {
++                    st.wa_window = None;
++                    self.to.notes(notify::Cmd::CallEnded);
++                    self.after(Tick::Windows, 0);
++                }
++            }
 +            Msg::Windows(wins::Change::Call(h)) => {
 +                if !st.notes_denied && self.to.notes.is_some() {
 +                    st.wa_window = Some(h);
@@ -385,7 +565,7 @@ index f3b7806..a4bdf5c 100644
              Msg::Windows(wins::Change::Banner) => {
                  self.to.notes(notify::Cmd::Look);
                  if self.banner.shown(Instant::now()) {
-@@ -2624,7 +2630,7 @@ impl App {
+@@ -2624,7 +2637,7 @@ impl App {
          let song = st.music().is_some() && st.song_until.is_some_and(|t| t > now);
          let typing = st.keyboard_until.is_some_and(|t| t > now);
          let level = [st.volume_until, st.light.map(|l| l.1)].into_iter().flatten().any(|t| t > now);
@@ -394,7 +574,7 @@ index f3b7806..a4bdf5c 100644
          let told = st.tells(monitor) && (code || toast);
          level || (!full || st.cfg.alerts.over_full) && told || !full && (shot || song || typing)
      }
-@@ -3039,7 +3045,7 @@ impl App {
+@@ -3039,7 +3052,7 @@ impl App {
                      self.banner.told(Instant::now());
                  }
                  // Even from an app that is muted. The banner may be a moment behind.
@@ -403,7 +583,7 @@ index f3b7806..a4bdf5c 100644
                      self.banner.asked(Instant::now());
                  }
                  // Pictures of people go when their messages do.
-@@ -3079,7 +3085,7 @@ impl App {
+@@ -3079,7 +3092,7 @@ impl App {
              self.st.toast.as_mut().unwrap().note.tray = n.tray.clone();
          }
          self.said = (text, Instant::now());
@@ -412,7 +592,7 @@ index f3b7806..a4bdf5c 100644
              return;
          }
          // Agents are told about by `agents`, which knows the thread. OpenCode has more to say than it writes down.
-@@ -3088,7 +3094,7 @@ impl App {
+@@ -3088,7 +3101,7 @@ impl App {
          }
          let secs = Duration::from_secs(self.st.cfg.alerts.seconds as u64);
          let call = n.card.as_ref().is_some_and(|c| c.kind != smooth_core::toast::comms::Kind::Message);
@@ -421,7 +601,7 @@ index f3b7806..a4bdf5c 100644
              if let Some(d) = smooth_core::codes::find(&format!("{}\n{}", n.title, n.body)) {
                  let from = if n.title.is_empty() { n.app.clone() } else { n.title.clone() };
                  self.keep(StashKind::Code { code: d.clone(), from: from.clone() });
-@@ -3102,8 +3108,14 @@ impl App {
+@@ -3102,8 +3115,14 @@ impl App {
              }
          }
          if self.st.cfg.alerts.in_pill && !self.quiet() {
@@ -437,21 +617,8 @@ index f3b7806..a4bdf5c 100644
              self.dirty |= topic::NOTES;
          }
      }
-diff --git a/crates/shell/src/views/bar/comms.rs b/crates/shell/src/views/bar/comms.rs
-index c2a807c..ac8420a 100644
---- a/crates/shell/src/views/bar/comms.rs
-+++ b/crates/shell/src/views/bar/comms.rs
-@@ -46,7 +46,7 @@ pub(super) fn draw(f: &mut Flow, n: &Note, card: &Card) {
-             spot.tip = Some(tip);
-         });
-     };
--    if card.kind == Kind::Incoming {
-+    if card.kind == Kind::Incoming && (!n.whatsapp() || card.link(Action::Accept).is_some() || card.link(Action::Decline).is_some()) {
-         button('\u{E717}', tr("Accept"), c.good, Action::Accept);
-         button('\u{E778}', tr("Decline"), c.bad, Action::Decline);
-     } else {
 diff --git a/crates/shell/src/state.rs b/crates/shell/src/state.rs
-index ecbcb4f..c16aafd 100644
+index 48dfea2..55c6b22 100644
 --- a/crates/shell/src/state.rs
 +++ b/crates/shell/src/state.rs
 @@ -675,6 +675,7 @@ pub struct State {
@@ -493,3 +660,16 @@ index ecbcb4f..c16aafd 100644
          let shot = self.shot.map(|s| s.until).filter(|t| *t > now);
          if shot.is_some() && shot > toast {
              // Of these two whichever came last.
+diff --git a/crates/shell/src/views/bar/comms.rs b/crates/shell/src/views/bar/comms.rs
+index c2a807c..ac8420a 100644
+--- a/crates/shell/src/views/bar/comms.rs
++++ b/crates/shell/src/views/bar/comms.rs
+@@ -46,7 +46,7 @@ pub(super) fn draw(f: &mut Flow, n: &Note, card: &Card) {
+             spot.tip = Some(tip);
+         });
+     };
+-    if card.kind == Kind::Incoming {
++    if card.kind == Kind::Incoming && (!n.whatsapp() || card.link(Action::Accept).is_some() || card.link(Action::Decline).is_some()) {
+         button('\u{E717}', tr("Accept"), c.good, Action::Accept);
+         button('\u{E778}', tr("Decline"), c.bad, Action::Decline);
+     } else {

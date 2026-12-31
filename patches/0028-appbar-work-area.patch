@@ -1,0 +1,368 @@
+diff --git a/crates/core/src/layout.rs b/crates/core/src/layout.rs
+index a7d1520..993c569 100644
+--- a/crates/core/src/layout.rs
++++ b/crates/core/src/layout.rs
+@@ -71,6 +71,34 @@ impl Edge {
+ /// Left, top, right and bottom, in pixels.
+ pub type Sides = [i32; 4];
+ 
++/// Reserve from the physical monitor boundary, never from the last work area.
++/// Keep the three edges we do not own, including other docked bars.
++pub fn dock_room(screen: Sides, mut work: Sides, edge: Edge, depth: i32) -> Sides {
++    let d = depth.max(0);
++    match edge {
++        Edge::Left => work[0] = screen[0] + d,
++        Edge::Top => work[1] = screen[1] + d,
++        Edge::Right => work[2] = screen[2] - d,
++        Edge::Bottom => work[3] = screen[3] - d,
++    }
++    work
++}
++
++#[test]
++fn dock_room_repairs_both_directions_without_stacking() {
++    use Edge::*;
++    let monitor = [-1920, 120, 0, 1320];
++    for (edge, want) in [(Bottom, [-1910, 140, -30, 1251]), (Top, [-1910, 189, -30, 1280]),
++        (Left, [-1851, 140, -30, 1280]), (Right, [-1910, 140, -69, 1280])] {
++        let original = [-1910, 140, -30, 1280];
++        for prior in [0, 52, 69, 92, 138] {
++            let old = dock_room(monitor, original, edge, prior);
++            assert_eq!(dock_room(monitor, old, edge, 69), want);
++        }
++        assert_eq!(dock_room(monitor, want, edge, 0), dock_room(monitor, original, edge, 0));
++    }
++}
++
+ /// Where a maximised window belongs once the room for windows is another one. It reaches beyond the room by its own border,
+ /// `most` at most and the same on every side. `None` for one that does not fill the old room, such as one that has followed
+ /// already.
+diff --git a/crates/platform/src/taskbar.rs b/crates/platform/src/taskbar.rs
+index b974de1..5c43495 100644
+--- a/crates/platform/src/taskbar.rs
++++ b/crates/platform/src/taskbar.rs
+@@ -289,7 +289,11 @@ pub fn cover_again() {
+ }
+ /// Put everything back, without waiting for Explorer longer than that. The guard does what is not done by then.
+ pub fn give_back(time: Duration) {
+-    ask(restore);
++    ask(|| {
++        // WM_ENDSESSION can run before the shell's normal leave path.
++        for (h, claim) in STRIPS.take() { remove(h, claim); }
++        restore();
++    });
+     if !time.is_zero() {
+         finish(time);
+     }
+@@ -354,16 +358,11 @@ pub fn strip_rect(m: &crate::util::Monitor, edge: Edge, deep: i32) -> RECT {
+     }
+ }
+ 
+-/// Whether `work` (`left, top, right, bottom`) still overlaps the reserved edge strip.
+-pub fn strip_uncovered(work: (i32, i32, i32, i32), m: &crate::util::Monitor, edge: Edge, deep: i32) -> bool {
+-    let s = strip_rect(m, edge, deep);
+-    deep > 0
+-        && match edge {
+-            Edge::Bottom => work.3 > s.top,
+-            Edge::Top => work.1 < s.bottom,
+-            Edge::Left => work.0 < s.right,
+-            Edge::Right => work.2 > s.left,
+-        }
++/// Over-reservation is drift too. In particular an old DPI or a second
++/// taskbar can leave a strip of wallpaper between the work area and our band.
++pub fn strip_drift(work: (i32, i32, i32, i32), m: &crate::util::Monitor, edge: Edge, deep: i32) -> bool {
++    let w = [work.0, work.1, work.2, work.3];
++    deep > 0 && smooth_core::layout::dock_room([m.x, m.y, m.x + m.w, m.y + m.h], w, edge, deep) != w
+ }
+ 
+ /// Current work area of `monitor` as `(left, top, right, bottom)`.
+@@ -405,20 +404,70 @@ impl Rooms {
+     }
+ }
+ 
++#[derive(Clone, Copy)]
++struct Claim {
++    id: isize,
++    screen: Sides,
++    edge: Edge,
++    deep: i32,
++}
++
++impl Claim {
++    /// Runs on the serial AppBar worker. A late job must never write the old
++    /// display's geometry onto a reused monitor handle.
++    fn sync(self, release: bool) -> bool {
++        use smooth_core::layout::dock_room;
++        let mut mi = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
++        if !unsafe { GetMonitorInfoW(HMONITOR(self.id as _), &mut mi) }.as_bool() { return false; }
++        let (s, w) = (mi.rcMonitor, mi.rcWork);
++        let old = [w.left, w.top, w.right, w.bottom];
++        if [s.left, s.top, s.right, s.bottom] != self.screen { return false; }
++        let expected = dock_room(self.screen, old, self.edge, self.deep);
++        if release && old != expected { return false; }
++        let want = if release { dock_room(self.screen, old, self.edge, 0) } else { expected };
++        if old == want { return true; }
++        let [left, top, right, bottom] = want;
++        if left >= right || top >= bottom { return false; }
++        let mut r = RECT { left, top, right, bottom };
++        unsafe {
++            // Session-only. Avoid blocking on every window during the notification.
++            if SystemParametersInfoW(SPI_SETWORKAREA, 0, Some((&raw mut r).cast()), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)).is_err() {
++                return false;
++            }
++            let _ = PostMessageW(Some(HWND_BROADCAST), WM_SETTINGCHANGE, WPARAM(SPI_SETWORKAREA.0 as usize), LPARAM(0));
++        }
++        true
++    }
++}
++
+ /// Reserves a strip along the screen edge, so maximised windows do not go under the bar.
+ pub struct Strip {
+     hwnd: isize,
+ }
++
++// Owned only by the serial taskbar worker. Track direct fallback writes on
++// the same queue as ABM_NEW/SETPOS/REMOVE, including emergency teardown.
++thread_local! {
++    static STRIPS: std::cell::RefCell<std::collections::BTreeMap<isize, Option<Claim>>> = const { std::cell::RefCell::new(std::collections::BTreeMap::new()) };
++}
++
++fn remove(h: isize, claim: Option<Claim>) {
++    unsafe { SHAppBarMessage(ABM_REMOVE, &mut data(crate::util::hwnd(h))) };
++    if let Some(c) = claim { c.sync(true); }
++}
++
+ impl Strip {
+     pub fn new(hwnd: isize, message: u32) -> Strip {
+         ask(move || {
+             let mut d = data(crate::util::hwnd(hwnd));
+             d.uCallbackMessage = message;
+             unsafe { SHAppBarMessage(ABM_NEW, &mut d) };
++            STRIPS.with_borrow_mut(|bars| bars.insert(hwnd, None));
+         });
+         Strip { hwnd }
+     }
+-    pub fn set(&self, m: &crate::util::Monitor, edge: Edge, deep: i32) {
++    pub fn set(&self, m: &crate::util::Monitor, edge: Edge, deep: i32, repair: bool) {
++        let claim = Claim { id: m.id, screen: [m.x, m.y, m.x + m.w, m.y + m.h], edge, deep };
+         let rc = strip_rect(m, edge, deep);
+         let edge = match edge {
+             Edge::Bottom => ABE_BOTTOM,
+@@ -429,10 +478,15 @@ impl Strip {
+         let hwnd = self.hwnd;
+         ask(move || {
+             let mut d = data(crate::util::hwnd(hwnd));
++            if !STRIPS.with_borrow(|bars| bars.contains_key(&hwnd)) { return; }
+             d.uEdge = edge;
+             d.rc = rc;
+             // No ABM_QUERYPOS: the bar's place is fixed, only the reservation matters.
+-            unsafe { SHAppBarMessage(ABM_SETPOS, &mut d) };
++            let ok = unsafe { SHAppBarMessage(ABM_SETPOS, &mut d) } != 0;
++            // With rs-shell replacing Explorer the proxy tray has no AppBar
++            // manager to forward to. A successful send alone is not proof either.
++            let direct = (main_bar() == 0 || !ok || repair) && claim.sync(false);
++            STRIPS.with_borrow_mut(|bars| bars.insert(hwnd, direct.then_some(claim)));
+         });
+     }
+ }
+@@ -440,7 +494,9 @@ impl Drop for Strip {
+     fn drop(&mut self) {
+         let h = self.hwnd;
+         ask(move || {
+-            unsafe { SHAppBarMessage(ABM_REMOVE, &mut data(crate::util::hwnd(h))) };
++            if let Some(claim) = STRIPS.with_borrow_mut(|bars| bars.remove(&h)) {
++                remove(h, claim);
++            }
+         });
+     }
+ }
+@@ -522,11 +578,11 @@ mod tests {
+         ] {
+             let r = strip_rect(&m, edge, 60);
+             assert_eq!((r.left, r.top, r.right, r.bottom), strip, "{edge:?}");
+-            assert_eq!([all, exact, more].map(|w| strip_uncovered(w, &m, edge, 60)), [true, false, false], "{edge:?}");
+-            assert!(!strip_uncovered(all, &m, edge, 0), "nothing was asked for");
++            assert_eq!([all, exact, more].map(|w| strip_drift(w, &m, edge, 60)), [true, false, true], "{edge:?}");
++            assert!(!strip_drift(all, &m, edge, 0), "nothing was asked for");
+             // What somebody else takes at another edge does not count.
+             let other = if edge.upright() { (all.0, 200, all.2, 1300) } else { (-1800, all.1, -100, all.3) };
+-            assert!(strip_uncovered(other, &m, edge, 60), "{edge:?}");
++            assert!(strip_drift(other, &m, edge, 60), "{edge:?}");
+         }
+     }
+     #[test]
+diff --git a/crates/shell/src/app.rs b/crates/shell/src/app.rs
+index 56ea668..0e68554 100644
+--- a/crates/shell/src/app.rs
++++ b/crates/shell/src/app.rs
+@@ -70,6 +70,7 @@ pub enum Tick {
+     Cover,
+     /// The room for windows has changed.
+     Rooms,
++    CheckStrips,
+     /// The pointer has rested on the preview of a window.
+     Peek,
+     Tip,
+@@ -1049,7 +1050,13 @@ impl App {
+                 }
+                 self.after(Tick::Look, self.pause());
+             }
+-            Tick::Cover => taskbar::cover_again(),
++            Tick::Cover => {
++                taskbar::cover_again();
++                self.later(Tick::CheckStrips, 1250);
++            }
++            Tick::CheckStrips => {
++                for s in &mut self.screens { s.check_strip(&self.st); }
++            }
+             Tick::Tip => self.show_tip(),
+             Tick::Peek => self.peek_now(),
+             Tick::Line => self.dirty |= topic::MEDIA,
+@@ -1267,6 +1274,7 @@ impl App {
+                 // SPI_SETWORKAREA
+                 if what == 0x2F && !self.run.trial {
+                     self.later(Tick::Rooms, 200);
++                    self.later(Tick::CheckStrips, 1250);
+                 }
+                 // Read both values. Windows' Custom mode can change just one of them.
+                 let pair = util::theme_pair();
+@@ -1375,11 +1383,8 @@ impl App {
+                 }
+                 self.after(Tick::Cover, 1500);
+             }
+-            Ev::Strip => {
+-                for s in &mut self.screens {
+-                    s.check_strip(&self.st);
+-                }
+-            }
++            // AppBar callbacks often arrive inside the worker's quiet period.
++            Ev::Strip => self.later(Tick::CheckStrips, 1250),
+             Ev::Ending => {
+                 self.screen_time();
+                 self.save_now();
+@@ -2138,7 +2143,16 @@ impl App {
+     fn with_bar(&self, c: &Config) -> Vec<usize> {
+         c.bar.bars(&self.st.displays.iter().map(|d| d.key.as_str()).collect::<Vec<_>>())
+     }
++    fn release_strips(&mut self) {
++        if !self.screens.is_empty() && !self.run.trial {
++            for s in &mut self.screens { s.forget_strip(); }
++            // Strip::drop enqueues ABM_REMOVE. Keep every HWND and the proxy
++            // tray alive until those requests finish, with one bounded wait.
++            taskbar::finish(Duration::from_millis(750));
++        }
++    }
+     fn build(&mut self) -> Result<()> {
++        self.release_strips();
+         self.screens.clear();
+         // A game that changes the resolution brings us here while it has the screen.
+         let full = wins::fullscreen(wins::foreground());
+@@ -2171,6 +2185,10 @@ impl App {
+             now.len() == self.screens.len() && now.iter().zip(&self.screens).all(|(a, b)| *a == b.m)
+         };
+         if same {
++            // Resume can reset Explorer without changing the display list.
++            if self.st.cfg.general.replace_taskbar && !self.run.trial {
++                self.after(Tick::Cover, 0);
++            }
+             if self.gfx.recover() {
+                 for s in &mut self.screens {
+                     s.recover_thumbs();
+@@ -2182,6 +2200,7 @@ impl App {
+                 }
+             }
+             for s in &mut self.screens {
++                s.display_changed();
+                 s.check_strip(&self.st);
+                 s.settle();
+             }
+@@ -2361,6 +2380,7 @@ impl App {
+             taskbar::finish(Duration::from_millis(300));
+             tray::start(self.link.post(Msg::Tray));
+         } else if on {
++            self.release_strips();
+             tray::stop();
+             self.tray_hover.end();
+             taskbar::give_back(Duration::ZERO);
+@@ -3855,12 +3875,11 @@ impl App {
+     fn leave(&mut self) {
+         self.end_peek();
+         wins::let_banner();
+-        // From now on nobody is told that this copy is running, so another one can take its place.
+-        win::destroy(self.host);
+         self.screen_time();
+         self.save_now();
+         audio::stop_listening();
+         keys::stop();
++        self.release_strips();
+         tray::stop();
+         smooth_platform::indicator::stop();
+         self.tray_hover.end();
+@@ -3869,6 +3888,8 @@ impl App {
+             taskbar::give_back(Duration::from_secs(2));
+             self.rooms.clone().follow_soon();
+         }
++        // Only now can another copy start reserving its strips.
++        win::destroy(self.host);
+     }
+ 
+     // For the parts of the program that live in other files.
+diff --git a/crates/shell/src/overlay.rs b/crates/shell/src/overlay.rs
+index 0dda8e7..54b6a4c 100644
+--- a/crates/shell/src/overlay.rs
++++ b/crates/shell/src/overlay.rs
+@@ -458,8 +458,15 @@ impl Overlay {
+             self.forget_strip();
+             return;
+         }
+-        let deep = (layout::strip(st) * self.scale).round() as i32;
+-        self.strip.get_or_insert_with(|| Strip::new(self.show, win::STRIP)).set(&self.m, self.edge, deep);
++        self.strip_tries = 0;
++        self.place_strip(st);
++    }
++    fn place_strip(&mut self, st: &State) {
++        let deep = self.depth(st);
++        self.strip.get_or_insert_with(|| Strip::new(self.show, win::STRIP)).set(&self.m, self.edge, deep, self.strip_tries >= 2);
++    }
++    fn depth(&self, st: &State) -> i32 {
++        (layout::strip(st) * self.scale).round() as i32
+     }
+     /// Reserve the strip again if Explorer dropped it from this screen's work area. As a new one, since the old one may still
+     /// be on Explorer's list without counting.
+@@ -468,11 +475,14 @@ impl Overlay {
+         if self.strip.is_none() || !smooth_platform::taskbar::calm(Duration::from_secs(1)) {
+             return;
+         }
+-        let deep = (layout::strip(st) * self.scale).round() as i32;
++        let deep = self.depth(st);
+         let Some(work) = smooth_platform::taskbar::work_area(self.m.id) else { return };
+-        if ask_again(&mut self.strip_tries, smooth_platform::taskbar::strip_uncovered(work, &self.m, self.edge, deep)) {
++        if ask_again(&mut self.strip_tries, smooth_platform::taskbar::strip_drift(work, &self.m, self.edge, deep)) {
++            // Reassert the stock bar's auto-hide before registering the replacement.
++            // A second failed check enables an absolute work-area repair.
++            smooth_platform::taskbar::cover_again();
+             self.strip = None;
+-            self.reserve(st, true);
++            self.place_strip(st);
+         }
+     }
+     /// The part of the monitor the bar needs, down to the edge: `left, top, right, bottom`.
+@@ -480,6 +490,9 @@ impl Overlay {
+         let r = strip_rect(&self.m, self.edge, ((st.cfg.bar.distance + views::bar::PILL_H) * self.scale).round() as i32);
+         (r.left, r.top, r.right, r.bottom)
+     }
++    pub fn display_changed(&mut self) {
++        self.strip_tries = 0;
++    }
+     pub fn forget_strip(&mut self) {
+         self.strip = None;
+         self.strip_tries = 0;
+@@ -497,7 +510,7 @@ impl Overlay {
+     /// All that is kept free for the bar, in pixels: exactly as deep as `reserve` has it, or a line of the desktop would show.
+     /// `over`: so much larger on all sides but the one towards the windows.
+     fn band_place(&self, st: &State, over: f32) -> Rect {
+-        let (all, deep) = (self.whole_screen(), (layout::strip(st) * self.scale).round());
++        let (all, deep) = (self.whole_screen(), self.depth(st) as f32);
+         self.edge.place(all, Seat { at: -over, len: self.edge.turn(all).0 + 2.0 * over, off: -over, deep: deep + over })
+     }
+     /// Is this point, in units of the interface, on the bar while that is one piece? There may be no island there.

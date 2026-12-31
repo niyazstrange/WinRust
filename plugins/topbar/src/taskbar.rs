@@ -110,7 +110,13 @@ pub(super) unsafe fn remember_taskbar_state() -> usize {
 }
 
 pub(super) unsafe fn show_taskbar(state: usize) {
+    restore_tray(state, false);
+}
+
+unsafe fn restore_tray(state: usize, installing: bool) {
     match tray_state() {
+        // Starting bare Explorer with an existing replacement desktop can open Home.
+        winrust_common::settings::ShellTray::NotFound if installing => {}
         winrust_common::settings::ShellTray::NotFound => {
             // No explorer taskbar (rs-shell): start explorer to bring back the native taskbar (#302).
             let _ = winrust_common::proc::start_shell_explorer();
@@ -129,14 +135,14 @@ pub(super) unsafe fn show_taskbar(state: usize) {
 /// `--restore`: what a killed bar left behind. Its strips go first, as when the bar closes: Explorer reserves the room of
 /// its own taskbars when they leave auto-hide, and the whole screen set after that let maximized windows cover them
 /// (#2244). A bar that closed by itself left no file and has given the room back already.
-pub(super) unsafe fn restore_taskbar() {
+pub(super) unsafe fn restore_taskbar(installing: bool) {
     let saved = saved_taskbar_state();
     if saved.is_some() || matches!(tray_state(), winrust_common::settings::ShellTray::NotFound) {
         let [l, t, r, b] = barmon::rect();
         set_work_area(RECT { left: l, top: t, right: r, bottom: b });
         second::restore_work_areas();
     }
-    show_taskbar(saved.unwrap_or(ABS_ALWAYSONTOP as usize));
+    restore_tray(saved.unwrap_or(ABS_ALWAYSONTOP as usize), installing);
     forget_taskbar_state();
 }
 

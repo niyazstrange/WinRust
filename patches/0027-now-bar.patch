@@ -138,7 +138,7 @@ index 745eee5..472ede2 100644
          let shown = self.st.toast.as_ref().map(|t| &t.note).filter(|n| n.id == 0 && id == 0);
          if let Some(filed) = shown.and_then(|c| self.st.notes.iter().find(|n| self.st.same_message(c, n))).map(|n| n.id) {
 diff --git a/crates/shell/src/app.rs b/crates/shell/src/app.rs
-index 08d9176..42240db 100644
+index 9980fc6..56ea668 100644
 --- a/crates/shell/src/app.rs
 +++ b/crates/shell/src/app.rs
 @@ -684,6 +684,7 @@ impl App {
@@ -212,7 +212,7 @@ index 08d9176..42240db 100644
                  // A card stays while it is pointed at.
                  if let (Some(t), Some((_, Slot::Note, _))) = (&mut self.st.toast, self.hover) {
                      t.until = t.until.max(now + Duration::from_secs(1));
-@@ -1762,6 +1796,11 @@ impl App {
+@@ -1769,6 +1803,11 @@ impl App {
              Msg::Windows(wins::Change::Call(h)) => {
                  if !st.notes_denied && self.to.notes.is_some() {
                      st.wa_window = Some(h);
@@ -224,7 +224,7 @@ index 08d9176..42240db 100644
                      self.to.notes(notify::Cmd::Call(h));
                  }
              }
-@@ -2212,7 +2251,7 @@ impl App {
+@@ -2219,7 +2258,7 @@ impl App {
      }
      /// Whether a panel with the music card is open.
      pub fn music_card(&self) -> bool {
@@ -233,7 +233,7 @@ index 08d9176..42240db 100644
      }
      fn sings(&self) -> bool {
          let read = self.music_card() && self.st.tab == Tab::Lyrics;
-@@ -2402,6 +2441,12 @@ impl App {
+@@ -2409,6 +2448,12 @@ impl App {
      pub fn windows(&mut self) {
          let (on_bar, in_switcher) = wins::all_desktops();
          let all = self.lister.list(on_bar || in_switcher);
@@ -246,7 +246,7 @@ index 08d9176..42240db 100644
          let st = &mut self.st;
          let apps: Vec<(&str, &str)> = st.apps.iter().map(|a| (a.id.as_str(), a.target.as_str())).collect();
          let shared = shared(&st.apps);
-@@ -2673,6 +2718,9 @@ impl App {
+@@ -2680,6 +2725,9 @@ impl App {
          let before = self.st.battery;
          let b = power::battery();
          if b != before {
@@ -256,7 +256,7 @@ index 08d9176..42240db 100644
              self.st.battery = b;
              self.dirty |= topic::POWER;
          }
-@@ -2721,6 +2769,10 @@ impl App {
+@@ -2728,6 +2776,10 @@ impl App {
              win::capture(None);
              self.let_go();
          }
@@ -267,7 +267,7 @@ index 08d9176..42240db 100644
          if what == What::PowerPill || self.panel() == Some(&What::PowerPill) {
              self.cancel_power();
          }
-@@ -2904,6 +2956,10 @@ impl App {
+@@ -2911,6 +2963,10 @@ impl App {
      }
      /// Close what is open. `back`: return the keyboard to whoever had it.
      pub fn close(&mut self, back: bool) {
@@ -278,7 +278,7 @@ index 08d9176..42240db 100644
          self.cancel_power();
          self.snipping = false;
          self.cancel(Tick::Snip);
-@@ -3036,6 +3092,8 @@ impl App {
+@@ -3043,6 +3099,8 @@ impl App {
          }
          match e {
              notify::Event::Denied => {
@@ -287,7 +287,7 @@ index 08d9176..42240db 100644
                  self.st.notes_denied = true;
                  self.st.notes.clear();
                  if self.st.toast.as_ref().is_some_and(|t| t.note.id != 0) {
-@@ -3052,6 +3110,14 @@ impl App {
+@@ -3059,6 +3117,14 @@ impl App {
                          self.st.toast = None;
                      }
                  }
@@ -302,7 +302,7 @@ index 08d9176..42240db 100644
                  self.st.notes = v;
                  if !new.is_empty() {
                      self.banner.told(Instant::now());
-@@ -3064,6 +3130,15 @@ impl App {
+@@ -3071,6 +3137,15 @@ impl App {
                  let notes = &self.st.notes;
                  self.st.icons.borrow_mut().retain(|k, _| k.strip_prefix(FACE).is_none_or(|p| notes.iter().any(|n| n.face.as_ref().is_some_and(|f| f.path == p))));
                  let fresh: Vec<_> = self.st.notes.iter().filter(|n| new.contains(&n.id) && !self.st.cfg.alerts.muted.contains(&n.aumid)).cloned().collect();
@@ -318,7 +318,7 @@ index 08d9176..42240db 100644
                  for n in fresh.into_iter().rev() {
                      self.toast(n);
                  }
-@@ -3119,14 +3194,27 @@ impl App {
+@@ -3126,14 +3201,27 @@ impl App {
                  return;
              }
          }
@@ -348,7 +348,7 @@ index 08d9176..42240db 100644
              self.st.told_on = on;
              self.dirty |= topic::NOTES;
          }
-@@ -3614,6 +3702,7 @@ impl App {
+@@ -3621,6 +3709,7 @@ impl App {
          if now.reads_notifications() != self.to.notes.is_some() {
              self.to.notes(notify::Cmd::Stop);
              self.to.notes = now.reads_notifications().then(|| notify::start(self.link.post(Msg::Notes)));

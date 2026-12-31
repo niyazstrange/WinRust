@@ -203,7 +203,7 @@ index e48f053..745eee5 100644
          self.st.timer = Some(t);
          self.timer_changed();
 diff --git a/crates/shell/src/app.rs b/crates/shell/src/app.rs
-index a4bdf5c..08d9176 100644
+index f725a2a..9980fc6 100644
 --- a/crates/shell/src/app.rs
 +++ b/crates/shell/src/app.rs
 @@ -89,6 +89,7 @@ pub enum Tick {
@@ -241,7 +241,7 @@ index a4bdf5c..08d9176 100644
                  self.screen_time();
                  self.visible = on;
                  self.look_at_keyboard();
-@@ -2139,6 +2146,7 @@ impl App {
+@@ -2146,6 +2153,7 @@ impl App {
          self.after(Tick::Display, 2000);
      }
      pub fn start_over(&mut self) {
@@ -249,7 +249,7 @@ index a4bdf5c..08d9176 100644
          self.end_peek();
          (self.shown, self.hover, self.edge, self.pointer, self.focus, self.switch_cursor) = (Shown::default(), None, None, None, None, None);
          self.st.keys = None;
-@@ -2713,6 +2721,9 @@ impl App {
+@@ -2720,6 +2728,9 @@ impl App {
              win::capture(None);
              self.let_go();
          }
@@ -259,7 +259,7 @@ index a4bdf5c..08d9176 100644
          if what != What::Start {
              self.st.start_folder = None;
          }
-@@ -2893,6 +2904,7 @@ impl App {
+@@ -2900,6 +2911,7 @@ impl App {
      }
      /// Close what is open. `back`: return the keyboard to whoever had it.
      pub fn close(&mut self, back: bool) {

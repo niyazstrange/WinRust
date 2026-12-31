@@ -167,7 +167,7 @@ pub(crate) fn smooth_cleanup_before_uninstall() {
 }
 
 /// Stops classic `topbar.exe` and `reshell.exe` so their watchdog does not conflict with Smooth.
-fn stop_classic_bar() {
+fn stop_classic_bar(cleanup: &Path) {
     let _ = run("reg", &["delete", RUN_KEY, "/v", "topbar", "/f"]);
     let _ = crate::task::delete("topbar");
     let _ = run("reg", &["delete", RUN_KEY, "/v", "reshell", "/f"]);
@@ -175,9 +175,9 @@ fn stop_classic_bar() {
     for proc_name in ["reshell.exe", "topbar.exe", "oxid-settings.exe", "rusty-lyrics.exe", "view-bar-spotify.exe"] {
         let _ = run("taskkill", &["/f", "/im", proc_name]);
     }
-    let old = bar_dir().join("topbar.exe");
-    if old.is_file() {
-        let _ = run(&old.to_string_lossy(), &["--restore"]);
+    // Use the staged binary: an older installed Topbar only knows full shell recovery.
+    if bar_dir().join("topbar.exe").is_file() {
+        soft("topbar cleanup", run(&cleanup.to_string_lossy(), &["--restore-existing"]));
     }
 }
 
@@ -191,7 +191,7 @@ pub(crate) fn smooth_install() -> Result<(), String> {
 pub(super) fn prepare_smooth() -> Result<bool, String> {
     with_payload(&["smooth.exe", "topbar.exe", "rs-du.exe"], |d| {
         fs::create_dir_all(bar_dir()).map_err(|e| e.to_string())?;
-        stop_classic_bar();
+        stop_classic_bar(&d.join("topbar.exe"));
         let dst = smooth_exe();
         smooth_stop_exe(&dst);
         put(&d.join("smooth.exe"), &dst)?;
