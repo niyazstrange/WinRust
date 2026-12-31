@@ -1,0 +1,282 @@
+diff --git a/Cargo.toml b/Cargo.toml
+index 27f246f..dc7ec6b 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -34,7 +34,7 @@ features = [
+   "Management_Deployment", "Media", "Media_Control", "Media_Ocr", "Networking_Connectivity", "Networking_NetworkOperators", "Networking_Vpn",
+   "Storage", "Storage_FileProperties", "Storage_Search", "Storage_Streams",
+   "System", "System_Power", "UI", "UI_Composition", "UI_Composition_Desktop",
+-  "UI_Notifications", "UI_Notifications_Management", "UI_ViewManagement",
++  "UI_Shell", "UI_Notifications", "UI_Notifications_Management", "UI_ViewManagement",
+   "Wdk_Graphics_Direct3D",
+   "Win32_Devices_Display", "Win32_Devices_Properties", "Win32_Foundation", "Win32_Globalization",
+   "Win32_Graphics_Direct2D", "Win32_Graphics_Direct2D_Common", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11",
+diff --git a/crates/platform/src/focus.rs b/crates/platform/src/focus.rs
+new file mode 100644
+index 0000000..e571c6c
+--- /dev/null
++++ b/crates/platform/src/focus.rs
+@@ -0,0 +1,84 @@
++//! Supported Windows Focus controls. Only end sessions started here, unless
++//! the user explicitly clicks Stop on a running Windows session.
++use crate::Post;
++use std::sync::mpsc::{channel, Sender};
++use windows::Foundation::{DateTime, TypedEventHandler};
++use windows::UI::Notifications::{ToastNotificationManager, ToastNotificationMode};
++use windows::UI::Shell::FocusSessionManager;
++
++#[derive(Clone, Copy, Default, Debug)]
++pub struct Status {
++    pub active: bool,
++    pub quiet: bool,
++    pub stopped: bool,
++}
++
++enum Request {
++    Refresh,
++    Set(Option<i64>),
++    Stop,
++    Exit,
++}
++pub struct Bridge(Sender<Request>);
++
++impl Bridge {
++    pub fn set(&self, end: Option<i64>) {
++        let _ = self.0.send(Request::Set(end));
++    }
++    pub fn stop(&self) {
++        let _ = self.0.send(Request::Stop);
++    }
++}
++
++impl Drop for Bridge {
++    fn drop(&mut self) {
++        let _ = self.0.send(Request::Exit);
++    }
++}
++
++pub fn start(post: Post<Status>) -> Bridge {
++    let (send, rx) = channel();
++    let tx = send.clone();
++    crate::util::thread("focus", move || {
++        let manager = FocusSessionManager::GetDefault().ok();
++        let notes = ToastNotificationManager::GetDefault().ok();
++        let changed = tx.clone();
++        let ft = manager.as_ref().and_then(|m| m.IsFocusActiveChanged(&TypedEventHandler::new(move |_, _| {
++            let _ = changed.send(Request::Refresh);
++            Ok(())
++        })).ok());
++        let nt = notes.as_ref().and_then(|n| n.NotificationModeChanged(&TypedEventHandler::new(move |_, _| {
++            let _ = tx.send(Request::Refresh);
++            Ok(())
++        })).ok());
++        let active = || manager.as_ref().and_then(|m| m.IsFocusActive().ok());
++        let mut owned: Option<windows::UI::Shell::FocusSession> = None;
++        for request in std::iter::once(Request::Refresh).chain(rx) {
++            match request {
++                Request::Set(end) => {
++                    if let Some(s) = owned.take() { let _ = s.End(); }
++                    if let (Some(m), Some(end), Some(false)) = (&manager, end, active()) {
++                        owned = if end == 0 {
++                            m.TryStartFocusSession()
++                        } else {
++                            m.TryStartFocusSession2(DateTime { UniversalTime: (end + 11_644_473_600) * 10_000_000 })
++                        }.ok();
++                    }
++                }
++                Request::Stop => {
++                    if let Some(m) = &manager { let _ = m.DeactivateFocus(); }
++                }
++                Request::Refresh => {}
++                Request::Exit => break,
++            }
++            let focus = active();
++            let stopped = focus == Some(false) && owned.take().is_some();
++            let quiet = notes.as_ref().and_then(|n| n.NotificationMode().ok()).is_some_and(|v| v != ToastNotificationMode::Unrestricted);
++            post(Status { active: focus.unwrap_or(false), quiet, stopped });
++        }
++        if let (Some(m), Some(t)) = (manager, ft) { let _ = m.RemoveIsFocusActiveChanged(t); }
++        if let (Some(m), Some(t)) = (notes, nt) { let _ = m.RemoveNotificationModeChanged(t); }
++        if let Some(s) = owned { let _ = s.End(); }
++    });
++    Bridge(send)
++}
+diff --git a/crates/platform/src/lib.rs b/crates/platform/src/lib.rs
+index 823fb58..d680126 100644
+--- a/crates/platform/src/lib.rs
++++ b/crates/platform/src/lib.rs
+@@ -24,6 +24,7 @@ pub mod keys;
+ pub mod media;
+ pub mod net;
+ pub mod night;
++pub mod focus;
+ pub mod notify;
+ pub mod ocr;
+ pub mod opencode;
+diff --git a/crates/shell/src/acts.rs b/crates/shell/src/acts.rs
+index 6260e72..57b9421 100644
+--- a/crates/shell/src/acts.rs
++++ b/crates/shell/src/acts.rs
+@@ -519,6 +519,7 @@ impl App {
+                 self.later(Tick::Night, 150);
+                 self.dirty |= topic::POWER;
+             }
++            Act::StopFocus => self.to.focus.stop(),
+             Act::AllDark(on) => {
+                 self.st.all_dark = on;
+                 util::thread("dark mode", move || util::set_all_dark(on));
+diff --git a/crates/shell/src/app.rs b/crates/shell/src/app.rs
+index 3c20802..f3b7806 100644
+--- a/crates/shell/src/app.rs
++++ b/crates/shell/src/app.rs
+@@ -218,6 +218,7 @@ struct Devices {
+ }
+ 
+ pub struct Services {
++    pub focus: os::focus::Bridge,
+     pub audio: Sender<audio::Cmd>,
+     pub media: Sender<media::Cmd>,
+     pub net: Sender<net::Cmd>,
+@@ -455,6 +456,7 @@ impl App {
+         st.installed = crate::install::installed();
+         media::quiet(&st.cfg.pill.quiet);
+         let to = Services {
++            focus: os::focus::start(link.post(Msg::Focus)),
+             audio: audio::start_with_badge(link.post(Msg::Sound), link.post(Msg::AppVolume)),
+             media: media::start(link.post(Msg::Track), link.post(Msg::Players)),
+             net: net::start(link.post(Msg::Net), link.post(|()| Msg::Device)),
+@@ -1721,6 +1723,18 @@ impl App {
+                 self.st.desks = d;
+                 self.dirty |= topic::APPS;
+             }
++            Msg::Focus(status) => {
++                st.focus_status = status;
++                if status.stopped {
++                    if st.timer.as_ref().is_some_and(|t| t.focus && t.paused.is_none() && t.left() > Duration::from_secs(2)) {
++                        st.timer = None;
++                        self.timer_changed();
++                    } else if st.cfg.alerts.do_not_disturb {
++                        self.set(|c| c.alerts.do_not_disturb = false);
++                    }
++                }
++                self.dirty |= topic::TIMER | topic::NOTES | topic::POWER;
++            }
+             Msg::Notes(e) => self.notes(e),
+             Msg::Tray(e) => self.tray(e),
+             Msg::Numbers(n) => {
+@@ -3052,7 +3066,7 @@ impl App {
+         self.st.cfg.alerts.quiet_shared && os::privacy::shared()
+     }
+     pub fn quiet(&self) -> bool {
+-        self.st.cfg.alerts.do_not_disturb || self.st.timer.as_ref().is_some_and(|t| t.focus && t.paused.is_none()) || self.shared()
++        self.st.focus_status.active || self.st.focus_status.quiet || self.st.cfg.alerts.do_not_disturb || self.st.timer.as_ref().is_some_and(|t| t.focus && t.paused.is_none()) || self.shared()
+     }
+     /// Let the pill say something.
+     pub fn toast(&mut self, n: notify::Note) {
+@@ -3355,6 +3369,7 @@ impl App {
+                     timer.go_on();
+                 }
+                 self.st.timer = Some(timer);
++                if t.focus && !t.paused { self.sync_focus(); }
+             } else {
+                 let _ = std::fs::remove_file(kept);
+             }
+@@ -3425,8 +3440,15 @@ impl App {
+             self.say_update(&tr("Smooth {} is here").replace("{}", &v.to_string()), tr("Click to see what is new"));
+         }
+     }
++    fn sync_focus(&self) {
++        let timer = self.st.timer.as_ref().filter(|t| t.focus && t.paused.is_none());
++        let end = timer.map(|t| util::now() + t.left().as_secs() as i64 + 1);
++        self.to.focus.set(end.or_else(|| self.st.cfg.alerts.do_not_disturb.then_some(0)));
++    }
++
+     /// Written down at once, so that it goes on after an update, a restart of Windows or a crash.
+     pub fn timer_changed(&mut self) {
++        self.sync_focus();
+         self.cancel(Tick::Second);
+         self.dirty |= topic::TIMER;
+         let kept = file("timer.json");
+@@ -3497,6 +3519,7 @@ impl App {
+         }
+         self.unsaved.config = true;
+         self.after(Tick::Save, 400);
++        if was.alerts.do_not_disturb != now.alerts.do_not_disturb { self.sync_focus(); }
+         if was.look.theme != now.look.theme && now.look.theme != Theme::Auto {
+             let dark = now.look.theme == Theme::Dark;
+             util::thread("theme-sync", move || util::set_all_dark(dark));
+diff --git a/crates/shell/src/jobs.rs b/crates/shell/src/jobs.rs
+index 4d1abee..7d06b8d 100644
+--- a/crates/shell/src/jobs.rs
++++ b/crates/shell/src/jobs.rs
+@@ -64,6 +64,7 @@ pub enum Msg {
+     Xbox(bool),
+     Keyboard(os::keyboard::Now),
+     Desks(os::desks::Desks),
++    Focus(os::focus::Status),
+     Notes(os::notify::Event),
+     Tray(os::tray::Event),
+     Numbers(os::badges::Numbers),
+diff --git a/crates/shell/src/state.rs b/crates/shell/src/state.rs
+index 3d2f844..ecbcb4f 100644
+--- a/crates/shell/src/state.rs
++++ b/crates/shell/src/state.rs
+@@ -338,6 +338,7 @@ pub enum Act {
+     Vpn(String, bool),
+     Night(bool),
+     /// Windows and the apps, not our own theme.
++    StopFocus,
+     AllDark(bool),
+     /// Connect a paired device, or let it go.
+     Device(u128, bool),
+@@ -654,6 +655,7 @@ pub struct State {
+     pub screens: Vec<os::power::Screen>,
+     pub mode: Option<os::power::Mode>,
+     /// Whether Windows and the apps are dark.
++    pub focus_status: os::focus::Status,
+     pub all_dark: bool,
+     /// Whether night light is on, if we can tell.
+     pub night: Option<bool>,
+@@ -877,6 +879,7 @@ impl State {
+             can_hibernate: false,
+             screens: vec![],
+             mode: None,
++            focus_status: Default::default(),
+             all_dark: false,
+             night: None,
+             plans: vec![],
+diff --git a/crates/shell/src/views/quick.rs b/crates/shell/src/views/quick.rs
+index 8319a4c..530c3cc 100644
+--- a/crates/shell/src/views/quick.rs
++++ b/crates/shell/src/views/quick.rs
+@@ -398,10 +398,12 @@ fn small_tile(ui: &mut Ui, r: Rect, t: Tile) {
+     let (st, dark) = (ui.st, ui.c.dark);
+     let (mut glyph, mut name) = tile(t);
+     let (on, act) = match t {
++        Tile::Quiet if !st.cfg.alerts.do_not_disturb && (st.focus_status.quiet || st.focus_status.active) =>
++            (Some(true), Act::Url("ms-settings:notifications".into())),
+         Tile::Quiet => (Some(st.cfg.alerts.do_not_disturb), Act::Set(Rc::new(|c| c.alerts.do_not_disturb ^= true))),
+         Tile::Focus => {
+             let on = st.timer.as_ref().is_some_and(|t| t.focus);
+-            (Some(on), if on { Act::TimerStop } else { Act::Focus })
++            (Some(on || st.focus_status.active), if on { Act::TimerStop } else if st.focus_status.active { Act::StopFocus } else { Act::Focus })
+         }
+         Tile::Theme => {
+             name = if dark { tr("Dark") } else { tr("Light") };
+diff --git a/crates/shell/src/views/settings.rs b/crates/shell/src/views/settings.rs
+index b6e99fc..39df187 100644
+--- a/crates/shell/src/views/settings.rs
++++ b/crates/shell/src/views/settings.rs
+@@ -1078,7 +1078,11 @@ fn alerts(l: &mut List) {
+     let st = l.ui.st;
+     let cfg = &st.cfg;
+     l.section(tr("Notifications"));
+-    l.toggle(tr("Do not disturb"), tr("New ones wait quietly in the home panel"), cfg.alerts.do_not_disturb, |c| c.alerts.do_not_disturb ^= true);
++    if !cfg.alerts.do_not_disturb && (l.ui.st.focus_status.active || l.ui.st.focus_status.quiet) {
++        l.switch(tr("Do not disturb"), tr("Like Windows"), true, Act::Url("ms-settings:notifications".into()));
++    } else {
++        l.toggle(tr("Do not disturb"), tr("New ones wait quietly in the home panel"), cfg.alerts.do_not_disturb, |c| c.alerts.do_not_disturb ^= true);
++    }
+     l.toggle(tr("Quiet while the screen is shared"), tr("Or recorded, or shown the same by a projector"), cfg.alerts.quiet_shared, |c| c.alerts.quiet_shared ^= true);
+     let places = [(tr("Off"), None), (tr("Pill"), Some(Corner::Off)), ("↖", Some(Corner::TopLeft)), ("↗", Some(Corner::TopRight)), ("↙", Some(Corner::BottomLeft)), ("↘", Some(Corner::BottomRight))];
+     let place = cfg.alerts.in_pill.then_some(cfg.alerts.card);

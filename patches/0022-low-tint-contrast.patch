@@ -1,0 +1,174 @@
+diff --git a/crates/compose/src/painter.rs b/crates/compose/src/painter.rs
+index b554323..f4c1b03 100644
+--- a/crates/compose/src/painter.rs
++++ b/crates/compose/src/painter.rs
+@@ -244,6 +244,7 @@ pub struct Painter<'a> {
+     /// What can be seen of the area; anything outside is not worth drawing.
+     seen: Rect,
+     clips: Vec<Rect>,
++    pub halo: bool,
+ }
+ 
+ fn c(v: Color) -> D2D1_COLOR_F {
+@@ -262,7 +263,7 @@ impl<'a> Painter<'a> {
+             dc.SetTransform(&base);
+             dc.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+         }
+-        Self { dc, gfx, base, scale, size, seen: rect(0.0, 0.0, size.0, size.1), clips: vec![] }
++        Self { dc, gfx, base, scale, size, seen: rect(0.0, 0.0, size.0, size.1), clips: vec![], halo: false }
+     }
+     pub fn shared(&self) -> &'a Shared {
+         &self.gfx.shared
+@@ -408,6 +409,11 @@ impl<'a> Painter<'a> {
+         }
+     }
+     /// One line, vertically centred in `a`, ending with an ellipsis when it does not fit.
++    fn halo_brush(&self, ink: Color) -> Option<ID2D1SolidColorBrush> {
++        if !self.halo || ink.a < 0.45 { return None; }
++        let tint = if ink.luminance() > 0.36 { Color::BLACK } else { Color::WHITE };
++        self.brush(tint.alpha(ink.a * 0.065))
++    }
+     pub fn text(&self, s: &str, a: Rect, t: TextStyle) {
+         if let Some(cut) = self.gfx.shared.cut.borrow_mut().as_mut() {
+             let (w, h) = self.gfx.shared.measure(s, t.size, t.weight, t.wrap.then_some(a.w));
+@@ -425,6 +431,12 @@ impl<'a> Painter<'a> {
+             let utf: Vec<u16> = s.encode_utf16().collect();
+             let Ok(l) = sh.dwrite.CreateTextLayout(&utf, &f, a.w, a.h) else { return };
+             let _ = l.SetTypography(&sh.tabular, DWRITE_TEXT_RANGE { startPosition: 0, length: utf.len() as u32 });
++            if let Some(edge) = self.halo_brush(t.color) {
++                let d = 0.8 / self.scale;
++                for (x, y) in [(d, 0.0), (-d, 0.0), (0.0, -d), (0.0, d)] {
++                    self.dc.DrawTextLayout(v2(a.x + x, a.y + y), &l, &edge, D2D1_DRAW_TEXT_OPTIONS_CLIP);
++                }
++            }
+             self.dc.DrawTextLayout(v2(a.x, a.y), &l, &b, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT | D2D1_DRAW_TEXT_OPTIONS_CLIP);
+         }
+     }
+@@ -457,6 +469,12 @@ impl<'a> Painter<'a> {
+                     grow = grow.offset((o.left - o.right) / 2.0, (o.top - o.bottom) / 2.0);
+                 }
+             }
++            if let Some(edge) = self.halo_brush(col) {
++                let d = 0.8 / self.scale;
++                for (x, y) in [(d, 0.0), (-d, 0.0), (0.0, -d), (0.0, d)] {
++                    self.dc.DrawText(text, &f, &r(grow.offset(x, y)), &edge, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
++                }
++            }
+             self.dc.DrawText(text, &f, &r(grow), &b, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
+         }
+     }
+diff --git a/crates/core/src/config.rs b/crates/core/src/config.rs
+index 9b82920..ed221db 100644
+--- a/crates/core/src/config.rs
++++ b/crates/core/src/config.rs
+@@ -1101,7 +1101,7 @@ impl Look {
+ 
+     pub fn palette(&self, dark: bool, accent: Color) -> crate::color::Palette {
+         let mut pal = crate::color::Palette::new(dark, accent, self.tint);
+-        if let Some(light) = self.light_tint.filter(|_| !dark) {
++        if let Some(light) = self.light_tint.or_else(|| (self.tint < 0.35).then_some(self.tint)).filter(|_| !dark) {
+             pal.tint.0.a = light;
+             pal.tint.1.a = (light + 0.04).min(0.97);
+         }
+diff --git a/crates/shell/src/app.rs b/crates/shell/src/app.rs
+index 1f91db4..b0c746b 100644
+--- a/crates/shell/src/app.rs
++++ b/crates/shell/src/app.rs
+@@ -1935,7 +1935,7 @@ impl App {
+                 let other = replace_pictures(&mut st.desktops, small);
+                 let glass = replace_pictures(&mut self.walls, blurred);
+                 let accent = accent.unwrap_or(smooth_core::color::rgb(0x7aa2f7));
+-                if accent != st.accent || glass {
++                if accent != st.accent || glass || (other && st.low_tint()) {
+                     st.accent = accent;
+                     self.look();
+                     self.restyle();
+@@ -2023,7 +2023,7 @@ impl App {
+     pub fn wallpaper(&self) {
+         let glass = self.screens.iter().any(|s| Self::backdrop(&self.st, s) == Glass::Wallpaper);
+         // The accent colour needs the main screen only.
+-        let n = if glass || self.st.cfg.bar.zone(Island::Wallpaper).is_some() { self.screens.len() } else { 1 };
++        let n = if glass || self.st.low_tint() || self.st.cfg.bar.zone(Island::Wallpaper).is_some() { self.screens.len() } else { 1 };
+         let v = self.screens.iter().take(n).map(|s| (s.m.id, s.m.x, s.m.y, s.m.w, s.m.h)).collect();
+         jobs::wallpaper(&self.link, v, glass);
+     }
+@@ -3481,7 +3481,7 @@ impl App {
+                 self.gfx.shared.set_family(&now.look.font);
+             }
+             self.look();
+-            if (was.look.glass, was.look.saving) != (now.look.glass, now.look.saving) {
++            if (was.look.glass, was.look.saving, was.look.tint, was.look.light_tint) != (now.look.glass, now.look.saving, now.look.tint, now.look.light_tint) {
+                 self.wallpaper();
+             }
+             self.after(Tick::Restyle, 25);
+diff --git a/crates/shell/src/state.rs b/crates/shell/src/state.rs
+index 0aaa3f3..70fe27b 100644
+--- a/crates/shell/src/state.rs
++++ b/crates/shell/src/state.rs
+@@ -970,6 +970,11 @@ impl State {
+         }
+     }
+     /// The colours for everything.
++    pub fn low_tint(&self) -> bool {
++        self.look.transparency && self.contrast.is_none() && self.cfg.look.glass != smooth_core::config::Glass::Solid
++            && self.pal.tint.0.a < 0.35
++    }
++
+     pub fn colour(&mut self, dark: bool, accent: Color) {
+         if let Some(c) = self.contrast {
+             self.pal = Palette::contrast(c);
+@@ -977,6 +982,13 @@ impl State {
+         }
+         let look = &self.cfg.look;
+         self.pal = look.palette(dark, accent);
++        if self.low_tint() {
++            // Composite a second, neutral layer on cards only. Keep the outer tint unchanged.
++            let c = self.pal.card;
++            let milk = if dark { Color::BLACK } else { Color::WHITE };
++            let a = 0.13 + c.a * 0.87;
++            self.pal.card = c.mix(milk, 0.13 / a).alpha(a);
++        }
+         let line = match look.border {
+             Border::Normal => return,
+             Border::Clear if dark => Color::WHITE.alpha(0.45),
+diff --git a/crates/shell/src/surface.rs b/crates/shell/src/surface.rs
+index 20c789c..260bced 100644
+--- a/crates/shell/src/surface.rs
++++ b/crates/shell/src/surface.rs
+@@ -593,6 +593,24 @@ impl Page {
+         let mut out = Out::default();
+         self.chrome.paint(at.w, at.h, k, |p| {
+             let mut ui = Ui::new(p, cx.st, cx.ctx);
++            if ui.p.halo && matches!(w, What::Island(_)) {
++                // Sample only the cached desktop thumbnail under this island. No screen reads.
++                let image = cx.st.desktops.get(&cx.ctx.monitor);
++                let mut risk = 0.0_f32;
++                if let Some(b) = image.filter(|b| b.w > 0 && b.h > 0) {
++                    for i in 0..9 {
++                        let x = ((at.x + at.w * (i as f32 + 0.5) / 9.0) / cx.ctx.w * b.w as f32) as u32;
++                        let y = (at.cy() / cx.ctx.h * b.h as f32) as u32;
++                        let j = ((y.min(b.h - 1) * b.w + x.min(b.w - 1)) * 4) as usize;
++                        if let Some([blue, green, red, _]) = b.bgra.get(j..j + 4) {
++                            let l = (0.2126 * *red as f32 + 0.7152 * *green as f32 + 0.0722 * *blue as f32) / 255.0;
++                            risk = risk.max(if ui.c.dark { l } else { 1.0 - l });
++                        }
++                    }
++                }
++                let veil = if ui.c.dark { smooth_core::color::Color::BLACK } else { smooth_core::color::Color::WHITE };
++                ui.p.fill(ui.p.area(), views::radius(cx.st, w, (at.w, at.h)), veil.alpha(0.12 + risk * risk * 0.26));
++            }
+             views::draw(&mut ui, w);
+             out = ui.out;
+         })?;
+diff --git a/crates/shell/src/ui.rs b/crates/shell/src/ui.rs
+index c9e28f7..6cf3d67 100644
+--- a/crates/shell/src/ui.rs
++++ b/crates/shell/src/ui.rs
+@@ -283,6 +283,7 @@ pub enum Kind {
+ 
+ impl<'a, 'p> Ui<'a, 'p> {
+     pub fn new(p: &'a mut Painter<'p>, st: &'a State, ctx: Ctx) -> Self {
++        p.halo = st.low_tint();
+         Ui { p, st, c: st.pal, out: Out::default(), ctx }
+     }
+     pub fn style(size: f32, weight: u16, color: Color, align: Align) -> TextStyle {
