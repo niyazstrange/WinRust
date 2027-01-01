@@ -4,6 +4,7 @@
 // rs-shell --disable    back to the normal shell (deletes that one value)
 // rs-shell --dry-run    print what it would start, change nothing
 // rs-shell --overlay    run NEXT TO explorer.exe (it stays the shell): topbar + desktop + keep the bar alive. Started at logon by the "rs-overlay" scheduled task (HKCU Run as the fallback).
+// rs-shell --after-install   hand over the current session without replaying sign-in programs.
 // Put it next to topbar.exe. Recovery from a black screen: Ctrl+Alt+Del -> Task Manager -> run explorer.exe,
 // then `rs-shell --disable`; or sign in as another admin and run `reg delete` on the key printed by --enable.
 // Also: starts `rust-explorer.exe --desktop` (desktop icons), Win+D = show desktop / bring the windows back (winrust-common),
@@ -12,6 +13,7 @@
 // Run .exe entries are started directly via winrust_common::launch::new_instance (CreateProcessW / ShellExecuteW; Task Manager's disabled list in StartupApproved is honoured;
 // HKCU RunOnce entries are run once and removed; no HKLM RunOnce or startup-delay rules), topbar's "open" still shells out to explorer.exe for /select; upgrade when those matter.
 mod autostart;
+mod handoff;
 mod lnk;
 mod overlay;
 mod overlay_boot;
@@ -48,10 +50,11 @@ fn main() {
     let a: Vec<String> = winrust_common::launch::args().skip(1).collect();
     let code = match a.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
         [] => { if !bootstrap() && overlay_boot::claim_supervisor() { run_shell(); } 0 }
-        ["--overlay"] => {
+        [mode @ ("--overlay" | "--after-install")] => {
+            let after_install = *mode == "--after-install";
             let safe = unsafe { windows_sys::Win32::UI::WindowsAndMessaging::GetSystemMetrics(windows_sys::Win32::UI::WindowsAndMessaging::SM_CLEANBOOT) != 0 };
             let custom_shell = reg::get_text(WINLOGON, "Shell").is_some_and(|s| s.to_ascii_lowercase().contains("rs-shell.exe"));
-            if !safe && !custom_shell && !winrust_common::launch::leave_job() { overlay(); }
+            if handoff::allow(safe, custom_shell, after_install) && !winrust_common::launch::leave_job() { overlay(after_install); }
             0
         }
         ["--dry-run"] => {

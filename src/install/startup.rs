@@ -44,7 +44,11 @@ impl ShellStartup {
 }
 
 pub(super) fn start_overlay(task: bool) {
-    if !(task && crate::task::run("rs-overlay").is_ok()) {
-        let _ = winrust_common::launch::session_user_args(&rx_dir().join("rs-shell.exe"), &["--overlay"]);
+    if task && crate::task::run("rs-overlay").is_ok() { return; }
+    // Direct Winlogon registration removes rs-overlay. A regular --overlay would
+    // exit on seeing that registration, leaving this session without a desktop.
+    if !winrust_common::launch::session_user_args(&rx_dir().join("rs-shell.exe"), &["--after-install"]) {
+        log("rs-shell: could not start desktop in the interactive session");
+        WARN.lock().unwrap().push(tr!("installer.overlay_is_not_running_now_it_starts_at").into());
     }
 }

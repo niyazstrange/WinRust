@@ -30,6 +30,7 @@ pub(crate) fn rx_setup() -> Result<Option<bool>, String> {
     let sid = sid.as_str();
     ensure_user_hive_loaded(sid)?;
     let mut stopped = false;
+    let mut shell_updated = false;
     let r = with_payload(&["rust-explorer.exe", "rs-shell.exe"], |d| {
         // an antivirus may delete a freshly unpacked exe: find out before the running copies are stopped
         for n in ["rust-explorer.exe", "rs-shell.exe"] {
@@ -47,6 +48,7 @@ pub(crate) fn rx_setup() -> Result<Option<bool>, String> {
         let (fm, sh) = (rx_dir().join("rust-explorer.exe"), rx_dir().join("rs-shell.exe"));
         put(&d.join("rust-explorer.exe"), &fm)?;
         put(&d.join("rs-shell.exe"), &sh)?;
+        shell_updated = true;
         backup_folder_bindings(sid)?;
         // Save the baseline after staging the files, immediately before the first shell change.
         if first_setup && !has_snapshot {
@@ -77,10 +79,13 @@ pub(crate) fn rx_setup() -> Result<Option<bool>, String> {
     });
     // An update that failed after the overlay was stopped (the antivirus took the new rs-shell.exe, a registry write was
     // denied): start the installed one again instead of leaving the session without its desktop until the next sign-in.
-    if r.is_err() && stopped && !first_setup && rx_dir().join("rs-shell.exe").is_file()
-        && crate::task::run("rs-overlay").is_err()
-    {
-        let _ = winrust_common::launch::session_user_args(&rx_dir().join("rs-shell.exe"), &["--overlay"]);
+    if r.is_err() && stopped && !first_setup && rx_dir().join("rs-shell.exe").is_file() {
+        if shell_updated {
+            super::super::startup::start_overlay(false);
+        } else if crate::task::run("rs-overlay").is_err() {
+            // Staging failed before replacing a binary that may predate --after-install.
+            let _ = winrust_common::launch::session_user_args(&rx_dir().join("rs-shell.exe"), &["--overlay"]);
+        }
     }
     r
 }
