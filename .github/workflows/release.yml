@@ -20,6 +20,7 @@ jobs:
       contents: read
     env:
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
+      WINRUST_RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
     steps:
       - name: Disable Windows Defender real-time scanning
         run: Set-MpPreference -DisableRealtimeMonitoring $true -ErrorAction SilentlyContinue
@@ -57,6 +58,11 @@ jobs:
           $ErrorActionPreference = 'Stop'
           New-Item -ItemType Directory -Force dist | Out-Null
           Copy-Item -LiteralPath target\release\plugin-launcher.exe -Destination dist\WinRust.exe -Force
+          $info = (Get-Item -LiteralPath dist\WinRust.exe).VersionInfo
+          $expected = ($env:WINRUST_RELEASE_TAG -creplace '^v', '') + '.0'
+          if ($info.ProductName -cne 'WinRust-Smooth' -or $info.FileVersion -cne $expected -or $info.ProductVersion -cne $expected) {
+            throw "Expected WinRust-Smooth $expected in WinRust.exe Windows properties"
+          }
           Compress-Archive -Path payload\*.exe -DestinationPath dist\WinRust-exes.zip -Force
           if (-not (Test-Path -LiteralPath dist\WinRust.exe -PathType Leaf)) { throw 'Missing dist\WinRust.exe' }
           if (-not (Test-Path -LiteralPath dist\WinRust-exes.zip -PathType Leaf)) { throw 'Missing dist\WinRust-exes.zip' }
@@ -105,5 +111,6 @@ jobs:
             gh release create "$TAG" -R "$REPO" dist/WinRust.exe dist/WinRust-exes.zip dist/SHA256SUMS.txt \
               --target "$TARGET" \
               --title "WinRust + Smooth $TAG" \
+              --notes "[Code signing policy](https://github.com/$REPO/blob/$TARGET/CODE_SIGNING_POLICY.md) · [Privacy policy](https://github.com/$REPO/blob/$TARGET/PRIVACY.md)" \
               --generate-notes
           fi

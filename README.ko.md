@@ -13,4 +13,5 @@ WinRust-Smooth는 [WinRust](https://github.com/HuhDept/WinRust)의 Windows 네�
 - [현재 프로젝트 개요 (영어)](README.md)
 - [포크 기능 목록](docs/fork-features.md)
 - [이전 WinRust 구성 요소 상세 문서 (과거 참고용, 현재 설치 지침 아님)](https://github.com/niyazstrange/WinRust-Smooth/blob/66846f02e126405dd6396c036015f19c735b78f4/README.ko.md)
+- [코드 서명 정책](CODE_SIGNING_POLICY.md) · [개인정보 처리방침](PRIVACY.md) (영어)
 - [GPL-3.0-only](LICENSE-GPL-3.0) · [LICENSE](LICENSE)

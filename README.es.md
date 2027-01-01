@@ -13,4 +13,5 @@ Integraciones propias: sincronización global de tema claro/oscuro, acento y cri
 - [Descripción actual del proyecto (inglés)](README.md)
 - [Inventario de funciones del fork](docs/fork-features.md)
 - [Documentación anterior de los componentes WinRust (referencia histórica, no guía de instalación actual)](https://github.com/niyazstrange/WinRust-Smooth/blob/66846f02e126405dd6396c036015f19c735b78f4/README.es.md)
+- [Política de firma de código](CODE_SIGNING_POLICY.md) · [Privacidad](PRIVACY.md) (en inglés)
 - [GPL-3.0-only](LICENSE-GPL-3.0) · [LICENSE](LICENSE)
