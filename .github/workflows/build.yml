@@ -75,6 +75,11 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $changes = git -C third_party/smooth status --short
           if ($LASTEXITCODE -or $changes) { throw "Smooth must be clean after building. Check patches/*.patch. $changes" }
+      - name: Report x64 installer size
+        if: matrix.name == 'build'
+        run: |
+          $bytes = (Get-Item target/release/plugin-launcher.exe).Length
+          "WinRust.exe (x64) is $bytes bytes. Change from v0.5.5 is $($bytes - 105195520) bytes." >> $env:GITHUB_STEP_SUMMARY
       - name: Test localized WinTools shortcuts
         run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\test-wintools-links.ps1
       - name: Clippy and tests

@@ -116,20 +116,17 @@ The installer is in English. Its corner holds a language drop-down — English, 
 
 </details>
 
-## Antivirus warnings
+## Antivirus warnings and download verification
 
-Some antivirus programs (Kaspersky, ESET, a few engines on VirusTotal) flag `WinRust.exe` or delete one of the programs it unpacks. These are heuristic guesses, not a known malware signature. WinRust looks suspicious to them because:
+Bitdefender and other antivirus tools may flag `WinRust.exe` because it's unsigned, unpacks several programs and changes which shell starts at sign-in. These actions can trigger a false positive. Smooth is 100% open source under GPL-3.0 and does not inject code into `explorer.exe`.
 
-- the exe is not code-signed yet;
-- it carries its programs inside one file and unpacks them while installing;
-- it does what a shell replacement has to do: starts its programs at sign-in through scheduled tasks, listens for Win-key shortcuts, stops Explorer and Windows Search.
+Download `WinRust.exe` and `SHA256SUMS.txt` from the **same [GitHub release](https://github.com/niyazstrange/WinRust-Smooth/releases)**. In the download folder, run this PowerShell command.
 
-To check what you downloaded:
+```powershell
+Get-FileHash .\WinRust.exe -Algorithm SHA256
+```
 
-- `Get-FileHash WinRust.exe` must match the hash in the same release's `manifest.txt` (signed with the project's key, the auto-updater checks the same file);
-- all the source is in this repository, and CI builds and tests every push.
-
-If the installer says a file was removed, your antivirus took it: restore it from quarantine, and please report it to the vendor as a false positive (most have a web form for that).
+Compare the entire hash with the `WinRust.exe` line in `SHA256SUMS.txt`. If they differ, **do not run the file**. A match confirms the download matches the published file. It does not guarantee safety. If a warning persists, leave protection on and submit the detection to the antivirus vendor for review.
 
 ## Remove
 

@@ -1,4 +1,4 @@
-# Daily check for upstream updates from fursonek/smooth (third_party/smooth) and HuhDept/WinRust (main).
+# Weekly check for upstream updates from fursonek/smooth (third_party/smooth) and HuhDept/WinRust (main).
 # Never modifies main directly and never force-pushes on conflict.
 # Note: PRs created with the default GITHUB_TOKEN do not automatically trigger on: pull_request workflows;
 # add a SYNC_TOKEN repository secret (fine-grained PAT with contents/pull-requests/issues write) if you want
@@ -7,7 +7,7 @@ name: upstream-sync
 
 on:
   schedule:
-    - cron: '30 3 * * *' # Daily at 09:00 IST (03:30 UTC)
+    - cron: '30 3 * * 1' # Mondays at 09:00 IST (03:30 UTC)
   workflow_dispatch:
 
 concurrency:
@@ -88,13 +88,6 @@ jobs:
             echo "Open PR #${EXISTING_PR} already tracks this exact upstream state."
             exit 0
           fi
-          if [ "$HAS_ISSUES" = "true" ]; then
-            EXISTING_ISSUE="$(gh issue list -R "$REPO" --state open --limit 50 --json number,body --jq ".[] | select((.body // \"\") | contains(\"$MARKER\")) | .number" | head -n1 || true)"
-            if [ -n "$EXISTING_ISSUE" ]; then
-              echo "Open issue #${EXISTING_ISSUE} already tracks this exact upstream conflict."
-              exit 0
-            fi
-          fi
 
           SMOOTH_LOG=""
           SMOOTH_FILES=""
@@ -158,7 +151,7 @@ jobs:
           {
             echo "$MARKER"
             echo ""
-            echo "Automated daily upstream check against [\`PRIORITIES.md\`](PRIORITIES.md)."
+            echo "Automated weekly upstream check against [\`PRIORITIES.md\`](PRIORITIES.md)."
             echo ""
             if [ "$SMOOTH_UPDATED" = true ]; then
               echo "## \`fursonek/smooth\` (\`${SMOOTH_OLD:0:7}\` -> \`${SMOOTH_SHORT}\`)"
@@ -220,8 +213,19 @@ jobs:
               TITLE="Upstream sync conflict: smooth (${SMOOTH_SHORT}) + WinRust (${WINRUST_SHORT})"
             fi
             if [ "$HAS_ISSUES" = "true" ]; then
-              gh issue create -R "$REPO" --title "$TITLE" --body-file "$BODY_FILE"
-              echo "Opened conflict issue."
+              # Reuse the oldest open report across upstream revisions. A failed
+              # query must stop the run instead of creating a duplicate.
+              EXISTING_ISSUE="$(gh api --paginate "repos/$REPO/issues?state=open&per_page=100" \
+                --jq '.[] | select(.pull_request == null and (.title | startswith("Upstream sync conflict:")) and
+                  ((.body // "") | startswith("<!-- upstream-sync:"))) | .number' | sort -n | sed -n '1p')"
+              if [ -n "$EXISTING_ISSUE" ]; then
+                gh api --method PATCH "repos/$REPO/issues/$EXISTING_ISSUE" \
+                  -f title="$TITLE" -F body=@"$BODY_FILE" --silent
+                echo "Updated conflict issue #$EXISTING_ISSUE."
+              else
+                gh issue create -R "$REPO" --title "$TITLE" --body-file "$BODY_FILE"
+                echo "Opened conflict issue."
+              fi
               exit 0
             fi
             echo "Repository issues are disabled; opening a draft conflict-report PR instead."
