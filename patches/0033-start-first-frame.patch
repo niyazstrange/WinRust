@@ -1,0 +1,343 @@
+diff --git a/crates/compose/src/gfx.rs b/crates/compose/src/gfx.rs
+index 7b9c000..b32c443 100644
+--- a/crates/compose/src/gfx.rs
++++ b/crates/compose/src/gfx.rs
+@@ -63,6 +63,15 @@ impl Gfx {
+     pub fn generation(&self) -> u64 {
+         self.generation.get()
+     }
++    /// Prepare a small batch on the compositor thread, outside BeginDraw.
++    /// Reuse exactly the bitmap and device generation used by Painter.
++    pub fn prepare_icons(&self, icons: &[Rc<crate::painter::Bitmap>]) {
++        if icons.is_empty() { return; }
++        let Ok(dc) = (unsafe { self.device.borrow().CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE) }) else { return };
++        for icon in icons {
++            let _ = icon.upload(&dc, self.generation());
++        }
++    }
+     /// Call when the display changes or painting fails. Returns true when everything must be repainted.
+     pub fn recover(&self) -> bool {
+         unsafe {
+diff --git a/crates/compose/src/painter.rs b/crates/compose/src/painter.rs
+index dd04431..e230a80 100644
+--- a/crates/compose/src/painter.rs
++++ b/crates/compose/src/painter.rs
+@@ -325,6 +325,29 @@ pub struct Bitmap {
+ }
+ 
+ impl Bitmap {
++    pub(crate) fn upload(&self, dc: &ID2D1DeviceContext, gen: u64) -> Option<ID2D1Bitmap1> {
++        if let Some((g, x)) = self.gpu.borrow().as_ref() {
++            if *g == gen {
++                return Some(x.clone());
++            }
++        }
++        let made = unsafe {
++            dc.CreateBitmap(
++                D2D_SIZE_U { width: self.w, height: self.h },
++                Some(self.bgra.as_ptr() as _),
++                self.w * 4,
++                &D2D1_BITMAP_PROPERTIES1 {
++                    pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED },
++                    dpiX: 96.0,
++                    dpiY: 96.0,
++                    ..Default::default()
++                },
++            )
++        }
++        .ok()?;
++        *self.gpu.borrow_mut() = Some((gen, made.clone()));
++        Some(made)
++    }
+     pub fn new(w: u32, h: u32, bgra: Vec<u8>) -> Rc<Bitmap> {
+         assert_eq!(bgra.len(), (w * h * 4) as usize);
+         Rc::new(Bitmap { w, h, bgra, gpu: RefCell::new(None) })
+@@ -650,28 +673,7 @@ impl<'a> Painter<'a> {
+         }
+     }
+     fn upload(&self, b: &Bitmap) -> Option<ID2D1Bitmap1> {
+-        let gen = self.gfx.generation();
+-        if let Some((g, x)) = b.gpu.borrow().as_ref() {
+-            if *g == gen {
+-                return Some(x.clone());
+-            }
+-        }
+-        let made = unsafe {
+-            self.dc.CreateBitmap(
+-                D2D_SIZE_U { width: b.w, height: b.h },
+-                Some(b.bgra.as_ptr() as _),
+-                b.w * 4,
+-                &D2D1_BITMAP_PROPERTIES1 {
+-                    pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED },
+-                    dpiX: 96.0,
+-                    dpiY: 96.0,
+-                    ..Default::default()
+-                },
+-            )
+-        }
+-        .ok()?;
+-        *b.gpu.borrow_mut() = Some((gen, made.clone()));
+-        Some(made)
++        b.upload(self.dc, self.gfx.generation())
+     }
+     /// The image covering `a` (cropped, never stretched), with rounded corners.
+     pub fn image(&self, b: &Bitmap, a: Rect, radius: f32, opacity: f32) {
+diff --git a/crates/shell/src/app.rs b/crates/shell/src/app.rs
+index 9760ec2..232fd27 100644
+--- a/crates/shell/src/app.rs
++++ b/crates/shell/src/app.rs
+@@ -115,6 +115,7 @@ pub enum Tick {
+     Switcher,
+     Apps,
+     WarmStart,
++    IconsReady,
+     Files,
+     Towns,
+     Rescan,
+@@ -405,6 +406,8 @@ pub struct App {
+     /// One of our own events that was just written down, to scroll to.
+     pub written: Option<usize>,
+     apps_at: Option<Instant>,
++    /// Share one device context across the icons delivered before the next Start repaint.
++    start_icons: Vec<Rc<Bitmap>>,
+     /// How long to wait before each further look at them, the next one last.
+     apps_again: Vec<u64>,
+     /// When the settings file was written that we know.
+@@ -574,6 +577,7 @@ impl App {
+             reveal: false,
+             written: None,
+             apps_at: None,
++            start_icons: vec![],
+             apps_again: vec![],
+             config_at,
+             devices: Devices { watched: false, fresh: false, next: Instant::now() },
+@@ -787,7 +791,8 @@ impl App {
+         }
+         for k in wanted {
+             // Remember that it is on its way, or it would be asked for with every repaint.
+-            if self.st.icons.borrow_mut().insert(k.clone(), None).is_none() {
++            if let std::collections::hash_map::Entry::Vacant(slot) = self.st.icons.borrow_mut().entry(k.clone()) {
++                slot.insert(None);
+                 let window = self.st.tasks.iter().find(|t| t.id == k).and_then(|t| t.windows.first().copied());
+                 self.to.loader.load(k, window);
+             }
+@@ -1104,10 +1109,17 @@ impl App {
+             Tick::Hold => self.finger_held(),
+             Tick::Hop => self.hop(),
+             Tick::Switcher => self.open_switcher(),
++            Tick::IconsReady => {
++                self.gfx.prepare_icons(&self.start_icons);
++                self.start_icons.clear();
++                self.dirty |= topic::ICONS;
++            }
+             Tick::WarmStart => {
+                 if self.panel() != Some(&What::Start) {
+-                    jobs::warm_start(&self.link, views::start::warm_keys(&self.st));
++                    jobs::start_details(&self.link);
++                    if self.st.cfg.search.recent { jobs::recent(&self.link); }
+                 }
++                jobs::warm_start(&self.link, views::start::warm_keys(&self.st));
+             }
+             Tick::Apps => {
+                 self.apps_at = None;
+@@ -1914,23 +1926,49 @@ impl App {
+             }
+             Msg::NotOpened(name) => self.say(tr("That did not work"), &name),
+             Msg::Dropped(all, after) => self.pin_dropped(&all, after.as_deref()),
++            Msg::StartDetails(hibernate, picture) => {
++                if st.can_hibernate != hibernate || st.user_picture != picture {
++                    st.can_hibernate = hibernate;
++                    st.user_picture = picture;
++                    if self.panel() == Some(&What::Start) { self.dirty |= topic::APPS; }
++                }
++            }
+             Msg::WarmIcons(style, pictures) => {
+-                if style == jobs::icon_style() {
++                if style != jobs::icon_style() { return; }
++                let mut ready = Vec::new();
++                let mut requested = false;
++                {
+                     let mut cache = st.icons.borrow_mut();
+-                    // A normal request made while warming always wins. Don't wake the painter.
+                     for (key, p) in pictures {
+                         if cache.len() >= 480 { break; }
+-                        cache.entry(key).or_insert_with(|| Some(Bitmap::new(p.w, p.h, p.bgra)));
++                        match cache.get(&key) {
++                            Some(Some(_)) => continue,
++                            Some(None) => requested = true,
++                            None => {}
++                        }
++                        let b = Bitmap::new(p.w, p.h, p.bgra);
++                        cache.insert(key, Some(b.clone()));
++                        ready.push(b);
+                     }
+                 }
++                self.gfx.prepare_icons(&ready);
++                if requested { self.after(Tick::IconsReady, 40); }
+             }
+             Msg::Icon(k, p) => {
+                 // Whatever is still in use will be asked for again.
+                 if st.icons.borrow().len() > 500 {
+                     st.icons.borrow_mut().retain(|k, _| k.starts_with("tray:"));
+                 }
+-                st.icons.borrow_mut().insert(k, p.map(|p| Bitmap::new(p.w, p.h, p.bgra)));
+-                self.dirty |= topic::ICONS;
++                // A racing warm batch may have filled this placeholder already.
++                if matches!(st.icons.borrow().get(&k), Some(Some(_))) { return; }
++                let icon = p.map(|p| Bitmap::new(p.w, p.h, p.bgra));
++                let start = self.shown.panel.as_ref().is_some_and(|p| p.what == What::Start);
++                if start && self.start_icons.len() < 32 {
++                    self.start_icons.extend(icon.iter().cloned());
++                }
++                st.icons.borrow_mut().insert(k, icon);
++                // Coalesce arrivals without postponing the first scheduled redraw.
++                if start { self.after(Tick::IconsReady, 40); } else { self.dirty |= topic::ICONS; }
+             }
+             Msg::StartPins(v) => {
+                 let v = v.unwrap_or_default();
+@@ -1963,7 +2001,7 @@ impl App {
+                     self.dirty |= topic::ICONS;
+                 }
+                 st.apps = v;
+-                if first { self.after(Tick::WarmStart, 1500); }
++                if first { self.after(Tick::WarmStart, 250); }
+                 self.mend_pins();
+                 self.windows();
+                 self.refresh_search();
+@@ -2008,8 +2046,10 @@ impl App {
+                 self.dirty |= topic::APPS | topic::STATS;
+             }
+             Msg::Recent(v) => {
+-                st.recent = v;
+-                self.dirty |= topic::SEARCH;
++                if st.recent != v {
++                    st.recent = v;
++                    self.dirty |= topic::SEARCH;
++                }
+             }
+             Msg::Documents(turn, files) => {
+                 if jobs::DOCUMENTS.counts(turn) && self.shown.menu.is_some() && !files.is_empty() {
+@@ -3031,9 +3071,8 @@ impl App {
+                 self.st.start_folder = None;
+                 self.st.drafts.insert(Field::Search, TextBox::default());
+                 (self.st.results, self.st.selected) = (vec![], 0);
+-                self.st.can_hibernate = util::session::can_hibernate();
+                 self.st.open_folders.clear();
+-                self.st.user_picture = util::account_picture();
++                jobs::start_details(&self.link);
+                 self.refresh_apps();
+                 if self.st.cfg.search.recent {
+                     jobs::recent(&self.link);
+diff --git a/crates/shell/src/jobs.rs b/crates/shell/src/jobs.rs
+index c909e6b..a4f962d 100644
+--- a/crates/shell/src/jobs.rs
++++ b/crates/shell/src/jobs.rs
+@@ -94,6 +94,7 @@ pub enum Msg {
+     NotSaved(PathBuf),
+     Icon(String, Option<Pixels>),
+     WarmIcons((i32, bool, bool), Vec<(String, Pixels)>),
++    StartDetails(bool, Option<String>),
+     /// The id and the name of an app that is gone, or what went wrong.
+     Uninstalled(String, String, Result<(), String>),
+     Apps(Vec<os::apps::App>),
+@@ -182,6 +183,13 @@ pub fn icon_style() -> (i32, bool, bool) {
+     (SIZE.load(SeqCst), LIGHT.load(SeqCst), ROUND.load(SeqCst))
+ }
+ 
++pub fn start_details(link: &Link) {
++    let link = link.clone();
++    thread("start-details", move || {
++        link.send(Msg::StartDetails(os::util::session::can_hibernate(), os::util::account_picture()));
++    });
++}
++
+ /// One short, low-priority pass. The ordinary picture workers stay available for immediate requests.
+ pub fn warm_start(link: &Link, keys: Vec<String>) {
+     if keys.is_empty() { return; }
+@@ -197,9 +205,13 @@ pub fn warm_start(link: &Link, keys: Vec<String>) {
+                 let Some(left) = budget.checked_sub(p.bgra.len()) else { break };
+                 budget = left;
+                 pictures.push((key, p));
++                // A slow shortcut must not hold back all the preceding icons.
++                if pictures.len() == 3 {
++                    link.send(Msg::WarmIcons(style, std::mem::take(&mut pictures)));
++                }
+             }
+         }
+-        link.send(Msg::WarmIcons(style, pictures));
++        if !pictures.is_empty() { link.send(Msg::WarmIcons(style, pictures)); }
+     });
+ }
+ 
+diff --git a/crates/shell/src/views/start.rs b/crates/shell/src/views/start.rs
+index 1073b25..e58edf8 100644
+--- a/crates/shell/src/views/start.rs
++++ b/crates/shell/src/views/start.rs
+@@ -57,13 +57,16 @@ pub(crate) fn warm_keys(st: &State) -> Vec<String> {
+             keys.push(key.to_owned());
+         }
+     };
+-    for pin in st.start_pins().0.iter().take(LIMIT) {
+-        match pin {
+-            Pin::App(id) => add(id),
+-            Pin::Folder(f) => for id in f.apps.iter().take(4) { add(id); },
++    let search = &st.cfg.search;
++    if search.pinned {
++        let (columns, rows, _) = shape(st);
++        for pin in st.start_pins().0.iter().take(columns * rows) {
++            match pin {
++                Pin::App(id) => add(id),
++                Pin::Folder(f) => for id in f.apps.iter().take(4) { add(id); },
++            }
+         }
+     }
+-    let search = &st.cfg.search;
+     if search.all_apps {
+         for app in st.apps.iter().filter(|a| !search.hidden.contains(&a.id)
+             && (search.apps_as == AppsAs::Grid || !search.folders || a.folder.is_empty() || st.open_folders.contains(&a.folder))).take(LIMIT) {
+@@ -422,6 +425,7 @@ pub fn body(ui: &mut Ui) {
+         for (app, r) in row.iter().zip(a.cut_top(TILE).columns(cols, 0.0)) {
+             let q = r.inset(4.0, 3.0);
+             ui.spot(q, &app.name, 16.0, Act::Launch(app.id.clone())).alt = Act::Open(What::Menu(Menu::StartApp(app.id.clone())));
++            if !ui.p.sees(r) { continue; }
+             app_icon(ui, sized(ui, tile_icon(q)), &app.id);
+             tile_name(ui, r, &app.name);
+         }
+@@ -437,10 +441,12 @@ fn list(ui: &mut Ui, mut a: Rect) {
+         match row {
+             Row::Letter(l) => {
+                 ui.spot(rect(r.x + 6.0, r.y, 36.0, r.h), &l.to_string(), 9.0, Act::Open(What::Menu(Menu::Letters))).detail = tr("Go to a letter").into();
++                if !ui.p.sees(r) { continue; }
+                 ui.text(&l.to_string(), r.inset(18.0, 0.0), 12.5, 600, c.dim);
+             }
+             Row::Folder { name, count, open } => {
+                 ui.spot(r, &name, 12.0, Act::AppFolder(name.clone())).role = Role::Toggle(open);
++                if !ui.p.sees(r) { continue; }
+                 ui.p.icon(g::FOLDER, pic, 20.0, c.accent);
+                 ui.p.icon(if open { g::UP } else { g::DOWN }, rect(r.right() - 34.0, r.y, 24.0, r.h), 11.0, c.dim);
+                 ui.right(&count.to_string(), rect(r.right() - 84.0, r.y, 46.0, r.h), 12.0, 400, c.faint);
+@@ -451,6 +457,7 @@ fn list(ui: &mut Ui, mut a: Rect) {
+                 let by = if inside { 32.0 } else { 0.0 };
+                 let r = rect(r.x + by, r.y, r.w - by, r.h);
+                 ui.spot(r, &app.name, 12.0, Act::Launch(app.id.clone())).alt = Act::Open(What::Menu(Menu::StartApp(app.id.clone())));
++                if !ui.p.sees(r) { continue; }
+                 app_icon(ui, sized(ui, pic.offset(by, 0.0)), &app.id);
+                 ui.text(&app.name, rect(text.x + by, r.y, text.w - by, r.h), 13.0, 400, c.text);
+             }
+@@ -549,6 +556,7 @@ mod tests {
+     #[test]
+     fn warming_respects_custom_icons_hidden_apps_and_the_budget() {
+         let mut st = state(Config::default());
++        st.cfg.search.pinned = true;
+         st.cfg.bar.pins = Some(vec!["pinned".into(), "cached".into()]);
+         st.cfg.bar.icons.insert("pinned".into(), "custom.png".into());
+         st.icons.borrow_mut().insert("cached".into(), None);
+@@ -561,6 +569,8 @@ mod tests {
+         assert_eq!(keys[1], "app1");
+         st.cfg.search.all_apps = false;
+         assert_eq!(warm_keys(&st), ["custom.png"]);
++        st.cfg.search.pinned = false;
++        assert!(warm_keys(&st).is_empty());
+     }
+ 
+     #[test]

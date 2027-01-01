@@ -73,7 +73,7 @@ fn start_native_explorer() {
     log(&format!("native explorer start requested: {started}"));
 }
 
-pub(crate) fn overlay() {
+pub(crate) fn overlay(after_install: bool) {
     winrust_common::launch::detach_console();
     if !claim_supervisor() {
         log("overlay already running: duplicate start skipped");
@@ -110,16 +110,16 @@ pub(crate) fn overlay() {
     }
     if replace {
         // Explorer is being replaced: this thread watches, the main one owns Win+D / Win+E
-        thread::spawn(move || overlay_watch(policy, desktop, up));
+        thread::spawn(move || overlay_watch(policy, desktop, up, after_install));
         hotkey_loop();
     } else {
-        overlay_watch(policy, desktop, up);
+        overlay_watch(policy, desktop, up, after_install);
     }
 }
 
 /// Keeps topbar and the desktop alive. With `replace` it also ends the shell Explorer once both are up, and gives it back
 /// (so the user is never left without a shell) if the bar will not stay up.
-fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool) {
+fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool, after_install: bool) {
     let replace = policy.replace;
     let mut native_retry = Instant::now();
     let (mut misses, mut dmiss, mut killed) = (0, 0, false);
@@ -128,7 +128,7 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool)
     let mut runtime_check: Option<Instant> = None;
     let began = Instant::now();
     let (mut bar, mut desk, mut desk_rest) = (Restarts::new(began), Restarts::new(began), began); // desk_rest: no desktop is started before
-    let (mut list, expected) = if replace {
+    let (mut list, expected) = if replace && !after_install {
         let list = autostart();
         let (expected, untracked) = expected_autostart(&list);
         log(&format!("autostart to watch: {} exe(s) {:?}, {} other entr(ies)", expected.len(), expected, untracked));
@@ -136,7 +136,7 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool)
     } else {
         (Vec::new(), Vec::new())
     };
-    let mut pending = if replace && !session_value(AUTOSTART_DONE) { store::enabled() } else { vec![] };
+    let mut pending = if replace && !after_install && !session_value(AUTOSTART_DONE) { store::enabled() } else { vec![] };
     let mut seen_procs = std::collections::HashSet::new();
     let mut watcher = crate::watch::OverlayWatch::new();
     loop {
@@ -192,6 +192,12 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool)
                     use windows_sys::Win32::UI::WindowsAndMessaging::{SendMessageTimeoutW, SMTO_ABORTIFHUNG};
                     let mut res: usize = 0;
                     unsafe { SendMessageTimeoutW(progman, 0x052C, 0xD, 1, SMTO_ABORTIFHUNG, 1000, &mut res) };
+                }
+                // This session already ran its logon items. Do not replay Run, Startup or RunOnce.
+                if after_install {
+                    start_app_runtime();
+                    runtime_check = Some(Instant::now());
+                    continue;
                 }
                 let markers = claim_autostart();
                 log(&format!("autostart markers: {markers:?}"));

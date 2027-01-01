@@ -1,0 +1,373 @@
+diff --git a/crates/core/src/feeds.rs b/crates/core/src/feeds.rs
+index 4499c48..171afdc 100644
+--- a/crates/core/src/feeds.rs
++++ b/crates/core/src/feeds.rs
+@@ -12,6 +12,10 @@ pub struct Town {
+     pub lon: f64,
+ }
+ 
++pub fn valid_place(lat: f64, lon: f64) -> bool {
++    (-90.0..=90.0).contains(&lat) && (-180.0..=180.0).contains(&lon)
++}
++
+ /// What to ask for a town, until there is an answer: as it was typed, and then with the comma that has to stand before
+ /// a state or a country. `Auburn Washington` alone finds nothing, and `New York` must not be taken apart.
+ pub fn town_names(typed: &str) -> Vec<String> {
+@@ -25,7 +29,7 @@ pub fn town_names(typed: &str) -> Vec<String> {
+ /// a larger town, and dams and hills are in it as well. Here real places come first, those with just this name, by size.
+ pub fn towns(json: &str, typed: &str) -> Vec<Town> {
+     use crate::search::plain;
+-    let v: Value = serde_json::from_str(json).unwrap_or_default();
++    let v: Value = serde_json::from_str(json.trim_start_matches('\u{feff}')).unwrap_or_default();
+     let s = |x: &Value, k: &str| x.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+     let name = plain(typed.split(',').next().unwrap_or_default().trim());
+     let mut all: Vec<_> = v["results"]
+@@ -35,6 +39,7 @@ pub fn towns(json: &str, typed: &str) -> Vec<Town> {
+         .filter_map(|t| {
+             let region = [s(t, "admin1"), s(t, "country")].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(", ");
+             let town = Town { name: s(t, "name"), region, lat: t["latitude"].as_f64()?, lon: t["longitude"].as_f64()? };
++            if !valid_place(town.lat, town.lon) { return None; }
+             let kind = s(t, "feature_code");
+             let place = kind.is_empty() || kind.starts_with("PPL");
+             Some(((!place, plain(&town.name) != name, std::cmp::Reverse(t["population"].as_u64().unwrap_or(0))), town))
+@@ -94,9 +99,9 @@ pub struct Weather {
+     /// When this was so.
+     pub at: (Date, i64),
+     pub temp: f32,
+-    pub feels: f32,
+-    pub wind: f32,
+-    pub humidity: f32,
++    pub feels: Option<f32>,
++    pub wind: Option<f32>,
++    pub humidity: Option<f32>,
+     pub sky: Sky,
+     pub day: bool,
+     /// The European index and the American one, if they were asked for.
+@@ -135,7 +140,7 @@ fn moment(v: &Value) -> Option<(Date, i64)> {
+ }
+ 
+ pub fn weather(json: &str) -> Option<Weather> {
+-    let v: Value = serde_json::from_str(json).ok()?;
++    let v: Value = serde_json::from_str(json.trim_start_matches('\u{feff}')).ok()?;
+     let c = v.get("current")?;
+     let f = |x: &Value| x.as_f64().unwrap_or(0.0) as f32;
+     let (h, d) = (&v["hourly"], &v["daily"]);
+@@ -162,20 +167,20 @@ pub fn weather(json: &str) -> Option<Weather> {
+     Some(Weather {
+         at: moment(&c["time"])?,
+         temp: c["temperature_2m"].as_f64()? as f32,
+-        feels: c["apparent_temperature"].as_f64()? as f32,
+-        wind: c["wind_speed_10m"].as_f64()? as f32,
+-        humidity: c["relative_humidity_2m"].as_f64()? as f32,
++        feels: c["apparent_temperature"].as_f64().map(|x| x as f32),
++        wind: c["wind_speed_10m"].as_f64().map(|x| x as f32),
++        humidity: c["relative_humidity_2m"].as_f64().map(|x| x as f32),
+         sky: sky(c["weather_code"].as_i64()?),
+         day: c["is_day"].as_i64() != Some(0),
+         air: None,
+-        hours: h["time"].as_array()?.iter().enumerate().filter_map(hour).collect(),
+-        days: d["time"].as_array()?.iter().enumerate().filter_map(day).collect(),
++        hours: h["time"].as_array().into_iter().flatten().enumerate().filter_map(hour).collect(),
++        days: d["time"].as_array().into_iter().flatten().enumerate().filter_map(day).collect(),
+     })
+ }
+ 
+ /// How clean the air is, by the European index and by the American one.
+ pub fn air(json: &str) -> Option<[f32; 2]> {
+-    let v: Value = serde_json::from_str(json).ok()?;
++    let v: Value = serde_json::from_str(json.trim_start_matches('\u{feff}')).ok()?;
+     let f = |k: &str| Some(v["current"][k].as_f64()? as f32);
+     Some([f("european_aqi")?, f("us_aqi")?])
+ }
+@@ -332,6 +337,20 @@ mod tests {
+         assert_eq!(town_names("London"), ["London"]);
+     }
+     #[test]
++    fn current_survives_missing_forecasts_and_null_measurements() {
++        let data = r#"{"current":{"time":"2026-09-10T05:30","weather_code":61,"temperature_2m":25.3,"wind_speed_10m":null}}"#;
++        let w = weather(&format!("\u{feff}{data}")).unwrap();
++        assert_eq!((w.temp, w.sky), (25.3, Sky::Rain));
++        assert_eq!((w.feels, w.humidity, w.wind), (None, None, None));
++        assert!(w.days.is_empty() && w.hours(0).is_empty() && w.sun().is_none());
++    }
++    #[test]
++    fn town_coordinates_must_be_usable() {
++        assert!(valid_place(-33.87, 151.21));
++        assert!(!valid_place(f64::NAN, 1.0));
++        assert!(towns(r#"{"results":[{"latitude":13,"longitude":183}]}"#, "x").is_empty());
++    }
++    #[test]
+     fn reads_weather() {
+         let w = weather(
+             r#"{"current":{"time":"2026-12-24T11:15","temperature_2m":5.1,"apparent_temperature":2.0,"wind_speed_10m":9,"relative_humidity_2m":80,"weather_code":61,"is_day":1},
+@@ -396,7 +415,7 @@ mod tests {
+             "daily": {"time": []}
+         });
+         assert_eq!(weather(&data.to_string()).unwrap().temp, 0.0);
+-        for field in ["temperature_2m", "apparent_temperature", "wind_speed_10m", "relative_humidity_2m"] {
++        for field in ["time", "temperature_2m", "weather_code"] {
+             let old = data["current"][field].take();
+             assert!(weather(&data.to_string()).is_none(), "{field}");
+             data["current"][field] = old;
+diff --git a/crates/platform/src/place.rs b/crates/platform/src/place.rs
+index d622b58..fae06af 100644
+--- a/crates/platform/src/place.rs
++++ b/crates/platform/src/place.rs
+@@ -7,7 +7,11 @@ use windows::Foundation::TimeSpan;
+ pub fn here() -> Result<(f64, f64)> {
+     let secs = |n: i64| TimeSpan { Duration: n * 10_000_000 };
+     // Newer versions of Windows ask the user here, the first time.
+-    let _ = Geolocator::RequestAccessAsync().and_then(|a| a.join());
++    // RequestAccess can itself be unavailable to desktop apps. Keep trying
++    // the bounded position lookup in that case, but respect an explicit denial.
++    if matches!(Geolocator::RequestAccessAsync().and_then(|a| a.join()), Ok(status) if status == GeolocationAccessStatus::Denied) {
++        return Err(windows::Win32::Foundation::E_ACCESSDENIED.into());
++    }
+     let at = Geolocator::new()?.GetGeopositionAsyncWithAgeAndTimeout(secs(600), secs(15))?.join()?.Coordinate()?.Point()?.Position()?;
+     Ok((coarse(at.Latitude), coarse(at.Longitude)))
+ }
+diff --git a/crates/shell/src/acts.rs b/crates/shell/src/acts.rs
+index 923dc63..facbc88 100644
+--- a/crates/shell/src/acts.rs
++++ b/crates/shell/src/acts.rs
+@@ -728,6 +728,7 @@ impl App {
+                 }
+             }
+             Act::Town(t) => self.choose_town(t),
++            Act::RetryWeather => self.later(Tick::Weather, 0),
+             Act::Here => {
+                 self.cancel(Tick::Towns);
+                 jobs::here(&self.link);
+diff --git a/crates/shell/src/app.rs b/crates/shell/src/app.rs
+index 763337b..9760ec2 100644
+--- a/crates/shell/src/app.rs
++++ b/crates/shell/src/app.rs
+@@ -1771,10 +1771,12 @@ impl App {
+                 if n.switched != self.switched {
+                     n.keep_switches(&st.net);
+                 }
++                let retry = !st.net.online && n.online && st.weather_error.is_some();
+                 if st.net != n {
+                     st.net = n;
+                     self.dirty |= topic::NET;
+                 }
++                if retry { self.after(Tick::Weather, 1000); }
+             }
+             Msg::Screens(v) => {
+                 if !matches!(&self.grab, crate::input::Grab::Slide(Slide::Brightness(_), ..)) {
+@@ -2028,23 +2030,34 @@ impl App {
+                 self.dirty |= topic::LISTS;
+             }
+             Msg::Words(found) => self.words(found),
+-            Msg::Weather(turn, _) if !jobs::WEATHER.counts(turn) => {}
++            Msg::Weather(turn, _) | Msg::Air(turn, _) if !jobs::WEATHER.counts(turn) => {}
+             Msg::Towns(turn, ..) | Msg::Here(turn, _) if !jobs::TOWNS.counts(turn) => {}
+             Msg::Events(turn, _) if !jobs::CALENDARS.counts(turn) => {}
+             Msg::Github(turn, _) if !jobs::GITHUB.counts(turn) => {}
+             Msg::Weather(_, w) => match w {
+-                Some(w) => {
++                Ok(w) => {
+                     st.weather = Some(w);
+-                    self.dirty |= topic::WEATHER;
++                    st.weather_error = None;
++                    self.dirty |= topic::WEATHER | topic::VIEW;
++                }
++                Err(reason) => {
++                    // Keep any last observation. Retry once promptly at login, then back off.
++                    let first = st.weather_error.replace(reason).is_none();
++                    self.dirty |= topic::WEATHER | topic::VIEW;
++                    self.later(Tick::Weather, if first { 5000 } else { 60_000 });
+                 }
+-                // Perhaps there is no network yet.
+-                None => self.later(Tick::Weather, 60_000),
+             },
++            Msg::Air(_, air) => {
++                if let Some(w) = st.weather.as_mut().filter(|_| st.cfg.weather.air) {
++                    w.air = Some(air);
++                    self.dirty |= topic::WEATHER;
++                }
++            }
+             Msg::Here(_, Some((lat, lon))) => {
+                 let town = smooth_core::feeds::Town { name: tr("Where I am").into(), region: String::new(), lat, lon };
+                 self.choose_town(town);
+             }
+-            Msg::Here(..) => self.say(tr("Windows does not tell where you are"), tr("Allow location access for desktop apps")),
++            Msg::Here(..) => self.say(tr("Windows does not tell where you are"), tr("Search for a town")),
+             Msg::Towns(_, v, true) => {
+                 if let Some(t) = v.into_iter().next() {
+                     self.choose_town(t);
+@@ -3858,6 +3871,7 @@ impl App {
+         if was.weather.town != now.weather.town {
+             self.cancel(Tick::Towns);
+             self.st.weather = None;
++            self.st.weather_error = None;
+             self.st.towns.clear();
+             self.dirty |= topic::WEATHER;
+             // What is still on its way is about the town before.
+diff --git a/crates/shell/src/jobs.rs b/crates/shell/src/jobs.rs
+index c6433a9..c909e6b 100644
+--- a/crates/shell/src/jobs.rs
++++ b/crates/shell/src/jobs.rs
+@@ -108,7 +108,8 @@ pub enum Msg {
+     /// The last files of the app whose menu was opened.
+     Documents(u64, Vec<String>),
+     Files(String, Vec<os::files::Hit>),
+-    Weather(u64, Option<Weather>),
++    Weather(u64, Result<Weather, String>),
++    Air(u64, [f32; 2]),
+     Towns(u64, Vec<Town>, bool),
+     /// Latitude and longitude of this computer, if Windows tells.
+     Here(u64, Option<(f64, f64)>),
+@@ -489,14 +490,29 @@ pub fn weather(link: &Link, t: &Town, air: bool) {
+         "https://api.open-meteo.com/v1/forecast?latitude={:.3}&longitude={:.3}&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,weather_code,is_day&hourly=temperature_2m,weather_code,precipitation_probability,is_day&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,uv_index_max,sunrise,sunset&timezone=auto&forecast_days=7",
+         t.lat, t.lon
+     );
++    let current = format!(
++        "https://api.open-meteo.com/v1/forecast?latitude={:.3}&longitude={:.3}&current=temperature_2m,weather_code,is_day&timezone=auto",
++        t.lat, t.lon
++    );
+     let air = air.then(|| format!("https://air-quality-api.open-meteo.com/v1/air-quality?latitude={:.3}&longitude={:.3}&current=european_aqi,us_aqi", t.lat, t.lon));
+     let (link, turn) = (link.clone(), WEATHER.next());
+     thread("weather", move || {
+-        let mut w = os::web::get(&url).ok().and_then(|j| feeds::weather(&j));
+-        if let (Some(w), Some(air)) = (&mut w, air) {
+-            w.air = os::web::get(&air).ok().and_then(|j| feeds::air(&j));
++        // Never include the location or request URL in the error shown in Settings.
++        let fetch = |url: &str| {
++            let json = os::web::get(url).map_err(|e| format!("Open-Meteo ({:#010X})", e.code().0))?;
++            feeds::weather(&json).ok_or_else(|| format!("Open-Meteo · {}", tr("That did not work")))
++        };
++        let mut result = fetch(&url);
++        if !WEATHER.counts(turn) { return; }
++        // A small observation can still work when the seven-day request fails.
++        if result.is_err() { result = fetch(&current); }
++        let ready = result.is_ok();
++        link.send(Msg::Weather(turn, result));
++        // Air quality is optional and on a different host. Never hold up the bar for it.
++        if !ready || !WEATHER.counts(turn) { return; }
++        if let Some(aqi) = air.and_then(|a| os::web::get(&a).ok()).and_then(|j| feeds::air(&j)) {
++            link.send(Msg::Air(turn, aqi));
+         }
+-        link.send(Msg::Weather(turn, w))
+     });
+ }
+ pub fn songs(link: &Link, key: String, url: String) {
+@@ -524,7 +540,7 @@ pub fn towns(link: &Link, name: &str, confirm: bool) {
+ }
+ pub fn here(link: &Link) {
+     let (link, turn) = (link.clone(), TOWNS.next());
+-    thread("here", move || link.send(Msg::Here(turn, os::place::here().ok())));
++    thread("here", move || link.send(Msg::Here(turn, os::place::here().ok().filter(|&(lat, lon)| feeds::valid_place(lat, lon)))));
+ }
+ /// Calendars from last year to next year; a calendar that cannot be fetched keeps its last copy.
+ pub fn calendars(link: &Link, urls: Vec<String>) {
+diff --git a/crates/shell/src/render.rs b/crates/shell/src/render.rs
+index 4bf2322..83a6a64 100644
+--- a/crates/shell/src/render.rs
++++ b/crates/shell/src/render.rs
+@@ -1161,9 +1161,9 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
+     st.own = vec![OwnEvent { title: "Call the bank".into(), start: day.at(17 * 60 + 30) }];
+     st.weather = Some(Weather {
+         temp: 17.0,
+-        feels: 15.4,
+-        wind: 14.0,
+-        humidity: 62.0,
++        feels: Some(15.4),
++        wind: Some(14.0),
++        humidity: Some(62.0),
+         sky: Sky::Partly,
+         day: true,
+         at: (day, minutes(st.now)),
+diff --git a/crates/shell/src/state.rs b/crates/shell/src/state.rs
+index 2c91a1e..e74e49a 100644
+--- a/crates/shell/src/state.rs
++++ b/crates/shell/src/state.rs
+@@ -396,6 +396,7 @@ pub enum Act {
+     Town(Town),
+     /// The weather is to be that of where the computer is.
+     Here,
++    RetryWeather,
+     Set(Change),
+     Autostart(bool),
+     /// Copy this program to the user's programs and go on from there.
+@@ -739,6 +740,7 @@ pub struct State {
+     pub tray_drag: Option<TrayDrag>,
+ 
+     pub weather: Option<Weather>,
++    pub weather_error: Option<String>,
+     /// The day whose hours the weather shows.
+     pub forecast: usize,
+     pub towns: Vec<Town>,
+@@ -954,6 +956,7 @@ impl State {
+             tray: vec![],
+             tray_drag: None,
+             weather: None,
++            weather_error: None,
+             forecast: 0,
+             towns: vec![],
+             events: vec![],
+diff --git a/crates/shell/src/views/bar/split.rs b/crates/shell/src/views/bar/split.rs
+index 00ee4d9..4bccd6d 100644
+--- a/crates/shell/src/views/bar/split.rs
++++ b/crates/shell/src/views/bar/split.rs
+@@ -26,7 +26,10 @@ pub(super) fn row(f: &mut Flow, st: &State, ctx: Ctx) {
+         (Some(card), _, _) => now::label(st, card),
+         (_, Some(w), _) => format!("{}  {}", degrees(st, w.temp), super::super::widgets::sky_name(w.sky)),
+         (_, None, AtRest::Weather) => st.cfg.weather.town.as_ref().map_or_else(
+-            || format!("{} · {}", tr("Choose"), tr("Town")), |t| format!("{} · –°", t.name)),
++            || format!("{} · {}", tr("Choose"), tr("Town")), |t| {
++                let status = if st.weather_error.is_some() { tr("Try again") } else { "…" };
++                format!("{} · {status}", t.name)
++            }),
+         (_, _, AtRest::Dot | AtRest::Nothing) => String::new(),
+         _ => resting(st),
+     };
+@@ -209,7 +212,7 @@ mod tests {
+         }
+         st.cfg.pill.at_rest = AtRest::Weather;
+         st.weather = Some(smooth_core::feeds::Weather {
+-            at: (st.today(), 0), temp: 17.0, feels: 15.0, wind: 1.0, humidity: 50.0, sky: Sky::Partly,
++            at: (st.today(), 0), temp: 17.0, feels: Some(15.0), wind: Some(1.0), humidity: Some(50.0), sky: Sky::Partly,
+             day: true, air: None, hours: vec![], days: vec![],
+         });
+         assert!(draw(&st)[0].detail.contains(&degrees(&st, 17.0)));
+diff --git a/crates/shell/src/views/settings.rs b/crates/shell/src/views/settings.rs
+index ed50647..300ebda 100644
+--- a/crates/shell/src/views/settings.rs
++++ b/crates/shell/src/views/settings.rs
+@@ -1331,6 +1331,9 @@ fn feeds(l: &mut List) {
+     }
+     l.pick(tr("Units"), "", picks!(cfg.weather.units, weather.units; "°C" => Units::Celsius, "°F" => Units::Fahrenheit));
+     if cfg.weather.town.is_some() {
++        if let Some(error) = &st.weather_error {
++            l.button(tr("Weather"), error, tr("Try again"), Act::RetryWeather);
++        }
+         l.toggle(tr("Air quality"), tr("With °C by the European index, with °F by the American one"), cfg.weather.air, |c| c.weather.air ^= true);
+     }
+     l.section(tr("Calendars"));
+diff --git a/crates/shell/src/views/widgets.rs b/crates/shell/src/views/widgets.rs
+index 308c3ca..3bec416 100644
+--- a/crates/shell/src/views/widgets.rs
++++ b/crates/shell/src/views/widgets.rs
+@@ -299,9 +299,9 @@ fn weather(ui: &mut Ui, mut a: Rect) {
+     a.cut_top(8.0);
+     let fahrenheit = st.cfg.weather.units == Units::Fahrenheit;
+     let mut facts = vec![
+-        (tr("Feels like"), degrees(st, w.feels), c.dim),
+-        (tr("Wind"), format!("{:.0} {}", w.wind, tr("km/h")), c.dim),
+-        (tr("Humidity"), smooth_core::i18n::percent(w.humidity.round()), c.dim),
++        (tr("Feels like"), w.feels.map_or("–".into(), |x| degrees(st, x)), c.dim),
++        (tr("Wind"), w.wind.map_or("–".into(), |x| format!("{:.0} {}", x, tr("km/h"))), c.dim),
++        (tr("Humidity"), w.humidity.map_or("–".into(), |x| smooth_core::i18n::percent(x.round())), c.dim),
+         (tr("UV index"), w.days.first().and_then(|d| d.uv).map_or("–".into(), |v| format!("{v:.0}")), c.dim),
+     ];
+     facts.extend(w.sun().map(|(rises, at)| (if rises { tr("Sunrise") } else { tr("Sunset") }, st.clock(at), c.dim)));
+@@ -829,7 +829,7 @@ mod tests {
+         let first = Date::new(2026, 12, 24);
+         let day = |i| Day { date: first.add(i), low: -20.0, high: 30.0, sky: Sky::Rain, rain: 100.0, uv: None, sun: None };
+         let days: Vec<_> = (0..7).map(day).collect();
+-        st.weather = Some(Weather { at: (first, 0), temp: 1.0, feels: 1.0, wind: 1.0, humidity: 1.0, sky: Sky::Rain, day: true, air: None, hours: vec![], days });
++        st.weather = Some(Weather { at: (first, 0), temp: 1.0, feels: Some(1.0), wind: Some(1.0), humidity: Some(1.0), sky: Sky::Rain, day: true, air: None, hours: vec![], days });
+         for (h, n) in [(1080.0, 7), (540.0, 6), (480.0, 4)] {
+             let ctx = Ctx { apps: 10, monitor: 1, w: 960.0, h };
+             let (w, tall) = size(&st, ctx, &What::Weather);
