@@ -16,7 +16,7 @@ This repository (`niyazstrange/WinRust-Smooth`) is a personal **GPL-3.0** mashup
    - `third_party/smooth` does not manage or re-enable `WSearch`; its only `SearchHost` references are window-filter exclusions in `crates/platform/src/wins.rs`.
 
 3. **Auto-Updates — `niyazstrange/WinRust-Smooth` Releases only**
-   - Smooth's built-in GitHub auto-updater is disabled via `[general] updates = false` in `%LOCALAPPDATA%\Smooth\config.toml`, written reliably (with profile fallbacks, read-back verification, and `install.log` output) by `src/install/smooth.rs` and `src/install/trial.rs`, leaving `third_party/smooth` unmodified.
+   - On a fresh profile, the installer disables Smooth's built-in GitHub auto-updater via `[general] updates = false` in `%LOCALAPPDATA%\Smooth\config.toml`, written reliably (with profile fallbacks, read-back verification, and `install.log` output) by `src/install/smooth.rs` and `src/install/trial.rs`, leaving `third_party/smooth` unmodified. Upgrades preserve existing profile preferences.
    - All updates come exclusively from `https://github.com/niyazstrange/WinRust-Smooth/releases` (`RELEASE_BASE` in `common/src/install/updates.rs`).
    - Note: `update-key.pub` still contains the upstream Ed25519 public key until replaced with this fork's own signing keypair (`winrust-sign keygen`) for published manifests.
 

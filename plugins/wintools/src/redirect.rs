@@ -1,4 +1,7 @@
 //! Standing in for Windows' programs (IFEO Debugger): which tool opens, and passing everything else to the real one.
+mod candidates;
+use candidates::trusted_candidates;
+
 use crate::gui::*;
 use std::ptr::{null, null_mut};
 use windows_sys::Win32::{
@@ -6,6 +9,8 @@ use windows_sys::Win32::{
     UI::Shell::*,
 };
 use winrust_common::{assoc::WT_REPLACES, launch, wintools::{WtSelection, WtTool}};
+
+mod highest;
 
 #[derive(PartialEq, Debug)]
 pub enum To {
@@ -49,48 +54,6 @@ impl TrustedDirs {
             program_files_x86: launch::program_files_x86_dir(),
         }
     }
-}
-
-/// Trusted Windows paths for a redirected executable, in resolution order for bare names.
-fn trusted_candidates(exe: &str, dirs: &TrustedDirs) -> Vec<String> {
-    let mut out = Vec::new();
-    let push = |out: &mut Vec<String>, dir: &str, name: &str| {
-        let dir = dir.trim_end_matches(['\\', '/']);
-        if !dir.is_empty() {
-            out.push(format!(r"{dir}\{name}"));
-        }
-    };
-    match exe {
-        "notepad.exe" => {
-            push(&mut out, &dirs.system32, "notepad.exe");
-            push(&mut out, &dirs.windows, "notepad.exe");
-            if let Some(wow) = &dirs.syswow64 { push(&mut out, wow, "notepad.exe"); }
-        }
-        "calc.exe" => {
-            push(&mut out, &dirs.system32, "calc.exe");
-            if let Some(wow) = &dirs.syswow64 { push(&mut out, wow, "calc.exe"); }
-        }
-        "regedit.exe" => {
-            push(&mut out, &dirs.windows, "regedit.exe");
-            if let Some(wow) = &dirs.syswow64 { push(&mut out, wow, "regedit.exe"); }
-            push(&mut out, &dirs.system32, "regedit.exe");
-        }
-        "mmc.exe" => {
-            push(&mut out, &dirs.system32, "mmc.exe");
-            if let Some(wow) = &dirs.syswow64 { push(&mut out, wow, "mmc.exe"); }
-        }
-        "wmplayer.exe" => {
-            let pf = dirs.program_files.trim_end_matches(['\\', '/']);
-            if !pf.is_empty() {
-                out.push(format!(r"{pf}\Windows Media Player\wmplayer.exe"));
-            }
-            if let Some(pf86) = dirs.program_files_x86.as_deref().map(|d| d.trim_end_matches(['\\', '/'])).filter(|d| !d.is_empty()) {
-                out.push(format!(r"{pf86}\Windows Media Player\wmplayer.exe"));
-            }
-        }
-        _ => {}
-    }
-    out
 }
 
 fn normalize_win_path(path: &str) -> Option<String> {
@@ -268,7 +231,8 @@ fn spawn_unredirected(exe: &str, cmd_line: &str) -> Result<u32, u32> {
 
 fn pass_through_cmd(program: &str, cmd_line: &str) {
     let Some(resolved) = full_path(program) else { std::process::exit(ERROR_ACCESS_DENIED as i32) };
-    let mut error = match spawn_unredirected(&resolved, cmd_line) {
+    let started = if highest::wants_elevation(&resolved) { Err(ERROR_ELEVATION_REQUIRED) } else { spawn_unredirected(&resolved, cmd_line) };
+    let mut error = match started {
         Ok(code) => std::process::exit(code as i32),
         Err(e) => e,
     };

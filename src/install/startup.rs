@@ -45,6 +45,6 @@ impl ShellStartup {
 
 pub(super) fn start_overlay(task: bool) {
     if !(task && crate::task::run("rs-overlay").is_ok()) {
-        let _ = winrust_common::launch::executable_args(&rx_dir().join("rs-shell.exe"), &["--overlay"]);
+        let _ = winrust_common::launch::session_user_args(&rx_dir().join("rs-shell.exe"), &["--overlay"]);
     }
 }

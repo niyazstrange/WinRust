@@ -1,3 +1,5 @@
+mod hint;
+
 use std::{ffi::c_void, path::{Path, PathBuf}};
 use windows::{core::*, Win32::{Foundation::*, System::{Com::*, Ole::*, SystemServices::{MK_RBUTTON, MODIFIERKEYS_FLAGS}}, UI::{Shell::*, WindowsAndMessaging::*}}};
 use super::{fileop::has_virtual_files, drop_util::{DropAt, drop_virtual_folder, handle_right_drop, has_hdrop_format, hdrop_paths, takes_files, open_with_files, create_shortcut, virtual_drop_effect}};
@@ -6,7 +8,10 @@ mod background;
 pub(super) mod lifetime;
 
 #[implement(IDropTarget)]
-struct DropT { main: isize, own: isize, dragged: std::cell::RefCell<Vec<PathBuf>>, pin: std::cell::Cell<bool>, pin_ok: std::cell::Cell<bool>, lit: std::cell::Cell<isize>, right: std::cell::Cell<bool>, helper: Option<IDropTargetHelper>, virtual_files: std::cell::Cell<bool>, data: std::cell::RefCell<Option<IDataObject>>, orig_desc: std::cell::RefCell<Option<Vec<u8>>>, desc_set: std::cell::Cell<bool> }
+struct DropT { main: isize, own: isize, dragged: std::cell::RefCell<Vec<PathBuf>>, pin: std::cell::Cell<bool>, pin_ok: std::cell::Cell<bool>, lit: std::cell::Cell<isize>, right: std::cell::Cell<bool>, helper: Option<IDropTargetHelper>, helper_active: std::cell::Cell<bool>, virtual_files: std::cell::Cell<bool>, data: std::cell::RefCell<Option<IDataObject>>, orig_desc: std::cell::RefCell<Option<Vec<u8>>>, desc_set: std::cell::Cell<bool> }
+
+/// 桌面图标拖回桌面列表时禁用 `IDropTargetHelper`，只保留桌面自绘的半透明吸附预览，避免叠加白底浮动图。
+fn should_use_drop_helper(desk_dragging: bool, on_desk_list: bool) -> bool { !(desk_dragging && on_desk_list) }
 
 mod operations;
 pub(super) use operations::*;
@@ -56,32 +61,8 @@ impl DropT {
         })
     }
 
-    fn light(&self, i: isize) {
-        let old = self.lit.replace(i);
-        if old == i { return; }
-        let list = crate::ST.with_borrow(|st| st.list);
-        for (row, state) in [(old, 0), (i, crate::LVIS_DROPHILITED)] {
-            if row < 0 { continue; }
-            let mut it: crate::LVITEMW = unsafe { std::mem::zeroed() };
-            it.stateMask = crate::LVIS_DROPHILITED;
-            it.state = state;
-            crate::put(list, crate::LVM_SETITEMSTATE, row as usize, &it as *const _ as isize);
-            crate::put(list, crate::LVM_REDRAWITEMS, row as usize, row);
-        }
-        if crate::desk() { unsafe { crate::desk_alpha::request_render(list) }; }
-    }
-
     fn unlight(&self) {
         if self.own == crate::ui::nav_window() { crate::ui::nav_hot(-1); crate::ui::nav_pin_hot(false); } else { self.light(-1); }
-    }
-
-    fn sync_drop_hint(&self) {
-        let ins = crate::desk::inserting();
-        if ins == self.desc_set.get() { return; }
-        if let Some(o) = self.data.borrow().as_ref() {
-            super::drop_util::set_drop_description(o, ins, self.orig_desc.borrow().as_deref());
-            self.desc_set.set(ins);
-        }
     }
 
     unsafe fn offer(&self, k: MODIFIERKEYS_FLAGS, pt: &POINTL, e: *mut DROPEFFECT) {
@@ -111,7 +92,7 @@ impl DropT {
         };
     }
     fn notify_drop(&self, o: &Ref<'_, IDataObject>, pt: &POINTL, eff: DROPEFFECT) {
-        if let (Some(h), Ok(obj)) = (&self.helper, o.ok()) {
+        if self.helper_active.replace(false) && let (Some(h), Ok(obj)) = (&self.helper, o.ok()) {
             let p = POINT { x: pt.x, y: pt.y };
             unsafe { let _ = h.Drop(obj, &p, eff); }
         }
@@ -134,7 +115,10 @@ impl IDropTarget_Impl for DropT_Impl {
         self.right.set(k.contains(MK_RBUTTON));
         unsafe {
             self.offer(k, pt, e);
-            if let (Some(h), Ok(obj)) = (&self.helper, o.ok()) {
+            let on_desk_list = self.own == crate::ST.with_borrow(|st| st.list as isize);
+            let use_helper = should_use_drop_helper(crate::desk::dragging(), on_desk_list) && self.helper.is_some();
+            self.helper_active.set(use_helper);
+            if use_helper && let (Some(h), Ok(obj)) = (&self.helper, o.ok()) {
                 let p = POINT { x: pt.x, y: pt.y };
                 let _ = h.DragEnter(HWND(self.own as *mut c_void), obj, &p, *e);
             }
@@ -148,7 +132,7 @@ impl IDropTarget_Impl for DropT_Impl {
         unsafe {
             self.offer(k, pt, e);
             self.sync_drop_hint();
-            if let Some(h) = &self.helper { let p = POINT { x: pt.x, y: pt.y }; let _ = h.DragOver(&p, *e); }
+            if self.helper_active.get() && let Some(h) = &self.helper { let p = POINT { x: pt.x, y: pt.y }; let _ = h.DragOver(&p, *e); }
         }
         Ok(())
     }
@@ -160,7 +144,7 @@ impl IDropTarget_Impl for DropT_Impl {
         }
         self.dragged.take();
         self.finish_input();
-        if let Some(h) = &self.helper { unsafe { let _ = h.DragLeave(); } }
+        if self.helper_active.replace(false) && let Some(h) = &self.helper { unsafe { let _ = h.DragLeave(); } }
         Ok(())
     }
     fn Drop(&self, o: Ref<'_, IDataObject>, k: MODIFIERKEYS_FLAGS, pt: &POINTL, e: *mut DROPEFFECT) -> Result<()> {
@@ -176,7 +160,7 @@ impl IDropTarget_Impl for DropT_Impl {
             let paths = hdrop_paths(o.ok()?)?;
             let hwnd = self.main as *mut c_void;
             for p in paths.iter().filter(|p| p.is_dir()) {
-                crate::menus::edit_pin(hwnd, p, crate::pins::Action::Pin);
+                crate::context_menus::edit_pin(hwnd, p, crate::pins::Action::Pin);
             }
             unsafe { *e = DROPEFFECT_LINK };
             self.notify_drop(&o, pt, DROPEFFECT_LINK);
@@ -289,7 +273,19 @@ pub(super) use recycle_bin::{from_bin, restore_dropped};
 
 pub fn register_drop(list: *mut c_void, main: isize) -> Result<()> {
     let helper = unsafe { CoCreateInstance::<_, IDropTargetHelper>(&CLSID_DragDropHelper, None, CLSCTX_INPROC_SERVER).ok() };
-    let t: IDropTarget = DropT { main, own: list as isize, dragged: Default::default(), pin: Default::default(), pin_ok: Default::default(), lit: std::cell::Cell::new(-1), right: Default::default(), helper, virtual_files: Default::default(), data: Default::default(), orig_desc: Default::default(), desc_set: Default::default() }.into();
+    let t: IDropTarget = DropT { main, own: list as isize, dragged: Default::default(), pin: Default::default(), pin_ok: Default::default(), lit: std::cell::Cell::new(-1), right: Default::default(), helper, helper_active: std::cell::Cell::new(false), virtual_files: Default::default(), data: Default::default(), orig_desc: Default::default(), desc_set: Default::default() }.into();
     lifetime::register(HWND(list), &t)
 }
 
+#[cfg(test)]
+mod drop_helper_tests {
+    use super::should_use_drop_helper;
+
+    #[test]
+    fn desktop_drag_skips_drop_helper_only_on_desktop_list() {
+        assert!(!should_use_drop_helper(true, true));
+        assert!(should_use_drop_helper(true, false));
+        assert!(should_use_drop_helper(false, true));
+        assert!(should_use_drop_helper(false, false));
+    }
+}

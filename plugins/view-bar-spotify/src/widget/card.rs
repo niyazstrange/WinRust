@@ -1,4 +1,7 @@
-use super::*;
+//! Cartao de previa com a capa grande e os botoes de reproducao.
+use super::{Anim, Hit, press};
+use crate::{app::App, gfx::*, media};
+use windows::Win32::{Foundation::*, Graphics::Direct2D::ID2D1Bitmap, UI::WindowsAndMessaging::*};
 
 /// Cartao com a capa grande, acima da pilula (ou abaixo, com a barra no topo).
 pub struct Card { pub hwnd: HWND, pub owner: Option<usize>, surface: Option<Surface>, pos: (i32, i32), scale: f64, a: Anim, pub hover: bool, pub hot: Hit, cover: Option<ID2D1Bitmap>, track: u32, texts: [Option<Text>; 3], down: Hit }

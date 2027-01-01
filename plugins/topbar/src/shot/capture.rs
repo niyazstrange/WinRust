@@ -1,17 +1,39 @@
+mod bitmap;
+use bitmap::copy_screen;
+pub(crate) use bitmap::save_bitmap;
+
 use super::*;
 
 use super::upload::{send};
 use windows::Win32::UI::Shell::FOLDERID_Pictures;
 
-/// PrtSc: the whole desktop (all monitors), saved and copied as the settings say. The system's own capture overlay
-/// (ms-screenclip:) does not come up without explorer as the shell. Returns the saved file's path ("": clipboard only).
-/// `topbar --shot` does the same from a command line.
+/// The rectangle PrtSc captures `(x, y, w, h)` from the virtual desktop and the primary display (#3813).
+/// When primary-only is asked for but the primary's size is unknown, refuse (`None`) rather than capture other screens.
+fn shot_bounds(desktop: [i32; 4], primary: Option<[i32; 4]>, primary_only: bool) -> Option<[i32; 4]> {
+    if primary_only { primary } else { Some(desktop) }
+}
+
+/// Windows' primary display in real pixels from its origin `(0, 0)`, not the monitor the bar is on (#3813).
+/// Invalid dimensions refuse the capture instead of widening it to every monitor.
+fn primary_bounds_of(w: i32, h: i32) -> Option<[i32; 4]> {
+    (w > 0 && h > 0).then_some([0, 0, w, h])
+}
+
+/// PrtSc: the whole desktop (all monitors), saved and copied as the settings say.
+/// The system's own capture overlay (ms-screenclip:) does not come up without explorer as the shell.
+/// Returns the saved file's path ("": clipboard only). `topbar --shot` and the Alt+PrtSc fallback call this.
 pub(crate) unsafe fn screenshot() -> Option<String> {
+    screenshot_scope(false)
+}
+
+/// PrtSc / island button: Windows' primary display only when opted in (#3813), otherwise the whole desktop.
+pub(crate) unsafe fn screenshot_scope(primary_only: bool) -> Option<String> {
     let prev = windows_sys::Win32::UI::HiDpi::SetThreadDpiAwarenessContext(-4isize as _); // real pixels of every monitor (#77)
-    let (x, y, w, h) = (GetSystemMetrics(76), GetSystemMetrics(77), GetSystemMetrics(78), GetSystemMetrics(79)); // virtual screen
-    let bmp = copy_screen(x, y, w, h);
+    let desktop = [GetSystemMetrics(76), GetSystemMetrics(77), GetSystemMetrics(78), GetSystemMetrics(79)]; // virtual screen
+    let primary = primary_bounds_of(GetSystemMetrics(0), GetSystemMetrics(1)); // SM_CXSCREEN, SM_CYSCREEN under PMv2
+    let shot = shot_bounds(desktop, primary, primary_only).map(|[x, y, w, h]| copy_screen(x, y, w, h));
     windows_sys::Win32::UI::HiDpi::SetThreadDpiAwarenessContext(prev);
-    save_bitmap(bmp?, &window_name(GetForegroundWindow()), false)
+    save_bitmap(shot??, &window_name(GetForegroundWindow()), false)
 }
 
 /// Alt+PrtSc: only the window in front, without its shadow. The whole screen when there is no such window (the desktop).
@@ -35,34 +57,6 @@ pub(super) unsafe fn window_shot() -> Option<String> {
     let bmp = copy_screen(r.left, r.top, r.right - r.left, r.bottom - r.top);
     windows_sys::Win32::UI::HiDpi::SetThreadDpiAwarenessContext(prev);
     save_bitmap(bmp?, &window_name(win), false)
-}
-
-unsafe fn copy_screen(x: i32, y: i32, w: i32, h: i32) -> Option<HBITMAP> {
-    if w <= 0 || h <= 0 {
-        return None;
-    }
-    let scr = GetDC(null_mut());
-    if scr.is_null() {
-        return None;
-    }
-    let mem = CreateCompatibleDC(scr);
-    let bmp = CreateCompatibleBitmap(scr, w, h);
-    if mem.is_null() || bmp.is_null() {
-        if !bmp.is_null() {
-            DeleteObject(bmp);
-        }
-        if !mem.is_null() {
-            DeleteDC(mem);
-        }
-        ReleaseDC(null_mut(), scr);
-        return None;
-    }
-    let old = SelectObject(mem, bmp);
-    BitBlt(mem, 0, 0, w, h, scr, x, y, SRCCOPY | 0x4000_0000); // CAPTUREBLT: layered windows (the wallpaper, overlays) too
-    SelectObject(mem, old);
-    DeleteDC(mem);
-    ReleaseDC(null_mut(), scr);
-    Some(bmp)
 }
 
 /// The program a window belongs to, as %window names it ("Discord").
@@ -104,41 +98,23 @@ pub(crate) fn folder(c: &shotcfg::Cfg) -> PathBuf {
     if c.folder.is_empty() { user_folder(&FOLDERID_Pictures, "Pictures").join("Screenshots") } else { PathBuf::from(&c.folder) }
 }
 
-/// Saves a screen bitmap to the folder and puts it on the clipboard (which then owns it), each as the settings say.
-/// Returns the file's path ("": none wanted) when anything worked; None also when a wanted file was not written: the bar is
-/// told that itself. `app`: what %window stands for. `file`: the user asked for one, whatever the settings say.
-pub(crate) unsafe fn save_bitmap(bmp: HBITMAP, app: &str, file: bool) -> Option<String> {
-    use windows_sys::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, SetClipboardData};
+/// Writes `bmp` to the screenshots folder using the configured name template and format; keeps `bmp` alive.
+/// Returns the file's path when it was written. `app`: what %window stands for.
+pub(crate) unsafe fn save_file(bmp: HBITMAP, app: &str) -> Option<String> {
     let mut t: SYSTEMTIME = zeroed();
     GetLocalTime(&mut t);
     let c = cfg();
     let ext = ["png", "jpg", "webp"][opt(Opt::ShotFormat).min(2) as usize];
-    let disk = file || opt(Opt::ShotNoFile) == 0;
-    let mut saved = String::new();
-    if disk {
-        let dir = folder(&c);
-        let _ = winrust_common::user_fs::create_dir_all(&dir);
-        let stem = shotcfg::file_name(&c.name, [t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond], app);
-        let path = unique_path(&dir, &stem, ext);
-        if encode(bmp, &path, ext) {
-            winrust_common::files::add_to_recent(&path);
-            saved = path.to_string_lossy().into_owned();
-        }
-    }
-    let mut clip = false;
-    if (opt(Opt::ShotNoClip) == 0 || !disk) && crate::hist::open_clipboard(BAR.load(Relaxed) as HWND) {
-        EmptyClipboard();
-        clip = !SetClipboardData(2, bmp as _).is_null(); // CF_BITMAP: the clipboard owns the bitmap from here on
-        CloseClipboard();
-    }
-    if !clip {
-        DeleteObject(bmp);
-    }
-    // posted: the bar says it after whatever the caller says about a None
-    shotcfg::outcome(disk, saved, clip, false).unwrap_or_else(|on_clipboard| {
-        PostMessageW(BAR.load(Relaxed) as HWND, SNIP, 12, on_clipboard as isize);
+    let dir = folder(&c);
+    let _ = winrust_common::user_fs::create_dir_all(&dir);
+    let stem = shotcfg::file_name(&c.name, [t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond], app);
+    let path = unique_path(&dir, &stem, ext);
+    if encode(bmp, &path, ext) {
+        winrust_common::files::add_to_recent(&path);
+        Some(path.to_string_lossy().into_owned())
+    } else {
         None
-    })
+    }
 }
 
 /// A path in `dir` that does not exist yet: a series within one second must not overwrite itself.
@@ -169,7 +145,7 @@ pub(crate) unsafe fn upload_bitmap(bmp: HBITMAP, app: &str, expiry: shotup::Expi
         }
         None => {
             if let Ok(mut u) = super::upload::UPLOADED.lock() {
-                *u = Some(Err(t!("Не удалось подготовить скриншот", "Could not prepare the screenshot", ar: "تعذّر تجهيز لقطة الشاشة", tw: "無法準備截圖", de: "Bildschirmfoto konnte nicht vorbereitet werden", pl: "Nie udało się przygotować zrzutu ekranu").to_string()));
+                *u = Some(Err(tr!("topbar.could_not_prepare_the_screenshot").to_string()));
             }
             if BAR.load(Relaxed) != 0 {
                 PostMessageW(BAR.load(Relaxed) as HWND, SNIP, 4, 0);
@@ -240,6 +216,32 @@ unsafe fn webp(bmp: HBITMAP, path: &std::path::Path) -> bool {
     let rgb: Vec<u8> = px.chunks_exact(4).flat_map(|p| [p[2], p[1], p[0]]).collect();
     let Ok(file) = std::fs::File::create(path) else { return false };
     lines == h && image_webp::WebPEncoder::new(std::io::BufWriter::new(file)).encode(&rgb, w as u32, h as u32, image_webp::ColorType::Rgb8).is_ok()
+}
+
+#[cfg(test)]
+#[test]
+fn shot_bounds_defaults_to_the_whole_desktop_and_never_captures_extra_screens_on_failure() {
+    let desktop = [-1920, 0, 3840, 1080]; // two monitors, one to the left of the primary
+    let primary = Some([0, 0, 1920, 1080]);
+    assert_eq!(shot_bounds(desktop, primary, false), Some(desktop)); // default and --shot: every monitor
+    assert_eq!(shot_bounds(desktop, primary, true), primary); // opt-in: primary display only
+    assert_eq!(shot_bounds(desktop, None, false), Some(desktop)); // window fallback stays whole desktop
+    assert_eq!(shot_bounds(desktop, None, true), None); // invalid primary: refuse, never widen
+}
+
+#[cfg(test)]
+#[test]
+fn primary_bounds_rejects_non_positive_dimensions() {
+    assert_eq!(primary_bounds_of(1920, 1080), Some([0, 0, 1920, 1080]));
+    assert_eq!(primary_bounds_of(0, 1080), None);
+    assert_eq!(primary_bounds_of(1920, -1), None);
+}
+
+#[cfg(test)]
+#[test]
+fn only_prtsc_and_island_use_scoped_capture() {
+    assert!(include_str!("upload.rs").contains("screenshot_scope(prtsc_primary())"));
+    assert!(include_str!("../startup.rs").contains("screenshot();")); // --shot keeps the whole desktop
 }
 
 #[cfg(test)]

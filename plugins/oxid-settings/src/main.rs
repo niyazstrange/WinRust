@@ -9,6 +9,8 @@
 //!                                       --bar <n> the bar they set (0: the main one)
 #![windows_subsystem = "windows"]
 
+mod preferences;
+
 #[macro_use]
 extern crate winrust_common;
 
@@ -98,57 +100,9 @@ impl Glass {
         }
     }
 
-    /// Shows the settings `cfg` on the pages.
-    fn read(&mut self, mut cfg: GlassCfg) {
-        // sizes never set apart yet: shown as the nearest of the ones offered to what the dock has now
-        let old = 22.0 + 16.0 * st::icon_size() as f32 / 100.0;
-        let height = st::dock_sizes(cfg.icon, cfg.dock, old).1;
-        self.icon = st::nearest_size(&st::DOCK_ICONS, if cfg.icon > 0 { cfg.icon as f32 } else { old });
-        cfg.dock = st::DOCK_HEIGHTS[st::nearest_size(&st::DOCK_HEIGHTS, height)];
-        self.tint = cfg.tint as f32 / 100.0;
-        self.clarity = cfg.clarity as f32 / 100.0;
-        self.appearance = (cfg.appearance as usize).min(2);
-        self.search = [0, 2, 1][(cfg.search as usize).min(2)]; // shown as Off, Icon, Pill
-        self.fill = cfg.fill as usize;
-        self.float = if cfg.float { 2 } else if cfg.shelf { 0 } else { 1 }; // shown as Notch, Hides, Stays
-        self.kbd = (cfg.kbd as usize).min(2);
-        self.round = cfg.round as f32 / 100.0;
-        self.font = if st::custom_ui_font().is_some() { 3 } else { (cfg.font as usize).min(3) };
-        self.cfg = cfg;
-    }
-
-    fn save(&mut self) {
-        self.cfg.tint = (self.tint * 100.0).round() as u8;
-        self.cfg.clarity = (self.clarity * 100.0).round() as u8;
-        let appearance_changed = self.cfg.appearance != self.appearance as u8;
-        self.cfg.appearance = self.appearance as u8;
-        self.cfg.search = [0, 2, 1][self.search.min(2)];
-        self.cfg.fill = self.fill == 1;
-        self.cfg.float = self.float == 2;
-        self.cfg.shelf = self.float != 1;
-        self.cfg.kbd = self.kbd.min(2) as u8;
-        self.cfg.round = (self.round * 100.0).round() as u8;
-        let font_changed = self.cfg.font != self.font.min(3) as u8;
-        self.cfg.font = self.font.min(3) as u8;
-        self.cfg.icon = st::DOCK_ICONS[self.icon];
-        if self.save_screen() {
-            return; // the font and the accent are one for all bars
-        }
-        let _ = st::save_glass(&self.cfg);
-        if self.font < 3 && st::custom_ui_font().is_some() {
-            let _ = st::set_custom_ui_font("");
-        } else if font_changed || appearance_changed {
-            st::broadcast();
-        }
-    }
-
     /// Dark glass, as the settings (or Windows) have it.
     fn dark(&self) -> bool {
-        match self.appearance {
-            0 => false,
-            1 => true,
-            _ => !st::mac_light(),
-        }
+        appearance_is_dark(self.appearance, st::windows_apps_light())
     }
 
 }
@@ -196,12 +150,15 @@ impl App for Glass {
 
         let before = (self.cfg, self.tint, self.clarity, self.appearance, self.round, self.font, self.icon, self.accent, self.search, self.fill, self.float, self.kbd);
         let bar = (self.screens.picked, self.screens.own, self.screens.parts);
-        if self.welcome {
+        let switched_screen = if self.welcome {
             self.welcome(ctx);
+            false
         } else {
-            self.settings(ctx);
-        }
-        if bar.0 != self.screens.picked {
+            self.settings(ctx)
+        };
+        if switched_screen {
+            // Start & Clock already flushed pending edits and switched back to the main bar inside `settings()`.
+        } else if bar.0 != self.screens.picked {
             let next = self.screens.picked;
             self.screens.picked = bar.0;
             self.flush_pending();
@@ -232,6 +189,15 @@ impl App for Glass {
     }
 }
 
+
+/// Resolves whether the preview glass should be dark for the picked appearance (0 = Light, 1 = Dark, 2 = Auto).
+fn appearance_is_dark(appearance: usize, windows_light: bool) -> bool {
+    match appearance {
+        0 => false,
+        1 => true,
+        _ => !windows_light,
+    }
+}
 
 /// Clamps `--tall` to a finite positive height (`>= 1.0`), falling back when omitted or non-finite.
 fn clamp_tall(value: Option<f32>, fallback: f32) -> f32 {
@@ -326,5 +292,15 @@ mod accent_tests {
         assert_eq!(clamp_tall(Some(f32::INFINITY), 640.0), 640.0);
         assert_eq!(clamp_tall(Some(f32::NEG_INFINITY), 640.0), 640.0);
         assert_eq!(clamp_tall(Some(900.0), 640.0), 900.0);
+    }
+
+    #[test]
+    fn auto_appearance_follows_windows_theme_directly() {
+        assert!(!appearance_is_dark(0, false));
+        assert!(!appearance_is_dark(0, true));
+        assert!(appearance_is_dark(1, false));
+        assert!(appearance_is_dark(1, true));
+        assert!(appearance_is_dark(2, false));
+        assert!(!appearance_is_dark(2, true));
     }
 }

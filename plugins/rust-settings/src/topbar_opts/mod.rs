@@ -1,6 +1,10 @@
 //! Topbar %APPDATA% option files (`topbar-*.txt` and `bar-clock.txt`) read/written directly by rust-settings.
 //! `%APPDATA%` is user-writable even when topbar runs elevated, so no ACL changes are needed.
 
+mod flags;
+pub(super) use flags::flag_state;
+pub(crate) use flags::toggle_flag;
+
 use super::*;
 use std::path::PathBuf;
 
@@ -27,7 +31,7 @@ const FLAGS: &[(usize, &str, bool)] = &[
     (8, "topbar-float-dock.txt", false),
     (9, "topbar-dock-space.txt", false),
     (10, "topbar-start-first.txt", false),
-    (11, "topbar-never-combine.txt", false),
+    // 11 was the never-combine toggle, now the three-way choice 35 below: topbar-never-combine.txt keeps 0/1/2.
     (12, "topbar-no-start-search.txt", false),
     (13, "topbar-no-start-pins.txt", true),
     (14, "topbar-no-search.txt", true),
@@ -57,6 +61,7 @@ const FLAGS: &[(usize, &str, bool)] = &[
     (37, "topbar-menu-click.txt", true),
     (38, "topbar-wheel-window.txt", false),
     (39, "topbar-no-kill.txt", true),
+    (115, winrust_common::barmenu::SKIP_END_CONFIRM_FILE, true),
     (40, "topbar-big-alttab.txt", false),
     (41, "topbar-no-alttab-hover.txt", true),
     (43, "topbar-no-low-battery.txt", true),
@@ -85,6 +90,9 @@ const FLAGS: &[(usize, &str, bool)] = &[
     (109, "topbar-opaque-maximized.txt", false), // 1: bar turns 100% opaque while a window is maximized on its monitor (#4153)
     (110, "topbar-no-tray-line.txt", false), // 1: no hairline between the app buttons and the tray side
     (111, "topbar-record-autocopy.txt", false),
+    (112, winrust_common::startmenu::IGNORE_DOUBLE_WIN_FILE, false),
+    (114, "topbar-click-through-gaps.txt", false),
+    (113, "topbar-prtsc-primary.txt", false), // 1: PrtSc captures the primary display only (#3813)
 ];
 fn appdata_dir() -> Option<PathBuf> {
     std::env::var_os("APPDATA").map(PathBuf::from)
@@ -204,75 +212,6 @@ pub(super) fn toggle_start_power_in(dir: &std::path::Path, power_id: u8) -> u32 
     let next = if power_id < 32 { mask ^ (1u32 << power_id) } else { mask };
     write_opt_in(dir, HIDE_START_POWER_FILE, next);
     next
-}
-
-pub(super) fn flag_state(id: u8) -> Option<bool> {
-    let on = match id {
-        0 => read_opt("topbar-island.txt") != 0,
-        1 => island_hud_on(),
-        18 => winrust_common::startmenu::load().layout == winrust_common::startmenu::StartLayout::Grid,
-        47 => read_opt("topbar-prtsc-region.txt") == 1,
-        49 => read_opt("topbar-shot-no-clipboard.txt") == 0,
-        50 => read_opt("topbar-shot-no-file.txt") == 0,
-        53 => clock_format().seconds,
-        54 => clock_format().weekday,
-        55 => clock_format().week,
-        56 => clock_format().date_first,
-        57 => clock_format().inline,
-        70..=77 => return enhancements::flag(id),
-        60..=69 => return editors::extra_flag_state(id),
-        START_POWER_FLAG_BASE..=96 => appdata_dir().is_none_or(|d| start_power_shown_in(&d, id - START_POWER_FLAG_BASE)),
-        _ => {
-            let &(_, file, inv) = FLAGS.iter().find(|f| f.0 == id as usize)?;
-            let v = read_opt(file);
-            if inv { v == 0 } else { v != 0 }
-        }
-    };
-    Some(on)
-}
-
-pub(crate) fn toggle_flag(id: u8) {
-    match id {
-        tiler::FLAG => tiler::toggle(),
-        // topbar-island-quiet.txt stays as it is: 0 follows this switch, so an island switched off is silent too (#3417)
-        0 => write_opt("topbar-island.txt", (read_opt("topbar-island.txt") == 0) as u32, 0),
-        1 => write_opt("topbar-island-quiet.txt", if island_hud_on() { 1 } else { 2 }, 0),
-        18 => { let mut p = winrust_common::startmenu::load(); p.toggle_list(); if winrust_common::startmenu::save(p) { winrust_common::startmenu::broadcast(); } }
-        47 => write_opt("topbar-prtsc-region.txt", if read_opt("topbar-prtsc-region.txt") == 1 { 2 } else { 1 }, 0),
-        49 => {
-            let next = (read_opt("topbar-shot-no-clipboard.txt") == 0) as u32;
-            write_opt("topbar-shot-no-clipboard.txt", next, 0);
-            if next != 0 { write_opt("topbar-shot-no-file.txt", 0, 0); }
-        }
-        50 => {
-            let next = (read_opt("topbar-shot-no-file.txt") == 0) as u32;
-            write_opt("topbar-shot-no-file.txt", next, 0);
-            if next != 0 { write_opt("topbar-shot-no-clipboard.txt", 0, 0); }
-        }
-        53..=57 => {
-            let mut f = clock_format();
-            match id {
-                53 => f.seconds = !f.seconds,
-                54 => f.weekday = !f.weekday,
-                55 => f.week = !f.week,
-                56 => f.date_first = !f.date_first,
-                _ => f.inline = !f.inline,
-            }
-            set_clock_format(f);
-        }
-        70..=77 => enhancements::toggle(id),
-        60..=69 => editors::extra_toggle_flag(id),
-        START_POWER_FLAG_BASE..=96 => {
-            if let Some(d) = appdata_dir() {
-                toggle_start_power_in(&d, id - START_POWER_FLAG_BASE);
-            }
-            reload_topbar(0);
-        }
-        _ => {
-            let Some(&(_, file, _)) = FLAGS.iter().find(|f| f.0 == id as usize) else { return };
-            write_opt(file, (read_opt(file) == 0) as u32, 0);
-        }
-    }
 }
 
 pub(super) fn flag_fn<const ID: u8>() -> Option<bool> {
@@ -456,6 +395,19 @@ mod tests {
     }
 
     #[test]
+    fn combine_choice_offers_the_three_modes_and_the_old_toggle_is_gone() {
+        let (labels, sel) = choices(35);
+        assert_eq!(labels, ["Выкл. (объединять)", "Заголовки", "Значки"]);
+        assert!(sel.is_some_and(|i| i < 3));
+        // The old switch is retired: flag 11 stays free, the file belongs to choice 35 and the reset list.
+        assert!(!FLAGS.iter().any(|&(_, f, _)| f == "topbar-never-combine.txt"));
+        let buttons = sections::rows_for(cards::TopbarView::Buttons);
+        assert!(buttons.iter().any(|r| matches!(r, Row::Hint(inner, _) if matches!(inner.as_ref(), Row::Cycle(_, _, Op::BarOpt(35))))));
+        assert!(!buttons.iter().any(|r| matches!(r, Row::Hint(inner, _) if matches!(inner.as_ref(), Row::Switch(_, _, Op::BarFlag(11))))));
+        assert!(include_str!("editors.rs").contains("\"topbar-never-combine.txt\""));
+    }
+
+    #[test]
     fn power_confirm_flag_is_unique_and_inverted() {
         let mut seen = std::collections::HashSet::new();
         for &(id, _, _) in FLAGS {
@@ -578,6 +530,29 @@ mod tests {
     }
 
     #[test]
+    fn island_size_choice_id_is_unique_round_trips_and_resets() {
+        let (labels, _) = choices(36);
+        assert_eq!(labels, ["80%", "100%", "125%", "150%", "180%"]);
+        let island_rows = sections::rows_for(cards::TopbarView::Island);
+        assert!(island_rows.iter().any(|r| matches!(r, Row::Hint(inner, _) if matches!(inner.as_ref(), Row::Cycle(_, _, Op::BarOpt(36))))));
+        assert!(include_str!("editors.rs").contains("ISLAND_SIZE_FILE"));
+        assert_eq!(editors::island_size_percent(0), 100);
+        assert_eq!(editors::island_size_percent(1), 80);
+        assert_eq!(editors::island_size_percent(4), 180);
+
+        let dir = std::env::temp_dir().join(format!("wr_island_size_opt_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(read_opt_in(&dir, editors::ISLAND_SIZE_FILE), None);
+        write_opt_in(&dir, editors::ISLAND_SIZE_FILE, 3);
+        assert_eq!(read_opt_in(&dir, editors::ISLAND_SIZE_FILE), Some(3));
+        write_opt_in(&dir, editors::ISLAND_SIZE_FILE, 0);
+        assert_eq!(read_opt_in(&dir, editors::ISLAND_SIZE_FILE), None);
+        assert!(!dir.join(editors::ISLAND_SIZE_FILE).exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn bar_monitor_follows_the_main_one_until_a_display_is_picked() {
         let devices = [r"\\.\DISPLAY1".to_string(), r"\\.\DISPLAY2".to_string()];
         let index = |stored| editors::bar_monitor_index(stored, &devices);
@@ -612,6 +587,16 @@ mod tests {
         assert!(windows.iter().any(|r| matches!(r, Row::Hint(inner, _) if matches!(inner.as_ref(), Row::Switch(_, _, Op::BarFlag(104))))));
         // Reset action 6 iterates FLAGS to remove every flag file.
         assert!(include_str!("editors.rs").contains("for &(_, f, _) in FLAGS"));
+    }
+
+    #[test]
+    fn double_win_guard_defaults_off_and_appears_in_windows() {
+        use winrust_common::startmenu;
+        assert!(FLAGS.contains(&(112, startmenu::IGNORE_DOUBLE_WIN_FILE, false)));
+        let windows = sections::rows_for(cards::TopbarView::Windows);
+        assert!(windows.iter().any(|r| matches!(r, Row::Hint(inner, hint)
+            if hint == startmenu::ignore_double_win_hint() && matches!(inner.as_ref(),
+                Row::Switch(label, _, Op::BarFlag(112)) if label == startmenu::ignore_double_win_label()))));
     }
 
     #[test]
@@ -665,6 +650,21 @@ mod tests {
     }
 
     #[test]
+    fn click_through_gaps_is_opt_in_and_exposed_next_to_opacity() {
+        assert!(FLAGS.contains(&(114, "topbar-click-through-gaps.txt", false)));
+        assert!(editors::extra_flag_state(114).is_none());
+        let rows = sections::rows_for(cards::TopbarView::Taskbar);
+        assert!(rows.iter().any(|r| matches!(r, Row::Switch(_, _, Op::BarFlag(114)))));
+    }
+
+    #[test]
+    fn end_confirmation_defaults_on_in_windows_settings() {
+        assert!(FLAGS.contains(&(115, winrust_common::barmenu::SKIP_END_CONFIRM_FILE, true)));
+        let rows = sections::rows_for(cards::TopbarView::Windows);
+        assert!(rows.iter().any(|r| matches!(r, Row::Hint(inner, _) if matches!(inner.as_ref(), Row::Switch(_, _, Op::BarFlag(115))))));
+    }
+
+    #[test]
     fn no_tray_line_flag_is_unique_defaults_off_and_exposed_on_taskbar_page() {
         let mut seen = std::collections::HashSet::new();
         for &(id, _, _) in FLAGS {
@@ -676,5 +676,29 @@ mod tests {
         assert!(editors::extra_flag_state(110).is_none());
         let taskbar = sections::rows_for(cards::TopbarView::Taskbar);
         assert!(taskbar.iter().any(|r| matches!(r, Row::Hint(inner, _) if matches!(inner.as_ref(), Row::Switch(_, _, Op::BarFlag(110))))));
+    }
+
+    #[test]
+    fn prtsc_primary_flag_is_unique_defaults_off_persists_and_resets() {
+        let mut seen = std::collections::HashSet::new();
+        for &(id, _, _) in FLAGS {
+            assert!(seen.insert(id), "duplicate flag id {id}");
+        }
+        assert!(FLAGS.contains(&(113, "topbar-prtsc-primary.txt", false)));
+        assert!(!(START_POWER_FLAG_BASE..=96).contains(&113));
+        assert_ne!(113, tiler::FLAG);
+        assert!(editors::extra_flag_state(113).is_none());
+        let shots = sections::rows_for(cards::TopbarView::Shots);
+        assert!(shots.iter().any(|r| matches!(r, Row::Hint(inner, _) if matches!(inner.as_ref(), Row::Switch(_, _, Op::BarFlag(113))))));
+        let dir = std::env::temp_dir().join(format!("wr_prtsc_primary_opt_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(read_opt_in(&dir, "topbar-prtsc-primary.txt"), None);
+        write_opt_in(&dir, "topbar-prtsc-primary.txt", 1);
+        assert_eq!(read_opt_in(&dir, "topbar-prtsc-primary.txt"), Some(1));
+        write_opt_in(&dir, "topbar-prtsc-primary.txt", 0);
+        assert_eq!(read_opt_in(&dir, "topbar-prtsc-primary.txt"), None);
+        assert!(!dir.join("topbar-prtsc-primary.txt").exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

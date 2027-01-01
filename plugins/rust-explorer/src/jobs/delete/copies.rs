@@ -40,7 +40,7 @@ pub(super) fn recycle_copies(items: &[CopyRecord], p: &Progress, retired: &mut s
     });
     result.deleted = completed;
     if let Some(path) = skipped {
-        let message = tf!("Копия изменилась или её не удалось проверить. Сохранено: {}", "Copy changed or could not be verified. Kept: {}", ja: "コピーが変更されたか確認できないため保持しました: {}", pt: "Cópia alterada ou não verificada. Mantida: {}", zh: "副本已更改或无法验证，已保留：{}", cs: "Kopie se změnila nebo ji nelze ověřit. Zachováno: {}", es: "La copia cambió o no se pudo verificar. Se conservó: {}", de: "Kopie geändert oder nicht überprüfbar. Beibehalten: {}", fr: "Copie modifiée ou invérifiable. Conservée : {}", tr: "Kopya değişti veya doğrulanamadı. Korundu: {}", tw: "副本已變更或無法驗證，已保留：{}", ko: "복사본이 변경되었거나 확인할 수 없어 유지했습니다: {}", uk: "Копію змінено або не вдалося перевірити. Збережено: {}", ar: "تغيّرت النسخة أو تعذّر التحقق منها. تم الاحتفاظ بها: {}", pl: "Kopia zmieniła się lub nie udało się jej sprawdzić. Zachowano: {}", path.display());
+        let message = trf!("rust_explorer.copy_changed_or_could_not_be_verified_ke", path.display());
         result.outcome = Outcome::Failed(match result.outcome {
             Outcome::Failed(e) => format!("{message}\n{e}"),
             _ => message,

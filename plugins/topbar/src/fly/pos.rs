@@ -1,5 +1,10 @@
 //! topbar flyouts: monitor/bar placement, sizing, and layout constants.
 
+mod placement;
+pub(super) use placement::{at_main_bar, at_bar, place_at_bar};
+#[cfg(test)]
+pub(super) use placement::over_bar_x;
+
 use super::*;
 
 pub(super) const CAL_W: i32 = 330; // the calendar panel, which the month's layout is made for
@@ -26,7 +31,7 @@ pub(super) const NOTES_H: i32 = 40 + 56 * crate::notif::ROWS as i32 + 8; // the 
 pub(super) const SCAN_MS: u64 = 4000;
 
 /// Quick settings: how many slider rows (volume, plus brightness on a laptop).
-pub(super) const TILES: u8 = 12; // a grid 3 wide
+pub(super) const TILES: u8 = 13; // a grid 3 wide
 
 // the tiles can be dragged into another order (#166)
 thread_local! {
@@ -98,7 +103,7 @@ pub(super) unsafe fn second_bar() -> Option<HWND> {
     if hw.is_null() { return None; }
     let monitor = |w| MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST);
     let here = monitor(hw);
-    crate::second::bars().into_iter().map(|(bar, _)| bar).find(|&bar| monitor(bar) == here)
+    crate::second::bars().into_iter().map(|(bar, _)| bar).find(|&bar| !crate::second::is_extra(bar) && monitor(bar) == here)
 }
 
 /// `toggle` for a panel that another one leads to: it opens over the `bar` that one was on.
@@ -135,82 +140,6 @@ pub(super) fn map_coord(v: i32, from_lo: i32, from_hi: i32, to_lo: i32, to_hi: i
     to_lo + ((v - from_lo) as f32 * to_span as f32 / from_span as f32).round() as i32
 }
 
-/// Runs `f` in PER_MONITOR_AWARE_V2 at the main bar monitor's live DPI, passing its real physical rect and `barmon::rect()`.
-pub(super) unsafe fn at_main_bar<R>(f: impl FnOnce([i32; 4], [i32; 4]) -> R) -> R {
-    use windows_sys::Win32::Graphics::Gdi::{MONITOR_DEFAULTTOPRIMARY, MonitorFromPoint};
-    use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI, SetThreadDpiAwarenessContext};
-    let sys_mon = crate::barmon::rect();
-    let bar_hw = crate::BAR.load(Relaxed) as HWND;
-    let ctx = SetThreadDpiAwarenessContext(-4isize as _); // PER_MONITOR_AWARE_V2
-    // not MonitorFromWindow(bar): an auto-hidden bar waits past its monitor's edge, which may be on another monitor
-    let hmon = if !bar_hw.is_null() && IsWindow(bar_hw) != 0 {
-        crate::barmon::hmon()
-    } else {
-        MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY)
-    };
-    let mut mi: MONITORINFO = zeroed();
-    mi.cbSize = size_of::<MONITORINFO>() as u32;
-    let mon = if !hmon.is_null() && GetMonitorInfoW(hmon, &mut mi) != 0 {
-        [mi.rcMonitor.left, mi.rcMonitor.top, mi.rcMonitor.right, mi.rcMonitor.bottom]
-    } else {
-        sys_mon
-    };
-    let (mut dx, mut dy) = (0u32, 0u32);
-    let live_scale = if !hmon.is_null() && GetDpiForMonitor(hmon, MDT_EFFECTIVE_DPI, &mut dx, &mut dy) == 0 && dx > 0 {
-        dx as f32 / 96.0
-    } else {
-        SCALE.get()
-    };
-    let prev_scale = SCALE.replace(live_scale);
-    let out = f(mon, sys_mon);
-    SCALE.set(prev_scale);
-    SetThreadDpiAwarenessContext(ctx);
-    out
-}
-
-/// Runs `f` with the rectangle of `bar` in real pixels (what the panel's window uses) and at its monitor's scale.
-pub(super) unsafe fn at_bar(bar: HWND, f: impl FnOnce(RECT)) {
-    use windows_sys::Win32::UI::HiDpi::{GetDpiForWindow, SetThreadDpiAwarenessContext};
-    let ctx = SetThreadDpiAwarenessContext(-4isize as _); // PER_MONITOR_AWARE_V2
-    let mut b: RECT = zeroed();
-    GetWindowRect(bar, &mut b);
-    let dpi = GetDpiForWindow(bar);
-    let scale = SCALE.replace(if dpi == 0 { SCALE.get() } else { dpi as f32 / 96.0 });
-    f(b);
-    SCALE.set(scale);
-    SetThreadDpiAwarenessContext(ctx);
-}
-
-/// The left edge of the panel `k`, `w` wide, over another monitor's bar from `left` to `right`. The Oxid dock and a bar with
-/// its buttons at the left begin with Start (`start_left`): its panel opens over the button, not in the middle.
-#[cfg(test)]
-pub(super) fn over_bar_x(k: Kind, (left, right): (i32, i32), w: i32, start_left: bool, margin: i32) -> i32 {
-    match k {
-        Kind::Start if start_left => left,
-        Kind::Start => (left + right - w) / 2,
-        _ => right - w - margin,
-    }
-}
-
-pub(super) unsafe fn place_at_bar(k: Kind, bar_hwnd: HWND, bar: RECT, top: bool) {
-    let mut mi: MONITORINFO = zeroed();
-    mi.cbSize = size_of::<MONITORINFO>() as u32;
-    let mon = (GetMonitorInfoW(MonitorFromRect(&bar, MONITOR_DEFAULTTONEAREST), &mut mi) != 0)
-        .then_some([mi.rcMonitor.left, mi.rcMonitor.top, mi.rcMonitor.right, mi.rcMonitor.bottom]);
-    let edge = crate::second::current_edge();
-    let br = [bar.left, bar.top, bar.right, bar.bottom];
-    // Start's height comes from the room on this monitor, not on the main one (a taller monitor showed fewer rows)
-    BAR_ROOM.set(mon.map_or(0, |m| crate::second::panel_room(m, br, sc(16), edge)));
-    let (w, h) = (sc(size(k).0), sc(size(k).1));
-    // not `opens_at_left`: these bars keep Start with the other buttons when the main one has it alone in the corner
-    let start_left = crate::mac_dock() || i18n::style::align_left();
-    let start_y = if k == Kind::Start && edge.is_vert() { crate::second::start_y(bar_hwnd) } else { None };
-    let (x, y) = crate::second::panel_pos(k == Kind::Start, mon, br, w, h, start_left, start_y, sc(8), edge);
-    FIN.set((x, y));
-    FIN_TOP.set(top);
-    settle(k, x, y, w, h);
-}
-
 /// The open panel's window at its place (x, y) on another monitor, in that monitor's size.
 pub(super) unsafe fn settle(k: Kind, x: i32, y: i32, w: i32, h: i32) {
     let hw = FH.get();
@@ -228,20 +157,43 @@ pub(super) unsafe fn settle(k: Kind, x: i32, y: i32, w: i32, h: i32) {
 /// pixels): a right click on that bar opens its menu over the click, the way a right click on the primary bar does.
 pub(crate) fn move_menu(cx: i32, bar: HWND, top: bool) {
     if is_open(Kind::Menu) {
-        unsafe { at_bar(bar, |b| place_menu(cx, b, top)) };
+        unsafe { at_bar(bar, |b| place_menu(cx, bar, b, top)) };
     }
 }
 
-unsafe fn place_menu(cx: i32, bar: RECT, top: bool) {
+unsafe fn place_menu(cx: i32, bar_hwnd: HWND, bar: RECT, top: bool) {
     let (w, h) = (sc(size(Kind::Menu).0), sc(size(Kind::Menu).1));
     let mut mi: MONITORINFO = zeroed();
     mi.cbSize = size_of::<MONITORINFO>() as u32;
     let mon = (GetMonitorInfoW(MonitorFromRect(&bar, MONITOR_DEFAULTTONEAREST), &mut mi) != 0)
         .then_some([mi.rcMonitor.left, mi.rcMonitor.top, mi.rcMonitor.right, mi.rcMonitor.bottom]);
-    let (x, y) = crate::second::menu_pos(cx, mon, [bar.left, bar.top, bar.right, bar.bottom], w, h, sc(8), crate::second::current_edge());
+    let (x, y) = crate::second::menu_pos(cx, mon, [bar.left, bar.top, bar.right, bar.bottom], w, h, sc(8), crate::second::edge_of(bar_hwnd));
     FIN.set((x, y));
     FIN_TOP.set(top);
     settle(Kind::Menu, x, y, w, h);
+}
+
+/// How long the Wi-Fi panel keeps its size after a switch press: a live refresh landing between
+/// two rapid presses would move the switch (the panel is bottom-anchored), so the second press
+/// would hit whatever now sits at the old point, or miss the panel altogether on a shrink (#4473).
+/// At least 800 ms and at least the system double-click time, so a refresh arriving 600-800 ms
+/// after the press is still covered; every actual switch press restarts the interval.
+pub(super) fn wifi_resize_quiet_ms(dblclk_ms: u64) -> u64 {
+    dblclk_ms.max(800)
+}
+
+pub(super) fn defer_wifi_resize(now: u64, dblclk_ms: u64) {
+    WIFI_RESIZE_UNTIL.set(now.saturating_add(wifi_resize_quiet_ms(dblclk_ms)));
+}
+
+/// Called by the switch action itself (`wifi_radio`), never by a press that only aims at
+/// it, so a menu dismiss or any other gesture cannot hold the panel size.
+pub(super) fn note_wifi_switch() {
+    defer_wifi_resize(unsafe { now_ms() }, unsafe { GetDoubleClickTime() } as u64);
+}
+
+pub(super) fn wifi_resize_deferred(now: u64, until: u64) -> bool {
+    until != 0 && now < until
 }
 
 /// Preserve the monitor and the edge the flyout was attached to, including during its slide-in.
@@ -249,6 +201,21 @@ pub(super) unsafe fn resize_state_panel(hw: HWND, k: Kind) {
     let (w, h) = (sc(size(k).0), sc(size(k).1));
     let mut r: RECT = zeroed();
     if GetClientRect(hw, &mut r) == 0 || (r.right, r.bottom) == (w, h) { return; }
+    if k == Kind::Wifi {
+        let now = now_ms();
+        let until = WIFI_RESIZE_UNTIL.get();
+        if wifi_resize_deferred(now, until) {
+            // paint and hit tests already use the new size's rects, so both stay consistent in the
+            // old-sized window (clipped when grown, blank below when shrunk); the one-shot timer
+            // applies the geometry when the quiet interval expires, no new refresh needed (#4473)
+            SetTimer(hw, WIFI_RESIZE_TIMER, (until - now) as u32, None);
+            return;
+        }
+        if until != 0 {
+            WIFI_RESIZE_UNTIL.set(0);
+            KillTimer(hw, WIFI_RESIZE_TIMER);
+        }
+    }
     let (x, y) = FIN.get();
     let y = if FIN_TOP.get() { y } else { y + r.bottom - h };
     FIN.set((x, y));
@@ -262,15 +229,15 @@ pub(super) unsafe fn resize_state_panel(hw: HWND, k: Kind) {
 }
 
 pub(super) unsafe fn begin_state_reads(hw: HWND, k: Kind) {
-    if !matches!(k, Kind::Quick | Kind::Wifi | Kind::Bt | Kind::Mixer) {
+    if !matches!(k, Kind::Quick | Kind::Wifi | Kind::Bt | Kind::Night | Kind::Mixer | Kind::Brightness) {
         return;
     }
     READ_GENERATION.set(READ_GENERATION.get() + 1);
     READ_TARGET.store(hw as isize, Relaxed);
     SCAN_NETWORKS.set(k == Kind::Wifi);
     NET_READ.with_borrow_mut(|slot| slot.set_requested(matches!(k, Kind::Quick | Kind::Wifi)));
-    QUICK_READ.with_borrow_mut(|slot| slot.set_requested(k == Kind::Quick));
-    BRIGHT_READ.with_borrow_mut(|slot| slot.set_requested(k == Kind::Quick));
+    QUICK_READ.with_borrow_mut(|slot| slot.set_requested(matches!(k, Kind::Quick | Kind::Night)));
+    displays::set_requested(matches!(k, Kind::Quick | Kind::Brightness));
     BT_READ.with_borrow_mut(|slot| slot.set_requested(matches!(k, Kind::Bt | Kind::Quick)));
     mixer::set_requested(k == Kind::Mixer);
     deliver_reads(hw, k);
@@ -288,7 +255,7 @@ pub(super) fn flyout_x(k: Kind, w: i32, sw: i32, bar_x: i32, bar_w: i32, start_l
         Kind::Start | Kind::Tools if start_left => bar_x,
         Kind::Start | Kind::Tools => bar_x + (bar_w - w) / 2,
         Kind::Menu => menu_x,
-        Kind::Quick | Kind::Volume | Kind::Wifi | Kind::Bt | Kind::Mixer | Kind::Cal => bar_x + bar_w - w,
+        Kind::Quick | Kind::Volume | Kind::Wifi | Kind::Bt | Kind::Night | Kind::Mixer | Kind::Brightness | Kind::Cal => bar_x + bar_w - w,
     };
     raw.min(hi).max(margin)
 }

@@ -1,5 +1,7 @@
 //! Данные системы: процессы, службы, автозагрузка, история, правила, показатели производительности.
 //! Не знает ничего об интерфейсе.
+mod init;
+
 use crate::{gpu, hw, perf, net, res::ResCache, startup, store, suspect, sys};
 use std::{
     collections::{HashMap, VecDeque},
@@ -102,6 +104,8 @@ pub struct DiskState {
     pub rd: f64,
     pub wr: f64,
     pub ms: f32,
+    pub queue_len: f32,
+    pub split_io: f32,
     pub s_active: VecDeque<f32>,
     pub s_rd: VecDeque<f32>, // МБ/с
     pub s_wr: VecDeque<f32>,
@@ -181,6 +185,10 @@ pub struct Data {
     /// Температуру GPU читаем, пока открыта страница GPU (или всегда, если включено в параметрах):
     /// опрос драйвера может будить дискретную видеокарту ноутбука.
     pub want_gpu_temp: bool,
+    /// The Performance page is on the screen; otherwise the disks are left alone.
+    pub want_disk_temps: bool,
+    /// °C by disk number; a disk without a sensor is not in it.
+    pub disk_temps: HashMap<u32, f32>,
     /// Есть ли замер счётчиков процессоров с прошлого такта.
     pub(super) cpu_has_prev: bool,
     /// Доля времени ЦП в DPC и прерываниях (работа драйверов), % за последний такт
@@ -212,75 +220,6 @@ impl Data {
         // (замер на этом ПК: адаптеры 402–489 мс, холодный PDH 299 мс), #1790
         d.warm = Some(warm::start());
         d
-    }
-
-    fn new_inner(cfg: store::Settings, is_admin: bool) -> Data {
-        let mut sys = System::new().expect("sysinfo");
-        sys.refresh_cpu_list(CpuRefreshKind::nothing());
-        let cpu_count = sys.cpus().len();
-        let cpu_brand = sys.cpus().first().map_or(String::new(), |c| c.brand().trim().to_string());
-        Data {
-            src: Arc::new(Mutex::new(gather::Sources {
-                sys,
-                nets: Networks::new_with_refreshed_list().expect("сетевые интерфейсы"),
-                nets_read: false,
-                usage: HashMap::new(),
-                moved: HashMap::new(),
-                young: vec![],
-                perf: None,
-                prev: Instant::now(),
-                cpu: Default::default(),
-                slow: Default::default(),
-            })),
-            mem_used: 0,
-            mem_total: 0,
-            cpu_brand,
-            cpu_count,
-            procs: vec![],
-            ema: HashMap::new(),
-            svcs: vec![],
-            svc_pids: HashMap::new(),
-            startup: None,
-            hist: vec![],
-            series: Series::default(),
-            rules: cfg.rules.clone(),
-            rule_cnt: HashMap::new(),
-            acc: HistAcc::default(),
-            etw: if is_admin && cfg.etw { net::start() } else { None },
-            cfg,
-            sig: suspect::SigCache::new(),
-            assessed: Default::default(),
-            net: HashMap::new(),
-            warm: None,
-            sample: perf::Sample::default(),
-            sysinfo: perf::static_info(),
-            meminfo: perf::MemInfo::default(),
-            res: ResCache::new(),
-            cpu_total: 0.0,
-            cpu_kernel: 0.0,
-            mem_pct: 0.0,
-            ticks: 0,
-            secs: 0,
-            prev_secs: 0,
-            sec_carry: 0.0,
-            tick_ms: 1000,
-            is_admin,
-            efficiency: Default::default(),
-            suspended: Default::default(),
-            hw_mem: hw::memory_hw(),
-            gpus: vec![],
-            disks: vec![],
-            pools: vec![],
-            disk_formatted: HashMap::new(),
-            nics: vec![],
-            user_cache: HashMap::new(),
-            disk_meta: HashMap::new(),
-            want_gpu_temp: false,
-            cpu_has_prev: false,
-            dpc_pct: 0.0,
-            intr_pct: 0.0,
-            hung: vec![],
-        }
     }
 
     pub fn load_history(&mut self) {

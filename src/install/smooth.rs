@@ -73,25 +73,27 @@ fn smooth_config_targets() -> Vec<PathBuf> {
     paths
 }
 
-fn write_smooth_config_file(cfg: &Path, next: &str) -> Result<(), String> {
+fn write_smooth_config_file(cfg: &Path, next: &str, fresh: bool) -> Result<(), String> {
     let dir = cfg.parent().ok_or_else(|| format!("{}: missing parent", cfg.display()))?;
     fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    let tmp = dir.join("config.toml.winrust-tmp");
-    fs::write(&tmp, next.as_bytes()).map_err(|e| format!("{}: {e}", tmp.display()))?;
-    if let Err(e) = fs::rename(&tmp, cfg) {
-        let _ = fs::remove_file(&tmp);
-        fs::write(cfg, next.as_bytes()).map_err(|e2| format!("{}: {e} / {e2}", cfg.display()))?;
+    if fresh {
+        // Do not replace a profile created by Smooth after the initial read.
+        use std::io::Write;
+        fs::File::create_new(cfg).and_then(|mut f| f.write_all(next.as_bytes())).map_err(|e| format!("{}: {e}", cfg.display()))?;
+    } else {
+        let tmp = cfg.with_extension("toml.winrust-tmp");
+        fs::write(&tmp, next.as_bytes()).map_err(|e| format!("{}: {e}", tmp.display()))?;
+        fs::rename(&tmp, cfg).map_err(|e| format!("{}: {e}", cfg.display()))?;
     }
     let verify = fs::read_to_string(cfg).map_err(|e| format!("verify {}: {e}", cfg.display()))?;
-    if !has_general_updates_false(&verify) {
+    if verify != next { return Err(format!("verify {}: contents changed", cfg.display())); }
+    if fresh && !has_general_updates_false(&verify) {
         return Err(format!("verify {}: missing [general] updates = false", cfg.display()));
     }
     Ok(())
 }
 
-/// Ensures `[general] updates = false` (plus `[search] files = true` with rust-search,
-/// and `[bar] pins` explorer retarget/restore) in the signed-in user's `%LOCALAPPDATA%\Smooth\config.toml`,
-/// with direct-write fallback, read-back verification, and `install.log` logging.
+/// Seed a missing profile. Existing profiles only participate in explicit Explorer pin changes.
 pub(crate) fn sync_smooth_config(explorer_pin: Option<&Path>, restore_explorer_pin: bool) {
     let targets = smooth_config_targets();
     if targets.is_empty() {
@@ -102,17 +104,19 @@ pub(crate) fn sync_smooth_config(explorer_pin: Option<&Path>, restore_explorer_p
     for cfg in targets {
         let apply = || -> Result<(), String> {
             let current = match fs::read_to_string(&cfg) {
-                Ok(s) => s,
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+                Ok(s) => Some(s),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound && restore_explorer_pin => return Ok(()),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
                 Err(e) => return Err(format!("{}: {e}", cfg.display())),
             };
-            let mut next = smooth_defaults(&current, ntfs_installed);
+            let mut next = smooth_defaults(current.as_deref(), ntfs_installed);
             if let Some(exe) = explorer_pin {
                 next = retarget_bar_pins_toml(&next, &exe.to_string_lossy());
             } else if restore_explorer_pin {
                 next = restore_bar_pins_toml(&next);
             }
-            write_smooth_config_file(&cfg, &next)
+            if current.as_deref() == Some(next.as_str()) { return Ok(()); }
+            write_smooth_config_file(&cfg, &next, current.is_none())
         };
         let res = match winrust_common::launch::as_user(apply) {
             Some(Ok(())) => Ok(()),
@@ -126,16 +130,15 @@ pub(crate) fn sync_smooth_config(explorer_pin: Option<&Path>, restore_explorer_p
             }
         };
         match res {
-            Ok(()) => log(&format!("smooth config.toml verified: {} (updates=false, ntfs_installed={ntfs_installed})", cfg.display())),
+            Ok(()) => log(&format!("smooth config.toml checked: {} (ntfs_installed={ntfs_installed})", cfg.display())),
             Err(e) => soft("smooth config.toml", Err(e)),
         }
     }
 }
 
-/// Writes `[general]\nupdates = false` in the signed-in user's `%LOCALAPPDATA%\Smooth\config.toml`
-/// so all updates come exclusively from `niyazstrange/WinRust-Smooth` Releases.
-pub(crate) fn disable_smooth_updates() {
-    sync_smooth_config(preferred_explorer_exe().as_deref(), false);
+/// Apply installer defaults once without changing a saved update or search preference.
+pub(crate) fn initialize_smooth_config() {
+    sync_smooth_config(None, false);
 }
 
 /// Gracefully quits a running `smooth.exe` (as the signed-in user so it finds `%LOCALAPPDATA%\Smooth\taskbar.txt`),
@@ -201,7 +204,7 @@ pub(super) fn prepare_smooth() -> Result<bool, String> {
         put(&d.join("rs-du.exe"), &tm_dir().join("rs-du.exe"))?;
         soft("use-topbar.txt", set_classic_topbar(false));
         sync_smooth_explorer_pin(false);
-        disable_smooth_updates();
+        initialize_smooth_config();
         // Smooth is designed to run unelevated (no admin rights needed, drag-and-drop works across normal apps).
         let task = user_task("smooth", &dst, "", false, crate::task::When::Logon).is_ok();
         if task {

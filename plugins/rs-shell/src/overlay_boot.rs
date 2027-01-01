@@ -79,8 +79,8 @@ pub(crate) fn active_bar_exe() -> &'static str {
 
 /// Starts the active bar via its registered scheduled task (Smooth runs unelevated; classic topbar runs elevated).
 pub(crate) fn start_topbar_fast() {
-    if bar_up() { return; }
     let smooth = smooth_mode();
+    if bar_up() || (smooth && crate::shell::bar_running()) { return; }
     let (task, exe) = if smooth { ("smooth", "smooth.exe") } else { ("topbar", "topbar.exe") };
     let task_ok = quiet("schtasks.exe").args(["/Run", "/TN", task]).creation_flags(NO_WINDOW).status().map(|s| s.success()).unwrap_or(false);
     log(&format!("{task} scheduled task run -> {task_ok}"));

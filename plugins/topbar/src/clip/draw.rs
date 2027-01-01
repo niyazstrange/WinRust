@@ -1,54 +1,10 @@
 //! Snipping overlay drawing primitives, selection chrome, stroke rendering, and bar layouts.
 
+mod rounded;
+use rounded::rrect_path;
+pub(super) use rounded::draw_rrect_f;
+
 use super::*;
-
-unsafe fn rrect_path(r: RectF, rad: f32) -> *mut GpPath {
-    let (x, y, w, h) = (r.left, r.top, r.w(), r.h());
-    let d = rad.min(w).min(h);
-    let mut path: *mut GpPath = null_mut();
-    GdipCreatePath(FillModeAlternate, &mut path);
-    GdipAddPathArc(path, x, y, d, d, 180.0, 90.0);
-    GdipAddPathArc(path, x + w - d, y, d, d, 270.0, 90.0);
-    GdipAddPathArc(path, x + w - d, y + h - d, d, d, 0.0, 90.0);
-    GdipAddPathArc(path, x, y + h - d, d, d, 90.0, 90.0);
-    GdipClosePathFigure(path);
-    path
-}
-
-pub(super) unsafe fn draw_rrect_f(dc: HDC, r: RectF, fill_col: u32, border_col: Option<u32>, rad: f32) {
-    let (w, h) = (r.w(), r.h());
-    if w <= 0.0 || h <= 0.0 { return; }
-    let rad = if crate::style().square() { 0.0 } else { rad };
-    let mut g: *mut GpGraphics = null_mut();
-    if rad <= 0.0 || GdipCreateFromHDC(dc, &mut g) != 0 || g.is_null() {
-        let br = CreateSolidBrush(fill_col);
-        let wr = RECT { left: r.left.round() as i32, top: r.top.round() as i32, right: r.right.round() as i32, bottom: r.bottom.round() as i32 };
-        FillRect(dc, &wr, br);
-        DeleteObject(br);
-        if let Some(bc) = border_col {
-            let edge = CreateSolidBrush(bc);
-            FrameRect(dc, &wr, edge);
-            DeleteObject(edge);
-        }
-        return;
-    }
-    GdipSetSmoothingMode(g, SmoothingModeAntiAlias);
-    GdipSetPixelOffsetMode(g, PixelOffsetModeHalf);
-    let path = rrect_path(r, rad);
-    let mut br: *mut GpSolidFill = null_mut();
-    GdipCreateSolidFill(argb(fill_col, 246), &mut br);
-    GdipFillPath(g, br as *mut GpBrush, path);
-    GdipDeleteBrush(br as *mut GpBrush);
-    if let Some(bc) = border_col {
-        let mut pen: *mut GpPen = null_mut();
-        if GdipCreatePen1(argb(bc, 255), 1.0, UnitPixel, &mut pen) == 0 && !pen.is_null() {
-            GdipDrawPath(g, pen, path);
-            GdipDeletePen(pen);
-        }
-    }
-    GdipDeletePath(path);
-    GdipDeleteGraphics(g);
-}
 
 pub(super) unsafe fn draw_rrect(dc: HDC, r: Rect, fill_col: u32, border_col: Option<u32>, rad: i32) {
     draw_rrect_f(dc, RectF { left: r.left as f32, top: r.top as f32, right: r.right as f32, bottom: r.bottom as f32 }, fill_col, border_col, rad as f32);
@@ -247,6 +203,9 @@ pub(super) unsafe fn draw_stroke(dc: HDC, src: HDC, stroke: &Stroke, ox: i32, oy
                 GdipDrawLine(g, pen, rr, bb, l, bb);
                 GdipDrawLine(g, pen, l, bb, l, t);
             }
+            Stroke::Line(a, b) => {
+                GdipDrawLine(g, pen, (a.0 - ox) as f32, (a.1 - oy) as f32, (b.0 - ox) as f32, (b.1 - oy) as f32);
+            }
             Stroke::Arrow(a, b) => {
                 let (ax, ay, bx, by) = ((a.0 - ox) as f32, (a.1 - oy) as f32, (b.0 - ox) as f32, (b.1 - oy) as f32);
                 GdipDrawLine(g, pen, ax, ay, bx, by);
@@ -270,7 +229,8 @@ pub(super) fn current_top_bar(s: &St) -> TopBarLayout {
 /// Where the selection's toolbar and size may go: its own monitor, as the virtual screen has corners no monitor shows. And
 /// what they keep clear of: the top bar where it is, else nothing but the edge.
 pub(super) fn sel_bounds(s: &St, sel: Rect) -> (Rect, Rect) {
-    let m = super::scroll::monitor(s, sel);
+    // the work area: a toolbar at the edge of the monitor ends up under the taskbar (#4064)
+    let m = super::scroll::monitor_areas(s, sel).1;
     (m, if s.top_bar.bar.intersects(m) { s.top_bar.bar } else { Rect { right: m.left, bottom: m.top, ..m } })
 }
 
@@ -296,4 +256,47 @@ pub(super) fn current_upload_menu(s: &St) -> Option<ui::UploadMenuLayout> {
     let anchor = ui::sel_action_rect(&sb, SelAction::Upload)?;
     let (bounds, _) = sel_bounds(s, sel);
     Some(ui::upload_menu_layout(anchor, bounds, s.scale))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows_sys::Win32::Graphics::GdiPlus::{GdiplusShutdown, GdiplusStartup, GdiplusStartupInput};
+
+    #[test]
+    fn line_renders_only_the_shaft_and_respects_capture_offset() {
+        unsafe {
+            let mut startup: GdiplusStartupInput = zeroed();
+            startup.GdiplusVersion = 1;
+            let mut token = 0;
+            assert_eq!(GdiplusStartup(&mut token, &startup, null_mut()), 0);
+            let dc = CreateCompatibleDC(null_mut());
+            let mut info: BITMAPINFO = zeroed();
+            info.bmiHeader = BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: 96, biHeight: -64, biPlanes: 1, biBitCount: 32, ..zeroed() };
+            let mut data = null_mut();
+            let bmp = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &mut data, null_mut(), 0);
+            assert!(!dc.is_null() && !bmp.is_null() && !data.is_null());
+            let old = SelectObject(dc, bmp);
+            let render = |stroke: Stroke| {
+                let pixels = std::slice::from_raw_parts_mut(data.cast::<u32>(), 96 * 64);
+                pixels.fill(0x00ff_ffff);
+                draw_stroke(dc, dc, &stroke, 10, 20, 1.0, ink::Ink { color: rgb(24, 80, 192), width: 2.5 });
+                GdiFlush();
+                pixels.iter().map(|p| p & 0x00ff_ffff).collect::<Vec<_>>()
+            };
+            let line = render(Stroke::Line((20, 50), (90, 50)));
+            let arrow = render(Stroke::Arrow((20, 50), (90, 50)));
+            assert_ne!(line[30 * 96 + 45], 0x00ff_ffff);
+            assert_eq!(line[30 * 96 + 45], arrow[30 * 96 + 45]);
+            for (i, pixel) in line.iter().enumerate() {
+                if !(27..=33).contains(&(i / 96)) { assert_eq!(*pixel, 0x00ff_ffff); }
+            }
+            assert!(arrow.iter().enumerate().any(|(i, p)| (!(27..=33).contains(&(i / 96))) && *p != 0x00ff_ffff));
+            SelectObject(dc, old);
+            DeleteObject(bmp);
+            DeleteDC(dc);
+            GdiplusShutdown(token);
+        }
+    }
 }

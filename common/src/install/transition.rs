@@ -1,6 +1,9 @@
 //! Durable marker and recovery helpers for Developer -> Stable Stage 2 plugin refreshes.
 //! Written only after a verified Stable launcher is installed, and cleared only after
 //! Stage 2 writes `plugins.txt` + `plugins-build.txt` (`stable:<ver>`) and persists channel state.
+mod pending_io;
+pub use pending_io::write_atomic;
+
 use super::{
     ARP_KEY, DEV_WAIT_BASELINE_VALUE, UPDATE_CHANNEL_VALUE, clear_dev_build_in,
     dev_build_file_in, installed_dev_build_in, parse_ver, plugin_build_marker,
@@ -53,24 +56,6 @@ pub fn read_pending_stable_in(home_dir: &Path) -> Option<String> {
 }
 
 static TMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
-
-/// Writes `body` to a unique sibling temp file, flushes with `sync_all()`, and atomically replaces `path`.
-/// On any failure before rename succeeds, removes the temp file and leaves `path` untouched.
-pub fn write_atomic(path: &Path, body: &str) -> std::io::Result<()> {
-    use std::io::Write;
-    let parent = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or_else(|| Path::new("."));
-    fs::create_dir_all(parent)?;
-    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("state");
-    let tmp = parent.join(format!(".{name}.{}.{}.tmp", std::process::id(), TMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
-    let mut f = fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
-    if let Err(e) = f.write_all(body.as_bytes()).and_then(|()| f.sync_all()) {
-        drop(f);
-        let _ = fs::remove_file(&tmp);
-        return Err(e);
-    }
-    drop(f);
-    fs::rename(&tmp, path).inspect_err(|_| { let _ = fs::remove_file(&tmp); })
-}
 
 pub fn write_pending_stable_entry_in(home_dir: &Path, entry: &PendingStable) -> Result<(), String> {
     let v = entry.version.trim();
@@ -129,6 +114,21 @@ pub fn write_plugin_markers_in(home_dir: &Path, own_ver: &str, marker: &str) -> 
     let pid = std::process::id();
     write_atomic(&format!(".plugins-{pid}.tmp"), home_dir.join("plugins.txt"), "plugins.txt", own_ver.trim())?;
     write_atomic(&format!(".plugins-build-{pid}.tmp"), plugins_build_file_in(home_dir), "plugins-build.txt", marker.trim())
+}
+
+/// Records `own_ver` once its installer has put its own exe at `WinRust.exe`. A newer release can still be recorded then:
+/// that exe was gone (an antivirus takes it), and the updater would go on calling the older copy up to date. The plugins
+/// count as this release too, so the next update looks at each of them. None is replaced here.
+pub fn record_own_release_in(home_dir: &Path, own_ver: &str) -> Result<(), String> {
+    let own = own_ver.trim();
+    let read = |f: &str| fs::read_to_string(home_dir.join(f)).unwrap_or_default();
+    if read("version.txt").trim() != own {
+        fs::write(home_dir.join("version.txt"), own).map_err(|e| e.to_string())?;
+    }
+    if parse_ver(read("plugins.txt").trim()).zip(parse_ver(own)).is_some_and(|(plugins, own)| plugins > own) {
+        write_plugin_markers_in(home_dir, own, &plugin_build_marker(None, own))?;
+    }
+    Ok(())
 }
 
 #[derive(Debug, PartialEq, Eq)]

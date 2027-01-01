@@ -159,12 +159,17 @@ pub(crate) unsafe fn paint(ui: &Ui, s: &State, hover: Option<usize>) {
 
         // Title + optional lock + status pill + micro-subtitle
         let right_lim = row.gear.map_or(row.toggle[0] - 12.0, |g| g[0] - 10.0);
+        let preview = p.name == "topbar" && l.on && SMOOTH_SELECTED.load(Relaxed);
+        let right_lim = if preview {
+            desk::taskbar::islands(ui, right_lim - 100.0, mid, icons);
+            right_lim - 206.0
+        } else { right_lim };
         let mut tx = ROW_L + 58.0;
         if risk == Risk::Permanent {
             ui.text_in("\u{E72E}", [tx, row.header[1] + 9.0, tx + 15.0, row.header[1] + 29.0], 11.5, 400, rgb(235, 130, 115), DT_LEFT | DT_VCENTER | DT_SINGLELINE, icons);
             tx += 17.0;
         }
-        let title = p.title.get();
+        let title = if preview { "Smooth" } else { p.title.get() };
         let tw = ui.width(title, 13.5, 600).min(right_lim - tx);
         ui.text(title, [tx, row.header[1] + 9.0, tx + tw + 4.0, row.header[1] + 29.0], 13.5, 600, TEXT, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
         if let Some((word, bad)) = l.word {
@@ -174,7 +179,8 @@ pub(crate) unsafe fn paint(ui: &Ui, s: &State, hover: Option<usize>) {
             }
         }
         let info = plugin_info(p.name, keep_ws);
-        ui.text(info.sub, [ROW_L + 58.0, row.header[1] + 30.0, right_lim, row.header[3] - 6.0], 11.5, 400, FLUENT_MUTED, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+        let subtitle = if preview { desk::taskbar::description() } else { info.sub };
+        ui.text(subtitle, [ROW_L + 58.0, row.header[1] + 30.0, right_lim, row.header[3] - 6.0], 11.5, 400, FLUENT_MUTED, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
 
         // Gear button (with count for wintools)
         if let Some(gb) = row.gear {
@@ -241,7 +247,7 @@ unsafe fn paint_summary_bar(ui: &Ui, s: &State) {
     } else if s.page == 0 && LTSC_NOTE.get() {
         (ltsc_notice().to_string(), rgb(242, 212, 152))
     } else if s.page == 0 && !winrust_common::proc::elevated() {
-        (t!("Нет прав администратора: запустите от имени администратора", "Not an administrator: run the installer as administrator", ar: "لست مسؤولًا: شغّل المثبّت كمسؤول", ja: "管理者ではありません: 管理者として実行してください", pt: "Sem direitos de administrador: execute como administrador", zh: "没有管理员权限：请以管理员身份运行", es: "Sin permisos de administrador: ejecuta el instalador como administrador", de: "Kein Administrator: Starten Sie das Setup als Administrator", fr: "Vous n’êtes pas administrateur : relancez l’installeur en tant qu’administrateur", tr: "Yönetici izni yok: kurucuyu yönetici olarak aç", tw: "沒有系統管理員權限：請以系統管理員身分執行安裝程式", ko: "관리자 권한이 없습니다. 설치 프로그램을 관리자 권한으로 실행하세요.", uk: "Немає прав адміністратора: запустіть від імені адміністратора", pl: "Brak uprawnień administratora: uruchom instalator jako administrator").into(), rgb(255, 166, 156))
+        (tr!("installer.not_an_administrator_run_the_installer_a").into(), rgb(255, 166, 156))
     } else {
         (String::new(), FLUENT_MUTED)
     };

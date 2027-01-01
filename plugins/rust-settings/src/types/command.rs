@@ -21,7 +21,8 @@ pub(crate) enum Cmd {
     BtPair(String),
     BtDevice(String), // a paired device: click connects or disconnects, right click offers both and to remove it
     BtRemove(String), // its trash button: removes after a second click
-    BtScan(bool), // whether the list of nearby devices is unfolded
+    BtScan,
+    BtStop,
     Portal,
     DisconnectWifi(wifi::Net), // drops the active WLAN connection of the network's adapter
     AppsSort,
@@ -71,4 +72,8 @@ pub(crate) enum Cmd {
     NativeSettings(&'static str),
     /// Opens the Windows Network Connection Status (when `up`) or Properties dialog for an adapter GUID.
     AdapterStatus(String, bool),
+    /// Copies only the visible Windows edition, version and build from About.
+    CopyWindowsInfo(String),
+    /// Copies only the displayed processor and memory from About.
+    CopyHardwareInfo(String),
 }

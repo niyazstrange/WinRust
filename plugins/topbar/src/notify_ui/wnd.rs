@@ -1,5 +1,8 @@
 //! Non-activating layered host window and display-paced frame scheduler for `notify_ui`.
 
+mod anchoring;
+use anchoring::current_anchor;
+
 use super::*;
 use super::anim::CardAnim;
 use super::draw::{CardTheme, RenderCard, with_stack_rgba};
@@ -105,34 +108,6 @@ unsafe fn ensure_hwnd() -> HWND {
     hwnd
 }
 
-unsafe fn current_anchor() -> AnchorInput {
-    let mon = barmon::rect();
-    let mut work = mon;
-    let bar_hwnd = BAR.load(Relaxed) as HWND;
-    if !bar_hwnd.is_null() {
-        let mut mi: MONITORINFO = zeroed();
-        mi.cbSize = size_of::<MONITORINFO>() as u32;
-        if GetMonitorInfoW(MonitorFromWindow(bar_hwnd, MONITOR_DEFAULTTONEAREST), &mut mi) != 0 {
-            work = [mi.rcWork.left, mi.rcWork.top, mi.rcWork.right, mi.rcWork.bottom];
-        }
-    }
-    let mut br: RECT = zeroed();
-    let bar_visible = !bar_hwnd.is_null() && IsWindowVisible(bar_hwnd) != 0 && GetWindowRect(bar_hwnd, &mut br) != 0;
-    let edge = match i18n::style::side() {
-        i18n::style::Side::Top => BarEdge::Top,
-        i18n::style::Side::Left => BarEdge::Left,
-        i18n::style::Side::Right => BarEdge::Right,
-        i18n::style::Side::Bottom if at_top() => BarEdge::Top,
-        i18n::style::Side::Bottom => BarEdge::Bottom,
-    };
-    let mode = mode_for(mac_dock(), dock(), opt(Opt::FitContent) != 0, opt(Opt::FloatDock) != 0);
-    let scale = SCALE.get().max(0.5);
-    let bh = (br.bottom - br.top).max(0);
-    let square = style().square();
-    let dock_r = if square { 0.0 } else if mac_dock() { mac::radius(bh) as f32 } else if i18n::win11() { (8.0 * scale).min(bh as f32 * 0.5) } else { bh as f32 * 0.5 };
-    AnchorInput { mon, work, bar: [br.left, br.top, br.right, br.bottom], bar_visible, edge, mode, side: notify_side_from_opt(opt(Opt::NotifySide)), scale, square, dock_r }
-}
-
 pub(super) unsafe fn free_card(card: ToastCard) {
     match card.source {
         ToastSource::ScreenshotAuto { capture_id, .. } => shot::auto_copy::forget_id(capture_id),
@@ -160,12 +135,16 @@ unsafe fn load_thumb(path: &PathBuf) -> Option<HBITMAP> {
 
 unsafe fn allow_card(card: &ToastCard) -> bool {
     if card.source.is_screenshot() {
-        opt(Opt::ShotHint) != 1 && !popups::osd_suppressed()
-    } else {
-        let bar = BAR.load(Relaxed) as HWND;
-        let fs_now = FULLSCREEN.load(Relaxed) || (!bar.is_null() && fullscreen_now(bar)) || quns_exclusive_fullscreen();
-        crate::toast_enabled(opt(Opt::NoToasts)) && !quiet::on() && !fs_now && notif::quns_allows_toast(notif::current_quns())
+        return opt(Opt::ShotHint) != 1 && !popups::osd_suppressed();
     }
+    let (no_toasts, is_quiet, quns) = (!crate::toast_enabled(opt(Opt::NoToasts)), quiet::on(), notif::current_quns());
+    if !gate::cheap_allows(no_toasts, is_quiet, quns) { return false; }
+    let fs_now = FULLSCREEN.load(Relaxed) || { let bar = BAR.load(Relaxed) as HWND; !bar.is_null() && fullscreen_now(bar) };
+    // Follow the #4025 kernel policy: do not poll D3DKMTCheckExclusiveOwnership on every toast while the desktop is
+    // idle. Only an ambiguous QUNS state or an already fullscreen window makes the kernel answer able to change ours.
+    let exclusive_owner = !fs_now && should_query_kernel_ownership(quns, fs_now) && exclusive_ownership();
+    if exclusive_owner { on_fullscreen(true); }
+    gate::toast_allowed(no_toasts, is_quiet, quns, fs_now, exclusive_owner)
 }
 
 pub(super) unsafe fn present_card(card: ToastCard) {
