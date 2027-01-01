@@ -13,4 +13,5 @@ WinRust-Smooth は [WinRust](https://github.com/HuhDept/WinRust) の Windows ネ
 - [現在のプロジェクト概要（英語）](README.md)
 - [フォーク独自機能の一覧](docs/fork-features.md)
 - [旧 WinRust コンポーネントの詳細資料（履歴参照用、現行の導入手順ではありません）](https://github.com/niyazstrange/WinRust-Smooth/blob/66846f02e126405dd6396c036015f19c735b78f4/README.ja.md)
+- [コード署名ポリシー](CODE_SIGNING_POLICY.md) · [プライバシーポリシー](PRIVACY.md) (英語)
 - [GPL-3.0-only](LICENSE-GPL-3.0) · [LICENSE](LICENSE)

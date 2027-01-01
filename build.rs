@@ -8,9 +8,18 @@ fn main() {
     for var in ["WINRUST_DEV_BUILD", "WINRUST_DEV_SHA", "WINRUST_DEV_RUN_ID", "WINRUST_DEV_RUN_NUMBER", "CARGO_CFG_TARGET_ARCH"] {
         println!("cargo:rerun-if-env-changed={var}");
     }
+    let out_dir = Path::new(&env::var("OUT_DIR").unwrap()).to_path_buf();
+    // GitHub release tags identify the distribution. The Cargo version belongs to upstream WinRust.
+    println!("cargo:rerun-if-env-changed=WINRUST_RELEASE_TAG");
+    let tag = env::var("WINRUST_RELEASE_TAG").unwrap_or_else(|_| env!("CARGO_PKG_VERSION").to_owned());
+    let version = tag.strip_prefix('v').unwrap_or(&tag);
+    let fields: Vec<_> = version.split('.').map(|s| s.parse::<u16>().expect("expected a numeric Windows version")).collect();
+    let [major, minor, patch] = fields[..] else { panic!("expected a release tag like 0.5.5 or v0.5.5") };
+    assert_eq!(version, format!("{major}.{minor}.{patch}"), "expected a canonical release version");
+    let header = format!("#define WR_VERSION {major},{minor},{patch},0\n#define WR_VERSION_TEXT \"{version}.0\"\n");
+    fs::write(out_dir.join("installer-version.h"), header).unwrap();
     embed_resource::compile("app.rc", embed_resource::NONE).manifest_required().unwrap();
 
-    let out_dir = Path::new(&env::var("OUT_DIR").unwrap()).to_path_buf();
     let dev_meta = embedded_dev_meta(
         env::var("WINRUST_DEV_BUILD").ok().as_deref(),
         env::var("WINRUST_DEV_SHA").ok().as_deref(),

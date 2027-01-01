@@ -13,4 +13,5 @@ Sürüm özeti: **0.5.5 (1 Ocak 2027)** – Smooth v0.7.1, WinRust `71cfb18` ve 
 - [Güncel proje özeti (İngilizce)](README.md)
 - [Çatal özelliklerinin listesi](docs/fork-features.md)
 - [Önceki WinRust bileşen belgeleri (tarihsel başvuru, güncel kurulum kılavuzu değil)](https://github.com/niyazstrange/WinRust-Smooth/blob/66846f02e126405dd6396c036015f19c735b78f4/README.tr.md)
+- [Kod imzalama ilkesi](CODE_SIGNING_POLICY.md) · [Gizlilik](PRIVACY.md) (İngilizce)
 - [GPL-3.0-only](LICENSE-GPL-3.0) · [LICENSE](LICENSE)

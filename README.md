@@ -82,15 +82,29 @@ These are the integration and customization families maintained by the fork agai
 > This is a Windows shell replacement, not an ordinary theme. Depending on the selected components it may change the Windows taskbar, Explorer, Search and system settings. Try on a disposable VM or spare machine first. Keep important work backed up, review the installer choices, and do not bypass UAC or antivirus protection.
 
 1. Download `WinRust.exe` from **[this fork's GitHub Releases](https://github.com/niyazstrange/WinRust-Smooth/releases/latest)**, not from either upstream release page.
-2. Verify the SHA-256 of the downloaded installer against the corresponding `SHA256SUMS.txt` release asset (an integrity check, not code-signing or proof of trust).
+2. [Verify the installer](#security-antivirus--verification) against the `SHA256SUMS.txt` file from the same release.
 3. Run the installer, review the requested administrator prompt and choose the components you want. On x64, Smooth is the default bar; select the classic WinRust bar if preferred.
 4. If available on a fresh install, use the installer’s 15-minute trial before replacing the shell.
 
 For **manual updates**, download the new installer from the same release page and use its Update option. Preserve your existing settings. **Stable automatic updates are not yet operational for the 0.5.5 release:** the signed updater manifests are not published. The ongoing [signed-update work](https://github.com/niyazstrange/WinRust-Smooth/pull/17) is separate. Do not disable verification; use manual downloads until the fork's signing and trust migration is complete.
 
+## Security, Antivirus & Verification
+
+**Official builds are currently unsigned.** Windows SmartScreen may warn that the publisher is unknown or that the installer has little download history. Review the [Code signing policy](CODE_SIGNING_POLICY.md) and [Privacy policy](PRIVACY.md) before installing.
+
 ### Antivirus warnings
 
-The project's code-signing policy describes the installer as not Authenticode code-signed. Review [SECURITY.md](SECURITY.md), the release checksums and build provenance. If antivirus quarantines a file, investigate the detection rather than assuming it is safe or disabling protection. See the inherited [code signing policy](CODE_SIGNING.md) for background; it is not a claim that this fork is signed.
+Bitdefender and other antivirus tools may flag `WinRust.exe` because the installer is unsigned, unpacks several programs and changes which shell starts at sign-in. These actions can trigger a false positive. Smooth is fully open source under [GPL-3.0](LICENSE-GPL-3.0) and does not inject code into `explorer.exe`.
+
+Download `SHA256SUMS.txt` from the same release as `WinRust.exe`. Open PowerShell in the download folder and run this command.
+
+```powershell
+Get-FileHash .\WinRust.exe -Algorithm SHA256
+```
+
+Compare the full hash with the `WinRust.exe` entry in `SHA256SUMS.txt`. **If they differ, do not run the installer.** A match confirms the file matches the published checksum. It does not guarantee safety.
+
+If your antivirus quarantines a file, keep protection enabled and investigate the detection. Review [SECURITY.md](SECURITY.md), the build provenance and the inherited [code signing policy](CODE_SIGNING.md). You can submit a suspected false positive to the antivirus vendor for review.
 
 ## Remove
 

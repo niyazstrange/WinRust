@@ -13,4 +13,5 @@ WinRust-Smooth поєднує нативні інструменти Windows з [
 - [Актуальний опис проєкту (англійською)](README.md)
 - [Перелік функцій форка](docs/fork-features.md)
 - [Попередня документація компонентів WinRust (історична довідка, не актуальна інструкція зі встановлення)](https://github.com/niyazstrange/WinRust-Smooth/blob/66846f02e126405dd6396c036015f19c735b78f4/README.uk.md)
+- [Політика підписування коду](CODE_SIGNING_POLICY.md) · [Конфіденційність](PRIVACY.md) (англійською)
 - [GPL-3.0-only](LICENSE-GPL-3.0) · [LICENSE](LICENSE)

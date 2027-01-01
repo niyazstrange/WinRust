@@ -13,4 +13,5 @@ WinRust-Smooth 是将 [WinRust](https://github.com/HuhDept/WinRust) 的 Windows 
 - [当前项目概览（英文）](README.md)
 - [分支功能清单](docs/fork-features.md)
 - [旧 WinRust 组件详细文档（历史参考，并非当前安装指南）](https://github.com/niyazstrange/WinRust-Smooth/blob/66846f02e126405dd6396c036015f19c735b78f4/README.zh.md)
+- [代码签名政策](CODE_SIGNING_POLICY.md) · [隐私政策](PRIVACY.md) (英文)
 - [GPL-3.0-only](LICENSE-GPL-3.0) · [LICENSE](LICENSE)

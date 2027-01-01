@@ -13,4 +13,5 @@ WinRust-Smooth объединяет нативные инструменты Wind
 - [Актуальное описание проекта (английский)](README.md)
 - [Перечень функций форка](docs/fork-features.md)
 - [Прежняя подробная документация компонентов WinRust (историческая справка, не актуальная инструкция по установке)](https://github.com/niyazstrange/WinRust-Smooth/blob/66846f02e126405dd6396c036015f19c735b78f4/README.ru.md)
+- [Политика подписи кода](CODE_SIGNING_POLICY.md) · [Конфиденциальность](PRIVACY.md) (на английском)
 - [GPL-3.0-only](LICENSE-GPL-3.0) · [LICENSE](LICENSE)

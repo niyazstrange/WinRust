@@ -13,4 +13,5 @@ Intégrations du fork : synchronisation globale du thème clair/sombre, de l'acc
 - [Présentation actuelle du projet (anglais)](README.md)
 - [Inventaire des fonctionnalités du fork](docs/fork-features.md)
 - [Ancienne documentation des composants WinRust (référence historique, pas un guide d'installation actuel)](https://github.com/niyazstrange/WinRust-Smooth/blob/66846f02e126405dd6396c036015f19c735b78f4/README.fr.md)
+- [Politique de signature du code](CODE_SIGNING_POLICY.md) · [Confidentialité](PRIVACY.md) (en anglais)
 - [GPL-3.0-only](LICENSE-GPL-3.0) · [LICENSE](LICENSE)

@@ -13,4 +13,5 @@ Eigene Integrationen: gemeinsame Hell-/Dunkel-/Akzent- und Glas-Einstellungen, N
 - [Aktuelle Projektübersicht (Englisch)](README.md)
 - [Vollständige Fork-Funktionsliste](docs/fork-features.md)
 - [Frühere ausführliche WinRust-Komponentendokumentation (historische Referenz, keine aktuelle Installationsanleitung)](https://github.com/niyazstrange/WinRust-Smooth/blob/66846f02e126405dd6396c036015f19c735b78f4/README.de.md)
+- [Richtlinie zur Codesignierung](CODE_SIGNING_POLICY.md) · [Datenschutz](PRIVACY.md) (Englisch)
 - [GPL-3.0-only](LICENSE-GPL-3.0) · [LICENSE](LICENSE)
