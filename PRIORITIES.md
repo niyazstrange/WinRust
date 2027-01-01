@@ -18,7 +18,7 @@ This repository (`niyazstrange/WinRust-Smooth`) is a personal **GPL-3.0** mashup
 3. **Auto-Updates — `niyazstrange/WinRust-Smooth` Releases only**
    - On a fresh profile, the installer disables Smooth's built-in GitHub auto-updater via `[general] updates = false` in `%LOCALAPPDATA%\Smooth\config.toml`, written reliably (with profile fallbacks, read-back verification, and `install.log` output) by `src/install/smooth.rs` and `src/install/trial.rs`, leaving `third_party/smooth` unmodified. Upgrades preserve existing profile preferences.
    - All updates come exclusively from `https://github.com/niyazstrange/WinRust-Smooth/releases` (`RELEASE_BASE` in `common/src/install/updates.rs`).
-   - Note: `update-key.pub` still contains the upstream Ed25519 public key until replaced with this fork's own signing keypair (`winrust-sign keygen`) for published manifests.
+   - Stable manifests must be signed with a fork-owned Ed25519 key matching `update-key.pub`. The current upstream key must be replaced by the owner before the first signed release; existing clients require a one-time manual upgrade. See [signed Stable releases](docs/stable-releases.md).
 
 4. **Unknown collisions — pause and ask**
    - If a future upstream sync (from `HuhDept/WinRust` or `fursonek/smooth`) introduces a new overlap or conflict not covered by the rules above, **pause the PR and ask the repository owner** which repo to prioritize before merging.
