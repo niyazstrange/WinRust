@@ -264,7 +264,7 @@ macro_rules! __lang {
 #[macro_export]
 macro_rules! tr {
     ($key:literal) => {
-        $crate::locales::lookup($crate::lang!(), const { $crate::locales::key_or_panic($key) })
+        (const { $crate::locales::translator($crate::locales::key_or_panic($key)) })($crate::lang!())
     };
 }
 

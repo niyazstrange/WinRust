@@ -1,0 +1,158 @@
+diff --git a/crates/shell/src/app.rs b/crates/shell/src/app.rs
+index 8817359..e5cf525 100644
+--- a/crates/shell/src/app.rs
++++ b/crates/shell/src/app.rs
+@@ -114,6 +114,7 @@ pub enum Tick {
+     Hop,
+     Switcher,
+     Apps,
++    WarmStart,
+     Files,
+     Towns,
+     Rescan,
+@@ -1103,6 +1104,11 @@ impl App {
+             Tick::Hold => self.finger_held(),
+             Tick::Hop => self.hop(),
+             Tick::Switcher => self.open_switcher(),
++            Tick::WarmStart => {
++                if self.panel() != Some(&What::Start) {
++                    jobs::warm_start(&self.link, views::start::warm_keys(&self.st));
++                }
++            }
+             Tick::Apps => {
+                 self.apps_at = None;
+                 self.refresh_apps();
+@@ -1899,6 +1905,16 @@ impl App {
+             }
+             Msg::NotOpened(name) => self.say(tr("That did not work"), &name),
+             Msg::Dropped(all, after) => self.pin_dropped(&all, after.as_deref()),
++            Msg::WarmIcons(style, pictures) => {
++                if style == jobs::icon_style() {
++                    let mut cache = st.icons.borrow_mut();
++                    // A normal request made while warming always wins. Don't wake the painter.
++                    for (key, p) in pictures {
++                        if cache.len() >= 480 { break; }
++                        cache.entry(key).or_insert_with(|| Some(Bitmap::new(p.w, p.h, p.bgra)));
++                    }
++                }
++            }
+             Msg::Icon(k, p) => {
+                 // Whatever is still in use will be asked for again.
+                 if st.icons.borrow().len() > 500 {
+@@ -1938,6 +1954,7 @@ impl App {
+                     self.dirty |= topic::ICONS;
+                 }
+                 st.apps = v;
++                if first { self.after(Tick::WarmStart, 1500); }
+                 self.mend_pins();
+                 self.windows();
+                 self.refresh_search();
+diff --git a/crates/shell/src/jobs.rs b/crates/shell/src/jobs.rs
+index ac3029b..bf55a80 100644
+--- a/crates/shell/src/jobs.rs
++++ b/crates/shell/src/jobs.rs
+@@ -92,6 +92,7 @@ pub enum Msg {
+     /// A file that could not be written.
+     NotSaved(PathBuf),
+     Icon(String, Option<Pixels>),
++    WarmIcons((i32, bool, bool), Vec<(String, Pixels)>),
+     /// The id and the name of an app that is gone, or what went wrong.
+     Uninstalled(String, String, Result<(), String>),
+     Apps(Vec<os::apps::App>),
+@@ -174,6 +175,32 @@ impl Link {
+     }
+ }
+ 
++pub fn icon_style() -> (i32, bool, bool) {
++    use crate::icons::{SIZE, LIGHT, ROUND};
++    (SIZE.load(SeqCst), LIGHT.load(SeqCst), ROUND.load(SeqCst))
++}
++
++/// One short, low-priority pass. The ordinary picture workers stay available for immediate requests.
++pub fn warm_start(link: &Link, keys: Vec<String>) {
++    if keys.is_empty() { return; }
++    let (link, style) = (link.clone(), icon_style());
++    thread("start-icons", move || {
++        use windows::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL};
++        unsafe { let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL); }
++        let mut budget = 2 * 1024 * 1024usize;
++        let mut pictures = Vec::new();
++        for key in keys {
++            if icon_style() != style { return; }
++            if let Some(p) = crate::icons::load(&key, None) {
++                let Some(left) = budget.checked_sub(p.bgra.len()) else { break };
++                budget = left;
++                pictures.push((key, p));
++            }
++        }
++        link.send(Msg::WarmIcons(style, pictures));
++    });
++}
++
+ /// Loads pictures. Windows takes some 35 ms for one icon of a store app, hence several threads.
+ pub struct Loader(Sender<(String, Option<isize>)>);
+ impl Loader {
+diff --git a/crates/shell/src/views/start.rs b/crates/shell/src/views/start.rs
+index 6320cb7..1073b25 100644
+--- a/crates/shell/src/views/start.rs
++++ b/crates/shell/src/views/start.rs
+@@ -44,6 +44,35 @@ pub fn cols(st: &State, folder: bool) -> usize {
+         shape(st).0
+     }
+ }
++/// Prepare only the first screen, including the four miniatures on each pinned folder.
++pub(crate) fn warm_keys(st: &State) -> Vec<String> {
++    use smooth_core::start::Pin;
++    const LIMIT: usize = 32;
++    let mut keys = Vec::new();
++    let cached = st.icons.borrow();
++    let mut add = |id: &str| {
++        let key = st.cfg.bar.icons.get(id).map_or(id, String::as_str);
++        let key = st.profile(key).map_or(key, |p| if p.icon.is_empty() { &p.app } else { &p.icon });
++        if keys.len() < LIMIT && !key.is_empty() && !cached.contains_key(key) && !keys.iter().any(|k| k == key) {
++            keys.push(key.to_owned());
++        }
++    };
++    for pin in st.start_pins().0.iter().take(LIMIT) {
++        match pin {
++            Pin::App(id) => add(id),
++            Pin::Folder(f) => for id in f.apps.iter().take(4) { add(id); },
++        }
++    }
++    let search = &st.cfg.search;
++    if search.all_apps {
++        for app in st.apps.iter().filter(|a| !search.hidden.contains(&a.id)
++            && (search.apps_as == AppsAs::Grid || !search.folders || a.folder.is_empty() || st.open_folders.contains(&a.folder))).take(LIMIT) {
++            add(&app.id);
++        }
++    }
++    keys
++}
++
+ /// The apps listed below the pins.
+ fn listed(st: &State) -> Vec<&smooth_platform::apps::App> {
+     let s = &st.cfg.search;
+@@ -517,6 +546,23 @@ mod tests {
+         State::new(cfg, smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None })
+     }
+ 
++    #[test]
++    fn warming_respects_custom_icons_hidden_apps_and_the_budget() {
++        let mut st = state(Config::default());
++        st.cfg.bar.pins = Some(vec!["pinned".into(), "cached".into()]);
++        st.cfg.bar.icons.insert("pinned".into(), "custom.png".into());
++        st.icons.borrow_mut().insert("cached".into(), None);
++        st.cfg.search.hidden.push("app0".into());
++        st.cfg.search.all_apps = true;
++        st.apps = (0..80).map(|i| smooth_platform::apps::App { id: format!("app{i}"), ..Default::default() }).collect();
++        let keys = warm_keys(&st);
++        assert_eq!(keys.len(), 32);
++        assert_eq!(keys[0], "custom.png");
++        assert_eq!(keys[1], "app1");
++        st.cfg.search.all_apps = false;
++        assert_eq!(warm_keys(&st), ["custom.png"]);
++    }
++
+     #[test]
+     fn start_in_the_middle_keeps_its_field_in_place_and_off_the_bar() {
+         let mut cfg = Config::default();

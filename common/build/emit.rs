@@ -26,7 +26,9 @@ pub(super) fn emit_rust(en: &BTreeMap<String, String>, catalogs: &[(&str, BTreeM
     }
     out.push_str("        }\n    }\n}\n\n");
 
-    out.push_str("pub fn lookup(lang: crate::Lang, key: Key) -> &'static str {\n    match key {\n");
+    // A single runtime match on Key links every plugin's translations into every executable.
+    // Resolve the function at compile time so only the requested keys survive dead-code elimination.
+    out.push_str("pub const fn translator(key: Key) -> fn(crate::Lang) -> &'static str {\n    match key {\n");
     for (k, v) in &variants {
         let en_val = &en[*k];
         let mut by_text: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
@@ -38,9 +40,9 @@ pub(super) fn emit_rust(en: &BTreeMap<String, String>, catalogs: &[(&str, BTreeM
             }
         }
         if by_text.is_empty() {
-            let _ = writeln!(out, "        Key::{v} => {en_val:?},");
+            let _ = writeln!(out, "        Key::{v} => |_| {en_val:?},");
         } else {
-            let _ = writeln!(out, "        Key::{v} => match lang {{");
+            let _ = writeln!(out, "        Key::{v} => |lang| match lang {{");
             for (text, langs) in by_text {
                 let pat = langs
                     .iter()

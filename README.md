@@ -90,7 +90,17 @@ For **manual updates**, download the new installer from the same release page an
 
 ### Antivirus warnings
 
-The project's code-signing policy describes the installer as not Authenticode code-signed. Review [SECURITY.md](SECURITY.md), the release checksums and build provenance. If antivirus quarantines a file, investigate the detection rather than assuming it is safe or disabling protection. See the inherited [code signing policy](CODE_SIGNING.md) for background; it is not a claim that this fork is signed.
+Bitdefender and other antivirus tools may flag `WinRust.exe` because the installer is unsigned, unpacks several programs and changes which shell starts at sign-in. These actions can trigger a false positive. Smooth is fully open source under [GPL-3.0](LICENSE-GPL-3.0) and does not inject code into `explorer.exe`.
+
+Download `SHA256SUMS.txt` from the same release as `WinRust.exe`. Open PowerShell in the download folder and run this command.
+
+```powershell
+Get-FileHash .\WinRust.exe -Algorithm SHA256
+```
+
+Compare the full hash with the `WinRust.exe` entry in `SHA256SUMS.txt`. **If they differ, do not run the installer.** A match confirms the file matches the published checksum. It does not guarantee safety.
+
+If your antivirus quarantines a file, keep protection enabled and investigate the detection. Review [SECURITY.md](SECURITY.md), the build provenance and the inherited [code signing policy](CODE_SIGNING.md). You can submit a suspected false positive to the antivirus vendor for review.
 
 ## Remove
 
@@ -103,7 +113,7 @@ This fork tracks **both** upstream projects:
 - **[HuhDept/WinRust](https://github.com/HuhDept/WinRust):** imported source baseline recorded in [`.github/winrust-base`](.github/winrust-base).
 - **[fursonek/smooth](https://github.com/fursonek/smooth):** pinned Git submodule at [`third_party/smooth`](third_party/smooth). Fork changes are maintained in [`patches/`](patches) and applied in order during builds, then reversed so the upstream checkout stays clean.
 
-The [daily upstream-sync workflow](.github/workflows/upstream-sync.yml) checks both sources and opens review PRs or conflict issues; it does not merge directly into main. [PRIORITIES.md](PRIORITIES.md) defines which component wins when functions overlap and when a maintainer decision is required. See [Smooth sync #32](https://github.com/niyazstrange/WinRust-Smooth/pull/32) and [WinRust sync #33](https://github.com/niyazstrange/WinRust-Smooth/pull/33) for the 0.5.5 bases. This snapshot does not claim the upstream repositories are frozen or that every patch is absent from newer upstream commits.
+The [upstream-sync workflow](.github/workflows/upstream-sync.yml) checks both sources every Monday at 03:30 UTC and can also run manually. It opens pull requests for review and reuses an open conflict report when a merge fails. Changes to `main` require a separate merge. [PRIORITIES.md](PRIORITIES.md) defines which component wins when functions overlap and when a maintainer decision is required. See [Smooth sync #32](https://github.com/niyazstrange/WinRust-Smooth/pull/32) and [WinRust sync #33](https://github.com/niyazstrange/WinRust-Smooth/pull/33) for the 0.5.5 bases. This snapshot does not claim the upstream repositories are frozen or that every patch is absent from newer upstream commits.
 
 <a name="what-gets-installed"></a>
 ## Repository layout

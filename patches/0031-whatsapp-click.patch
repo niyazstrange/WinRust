@@ -1,0 +1,180 @@
+diff --git a/crates/core/src/toast/comms.rs b/crates/core/src/toast/comms.rs
+index feba31d..d7131b4 100644
+--- a/crates/core/src/toast/comms.rs
++++ b/crates/core/src/toast/comms.rs
+@@ -83,6 +83,12 @@ pub fn popup_candidate(exe: &str, title: &str) -> bool {
+     title.trim().eq_ignore_ascii_case("WhatsApp") && whatsapp_process(exe)
+ }
+ 
++/// Only the app's own launch URI. Never build a URL from the notification body.
++pub fn whatsapp_protocol(uri: &str) -> bool {
++    uri.split_once(':').is_some_and(|(scheme, _)| scheme.eq_ignore_ascii_case("whatsapp"))
++        && !uri.chars().any(|c| c.is_control() || c.is_whitespace() || c == '"')
++}
++
+ pub fn whatsapp_process(exe: &str) -> bool {
+     ["WhatsApp", "WhatsAppBeta", "WhatsApp.Root"].iter().any(|name| exe.eq_ignore_ascii_case(name))
+ }
+@@ -122,6 +128,14 @@ pub fn inspect(id: &str, app: &str, title: &str, body: &str, xml: &str) -> Optio
+ mod tests {
+     use super::*;
+ 
++    #[test]
++    fn whatsapp_clicks_stay_with_the_registered_app() {
++        assert!(whatsapp_protocol("WhatsApp://chat?id=7"));
++        for uri in ["https://wa.me/7", "file:///WhatsApp.exe", "whatsapp-other:chat", "whatsapp:chat\narg"] {
++            assert!(!whatsapp_protocol(uri));
++        }
++    }
++
+     #[test]
+     fn only_delegate_explicit_sender_protocols() {
+         let xml = r#"<toast scenario="incomingCall"><visual></visual><actions>
+diff --git a/crates/platform/src/notify.rs b/crates/platform/src/notify.rs
+index 7c4f484..0151e6f 100644
+--- a/crates/platform/src/notify.rs
++++ b/crates/platform/src/notify.rs
+@@ -274,19 +274,19 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
+                     continue;
+                 }
+                 Ok(Cmd::Handled(id, at)) => {
+-                    // Only remove the exact toast the shell has presented. Keep a bounded,
+-                    // in-memory Home copy, so dismissal doesn't also erase the user's history.
++                    // Keep a bounded Home copy. A message's native tag must live until
++                    // activation or explicit dismissal. Call popups keep their own controls.
+                     if !allowed(l.GetAccessStatus()) { continue; }
+                     if let Some(n) = last.iter().find(|n| n.id == id && n.at == at && n.whatsapp()) {
+                         home.retain(|old| old.id != id);
+                         home.insert(0, n.clone());
+                         home.truncate(40);
+-                        if id != CALL_WINDOW { let _ = l.RemoveNotification(id); }
++                        if n.wa_call() && id != CALL_WINDOW { let _ = l.RemoveNotification(id); }
+                     }
+                     continue;
+                 }
+                 Ok(Cmd::Remove(id)) => {
+-                    let local = home.iter().any(|n| n.id == id);
++                    let local = home.iter().any(|n| n.id == id && n.wa_call());
+                     home.retain(|n| n.id != id);
+                     if !local && id != CALL_WINDOW { let _ = l.RemoveNotification(id); }
+                     gone.insert(id);
+diff --git a/crates/platform/src/wins.rs b/crates/platform/src/wins.rs
+index 1893def..1241678 100644
+--- a/crates/platform/src/wins.rs
++++ b/crates/platform/src/wins.rs
+@@ -843,8 +843,14 @@ mod call_popup;
+ /// Validate ownership again before handing a click to a window. A recycled HWND
+ /// or a browser with a WhatsApp tab is not a WhatsApp call.
+ fn whatsapp_owner(window: isize) -> Option<(u32, String)> {
++    if unsafe { IsIconic(hwnd(window)).as_bool() } { return None; }
++    whatsapp_app(window)
++}
++
++/// Unlike incoming call detection, a message click must include minimized windows.
++pub fn whatsapp_app(window: isize) -> Option<(u32, String)> {
+     let h = hwnd(window);
+-    if unsafe { GetAncestor(h, GA_ROOT) != h || !IsWindowVisible(h).as_bool() || IsIconic(h).as_bool() } {
++    if unsafe { GetAncestor(h, GA_ROOT) != h || !IsWindowVisible(h).as_bool() } {
+         return None;
+     }
+     let p = pid(h);
+diff --git a/crates/shell/src/acts.rs b/crates/shell/src/acts.rs
+index 2381e9e..923dc63 100644
+--- a/crates/shell/src/acts.rs
++++ b/crates/shell/src/acts.rs
+@@ -445,6 +445,7 @@ impl App {
+             }
+             Act::Communicate(id, action) => self.communicate(id, action),
+             Act::NoteOpen(id) => {
++                if self.open_whatsapp(id) { return; }
+                 let note = self.st.note(id).cloned();
+                 // After a while of focus: to the break that has begun, and to what came in the meantime.
+                 let home = self.st.toast.as_ref().is_some_and(|t| t.note.id == id && t.to == To::Timer(true));
+@@ -1003,9 +1004,48 @@ impl App {
+             self.close(true);
+         }
+     }
++    // Home and the pill share the same handoff. The first WinRT event can precede
++    // the full toast XML, so prefer the current Home record to the banner snapshot.
++    fn open_whatsapp(&mut self, id: u32) -> bool {
++        use smooth_core::toast::comms::{whatsapp_process, whatsapp_protocol};
++        let Some(n) = self.st.notes.iter().find(|n| n.id == id).or_else(|| self.st.note(id)) else { return false };
++        if !n.whatsapp() || n.wa_call() { return false; }
++        let sender = self.st.sender(n);
++        let installed = self.st.apps.iter().any(|a| a.id == sender);
++        let windows: Vec<_> = self.st.wins.iter().filter(|w| Some(w.hwnd) != self.st.wa_window
++            && (w.aumid == n.aumid || self.st.owner.get(&w.hwnd) == Some(&sender)
++                || whatsapp_process(&util::file_stem(&w.exe)))).map(|w| w.hwnd).collect();
++        let (click, aumid, at) = (n.click.clone(), n.aumid.clone(), n.at);
++        let link = self.link.clone();
++        self.expect();
++        self.close(false);
++        util::thread("whatsapp-click", move || {
++            let accepted = match click.as_ref() {
++                Some(Click::Open(uri)) => whatsapp_protocol(uri) && util::open(uri),
++                Some(c) => notify::clicked(&aumid, c),
++                None => false,
++            };
++            link.send(jobs::Msg::WhatsAppOpened(id, at, aumid));
++            // Electron can acknowledge a stale tag. Give activation one chance
++            // to finish before restoring the existing window or starting the app.
++            if accepted { std::thread::sleep(Duration::from_millis(500)); }
++            if wins::whatsapp_app(wins::foreground()).is_some() { return; }
++            if let Some(h) = windows.into_iter().find(|&h| wins::whatsapp_app(h).is_some()) {
++                wins::activate(h);
++            } else if !installed || !apps::launch(&sender, false) {
++                util::open("whatsapp:");
++            }
++        });
++        true
++    }
++
+     fn communicate(&mut self, id: u32, action: smooth_core::toast::comms::Action) {
+         let Some(t) = self.st.live.call.iter().chain(&self.st.toast)
+             .find(|t| t.note.id == id && t.until > Instant::now()) else { return };
++        if action == smooth_core::toast::comms::Action::Open && t.note.whatsapp() && !t.note.wa_call() {
++            self.open_whatsapp(id);
++            return;
++        }
+         let Some(card) = &t.note.card else { return };
+         let target = card.link(action).map(String::from);
+         // Electron remembers the chat by toast tag. Never turn call controls into a generic click.
+@@ -1043,7 +1083,7 @@ impl App {
+         });
+     }
+ 
+-    fn dismiss(&mut self, id: u32) {
++    pub(crate) fn dismiss(&mut self, id: u32) {
+         self.st.live.missed.retain(|k| k.0 != id);
+         self.st.live.call.take_if(|t| t.note.id == id);
+         // Windows may have filed the message of a tray icon under a number of its own.
+diff --git a/crates/shell/src/app.rs b/crates/shell/src/app.rs
+index e5cf525..763337b 100644
+--- a/crates/shell/src/app.rs
++++ b/crates/shell/src/app.rs
+@@ -1899,6 +1899,13 @@ impl App {
+             Msg::Downloaded(d) => self.downloaded(d),
+             Msg::Dragged => self.drag_on(),
+             Msg::Taken(yes) => self.taken(yes),
++            Msg::WhatsAppOpened(id, at, sender) => {
++                // A delayed callback must never clear a newer toast with a recycled id.
++                if st.notes.iter().find(|n| n.id == id).or_else(|| st.note(id))
++                    .is_some_and(|n| n.at == at && n.aumid == sender && n.whatsapp() && !n.wa_call()) {
++                    self.dismiss(id);
++                }
++            }
+             Msg::Unheard(id) => {
+                 self.unanswered = None;
+                 self.show(&id);
+diff --git a/crates/shell/src/jobs.rs b/crates/shell/src/jobs.rs
+index bf55a80..c6433a9 100644
+--- a/crates/shell/src/jobs.rs
++++ b/crates/shell/src/jobs.rs
+@@ -85,6 +85,7 @@ pub enum Msg {
+     Taken(bool),
+     /// Nobody was there to hear of the click on a notification of that app.
+     Unheard(String),
++    WhatsAppOpened(u32, i64, String),
+     /// An app with that name could not open what was dropped on it.
+     NotOpened(String),
+     /// To be pinned to the bar behind that app, or first of all.

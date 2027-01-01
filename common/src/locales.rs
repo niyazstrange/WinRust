@@ -2,6 +2,11 @@
 
 include!(concat!(env!("OUT_DIR"), "/locales_gen.rs"));
 
+/// Dynamic lookup for callers that cannot select the key at compile time.
+pub fn lookup(lang: crate::Lang, key: Key) -> &'static str {
+    translator(key)(lang)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

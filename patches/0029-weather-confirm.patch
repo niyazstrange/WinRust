@@ -1,0 +1,280 @@
+diff --git a/crates/core/src/config.rs b/crates/core/src/config.rs
+index 07abc3a..d6b9158 100644
+--- a/crates/core/src/config.rs
++++ b/crates/core/src/config.rs
+@@ -1699,6 +1699,23 @@ mod tests {
+         assert_eq!(Config::given("[bar]\nhide = \"always\"").unwrap().bar.hide, Hide::Always);
+     }
+ 
++    #[test]
++    fn town_coordinates_survive_the_status_toggle_and_restart() {
++        let mut c = Config::default();
++        let town = crate::feeds::towns(r#"{"results":[{"name":"Chennai","latitude":13.08784,"longitude":80.27847,"admin1":"Tamil Nadu","country":"India"}]}"#, "chennai").remove(0);
++        c.weather.town = Some(town.clone());
++        c.pill.at_rest = AtRest::Weather;
++        c.bar.split_chip = true;
++        for show in [false, true] {
++            c.status.show(Symbol::Weather, show);
++            c = Config::parse(&c.text().unwrap());
++            assert_eq!(c.status.shows(Symbol::Weather), show);
++            assert_eq!(c.weather.town.as_ref(), Some(&town));
++            assert_eq!(c.pill.at_rest, AtRest::Weather);
++            assert!(c.bar.split_chip);
++        }
++    }
++
+     #[test]
+     fn round_trip() {
+         let mut c = Config::default();
+diff --git a/crates/shell/src/acts.rs b/crates/shell/src/acts.rs
+index 87bf35c..2381e9e 100644
+--- a/crates/shell/src/acts.rs
++++ b/crates/shell/src/acts.rs
+@@ -726,12 +726,11 @@ impl App {
+                     self.say(tr("Copied"), &t);
+                 }
+             }
+-            Act::Town(t) => {
+-                self.st.drafts.insert(Field::Town, TextBox::default());
+-                self.set_field(None);
+-                self.set(|c| c.weather.town = Some(t));
++            Act::Town(t) => self.choose_town(t),
++            Act::Here => {
++                self.cancel(Tick::Towns);
++                jobs::here(&self.link);
+             }
+-            Act::Here => jobs::here(&self.link),
+             Act::Set(f) => self.set(|c| f(c)),
+             Act::Autostart(on) => {
+                 if let Err(e) = crate::install::set_autostart(on) {
+@@ -1128,6 +1127,12 @@ impl App {
+         self.dirty |= topic::VIEW;
+     }
+ 
++    pub fn choose_town(&mut self, town: feeds::Town) {
++        self.st.drafts.remove(&Field::Town);
++        if self.st.field == Some(Field::Town) { self.set_field(None); }
++        self.set(|c| c.weather.town = Some(town));
++    }
++
+     /// Enter in a field, or the button next to it.
+     pub fn submit(&mut self, f: Field) {
+         let text = self.st.draft(f).trim().to_string();
+@@ -1177,10 +1182,14 @@ impl App {
+                 self.dirty |= topic::VIEW;
+             }
+             Field::Town => {
++                self.cancel(Tick::Towns);
+                 if let Some(t) = self.st.towns.first().cloned() {
+-                    clear(self);
+-                    self.set_field(None);
+-                    self.set(|c| c.weather.town = Some(t));
++                    self.choose_town(t);
++                } else if text.chars().count() >= 2 {
++                    // Enter can arrive before the suggestions. Only this query may commit.
++                    jobs::towns(&self.link, &text, true);
++                } else {
++                    self.say(tr("Town"), tr("Search for a town"));
+                 }
+             }
+             Field::Calendar => {
+diff --git a/crates/shell/src/app.rs b/crates/shell/src/app.rs
+index fa4059e..8817359 100644
+--- a/crates/shell/src/app.rs
++++ b/crates/shell/src/app.rs
+@@ -1119,7 +1119,7 @@ impl App {
+             Tick::Towns => {
+                 let q = self.st.draft(Field::Town).trim().to_string();
+                 if q.chars().count() >= 2 {
+-                    jobs::towns(&self.link, &q);
++                    jobs::towns(&self.link, &q, false);
+                 }
+             }
+             Tick::Rescan => {
+@@ -2005,7 +2005,7 @@ impl App {
+             }
+             Msg::Words(found) => self.words(found),
+             Msg::Weather(turn, _) if !jobs::WEATHER.counts(turn) => {}
+-            Msg::Towns(turn, _) | Msg::Here(turn, _) if !jobs::TOWNS.counts(turn) => {}
++            Msg::Towns(turn, ..) | Msg::Here(turn, _) if !jobs::TOWNS.counts(turn) => {}
+             Msg::Events(turn, _) if !jobs::CALENDARS.counts(turn) => {}
+             Msg::Github(turn, _) if !jobs::GITHUB.counts(turn) => {}
+             Msg::Weather(_, w) => match w {
+@@ -2018,10 +2018,17 @@ impl App {
+             },
+             Msg::Here(_, Some((lat, lon))) => {
+                 let town = smooth_core::feeds::Town { name: tr("Where I am").into(), region: String::new(), lat, lon };
+-                self.set(|c| c.weather.town = Some(town));
++                self.choose_town(town);
+             }
+             Msg::Here(..) => self.say(tr("Windows does not tell where you are"), tr("Allow location access for desktop apps")),
+-            Msg::Towns(_, v) => {
++            Msg::Towns(_, v, true) => {
++                if let Some(t) = v.into_iter().next() {
++                    self.choose_town(t);
++                } else {
++                    self.say(tr("That did not work"), tr("Search for a town"));
++                }
++            }
++            Msg::Towns(_, v, false) => {
+                 st.towns = v;
+                 self.dirty |= topic::VIEW;
+             }
+@@ -3825,14 +3832,19 @@ impl App {
+         }
+         self.st.stash.most = Some(now.feeds.remember);
+         if was.weather.town != now.weather.town {
++            self.cancel(Tick::Towns);
+             self.st.weather = None;
+             self.st.towns.clear();
++            self.dirty |= topic::WEATHER;
+             // What is still on its way is about the town before.
+             jobs::WEATHER.next();
+             jobs::TOWNS.next();
+             self.later(Tick::Weather, 0);
+         }
+-        if was.weather.air != now.weather.air {
++        if was.weather.air != now.weather.air
++            || (!was.status.shows(Symbol::Weather) && now.status.shows(Symbol::Weather))
++            || (was.pill.at_rest != now.pill.at_rest && now.pill.at_rest == smooth_core::config::AtRest::Weather)
++        {
+             self.later(Tick::Weather, 0);
+         }
+         if was.feeds.calendars != now.feeds.calendars {
+diff --git a/crates/shell/src/input.rs b/crates/shell/src/input.rs
+index edd3acc..f9df761 100644
+--- a/crates/shell/src/input.rs
++++ b/crates/shell/src/input.rs
+@@ -1482,7 +1482,13 @@ impl App {
+                 self.later(Tick::Files, 120);
+                 self.dirty |= topic::SEARCH;
+             }
+-            Field::Town => self.later(Tick::Towns, 350),
++            Field::Town => {
++                // Invalidate the last query now, including during the debounce interval.
++                crate::jobs::TOWNS.next();
++                self.st.towns.clear();
++                self.dirty |= topic::VIEW;
++                self.later(Tick::Towns, 350);
++            }
+             Field::Filter => self.filter_switcher(),
+             Field::Clips => self.first_clip(),
+             _ => {}
+diff --git a/crates/shell/src/jobs.rs b/crates/shell/src/jobs.rs
+index f26e8ef..ac3029b 100644
+--- a/crates/shell/src/jobs.rs
++++ b/crates/shell/src/jobs.rs
+@@ -107,7 +107,7 @@ pub enum Msg {
+     Documents(u64, Vec<String>),
+     Files(String, Vec<os::files::Hit>),
+     Weather(u64, Option<Weather>),
+-    Towns(u64, Vec<Town>),
++    Towns(u64, Vec<Town>, bool),
+     /// Latitude and longitude of this computer, if Windows tells.
+     Here(u64, Option<(f64, f64)>),
+     Events(u64, Vec<Event>),
+@@ -482,7 +482,7 @@ pub fn songs(link: &Link, key: String, url: String) {
+         link.send(Msg::Songs(key, found))
+     });
+ }
+-pub fn towns(link: &Link, name: &str) {
++pub fn towns(link: &Link, name: &str, confirm: bool) {
+     // It knows `zh`, but not `zh-tw`.
+     let lang = smooth_core::i18n::language_code().split('-').next().unwrap_or("en");
+     let (link, turn, names) = (link.clone(), TOWNS.next(), feeds::town_names(name));
+@@ -491,7 +491,7 @@ pub fn towns(link: &Link, name: &str) {
+             let url = format!("https://geocoding-api.open-meteo.com/v1/search?count=50&language={lang}&name={}", smooth_core::search::encode(name));
+             Some(feeds::towns(&os::web::get(&url).ok()?, name)).filter(|t| !t.is_empty())
+         };
+-        link.send(Msg::Towns(turn, names.iter().find_map(ask).unwrap_or_default()));
++        link.send(Msg::Towns(turn, names.iter().take_while(|_| TOWNS.counts(turn)).find_map(ask).unwrap_or_default(), confirm));
+     });
+ }
+ pub fn here(link: &Link) {
+diff --git a/crates/shell/src/views/bar/split.rs b/crates/shell/src/views/bar/split.rs
+index 06d8308..00ee4d9 100644
+--- a/crates/shell/src/views/bar/split.rs
++++ b/crates/shell/src/views/bar/split.rs
+@@ -19,12 +19,14 @@ pub(super) fn row(f: &mut Flow, st: &State, ctx: Ctx) {
+     let live = st.live_card(ctx.monitor).filter(|_| readout.is_none());
+     let track = st.music().filter(|_| live == Some(Card::Music));
+     let weather = st.weather.as_ref().filter(|_| live.is_none() && mode == AtRest::Weather);
+-    // Smooth falls back to the full date while waiting for weather. Show it only once.
+-    let date_left = live.is_none() && (mode == AtRest::Date || mode == AtRest::Weather && weather.is_none());
++    // The status island toggle and the explicit pill choice are independent.
++    let date_left = live.is_none() && mode == AtRest::Date;
+     let date = if date_left && readout.is_none() { None } else { Some(format!("{} {}", smooth_core::i18n::weekday_short(day.weekday()), day.d)) };
+     let label = match (live, weather, mode) {
+         (Some(card), _, _) => now::label(st, card),
+         (_, Some(w), _) => format!("{}  {}", degrees(st, w.temp), super::super::widgets::sky_name(w.sky)),
++        (_, None, AtRest::Weather) => st.cfg.weather.town.as_ref().map_or_else(
++            || format!("{} · {}", tr("Choose"), tr("Town")), |t| format!("{} · –°", t.name)),
+         (_, _, AtRest::Dot | AtRest::Nothing) => String::new(),
+         _ => resting(st),
+     };
+@@ -76,8 +78,15 @@ pub(super) fn row(f: &mut Flow, st: &State, ctx: Ctx) {
+                 ui.text(&label, text, 13.0, 600, c.text);
+                 label
+             };
+-            let target = live.map_or(What::Home, What::NowCard);
+-            let s = ui.spot(r, live.map_or(tr("Home"), now::title), 16.0, Act::Toggle(target));
++            let (target, title) = match live {
++                Some(card) => (What::NowCard(card), now::title(card)),
++                None if mode == AtRest::Weather && readout.is_none() => {
++                    let panel = if weather.is_some() { What::Weather } else { What::Settings(Page::Feeds) };
++                    (panel, tr("Weather"))
++                }
++                None => (What::Home, tr("Home")),
++            };
++            let s = ui.spot(r, title, 16.0, Act::Toggle(target));
+             s.alt = Act::Open(What::Menu(Menu::Bar));
+             s.detail = detail;
+             s.media_preview = track.is_some() && readout.is_none();
+@@ -185,9 +194,13 @@ mod tests {
+             let clock = spots.last().unwrap();
+             assert!(!clock.media_preview);
+             assert!(matches!(clock.act, Act::Toggle(What::Home)));
+-            if matches!(mode, AtRest::Date | AtRest::Weather) {
++            if mode == AtRest::Date {
+                 assert_eq!(clock.detail, st.clock(minutes(st.now)));
+                 assert_eq!(spots[0].detail, resting(&st));
++            } else if mode == AtRest::Weather {
++                assert_ne!(clock.detail, st.clock(minutes(st.now)));
++                assert_ne!(spots[0].detail, resting(&st));
++                assert!(matches!(spots[0].act, Act::Toggle(What::Settings(Page::Feeds))));
+             } else if mode == AtRest::Words {
+                 assert_eq!(spots[0].detail, "Good day");
+             } else if mode == AtRest::Dot {
+diff --git a/crates/shell/src/views/settings.rs b/crates/shell/src/views/settings.rs
+index f7a2bb5..ed50647 100644
+--- a/crates/shell/src/views/settings.rs
++++ b/crates/shell/src/views/settings.rs
+@@ -247,7 +247,7 @@ impl List<'_, '_, '_> {
+     fn field(&mut self, title: &str, sub: &str, f: Field, hint: &str) {
+         let w = (self.a.w - 2.0 * ROW_PAD) * 0.36;
+         if let Some(q) = self.row(title, sub, w) {
+-            self.ui.field(rect(q.right() - w, q.cy() - 17.0, w, 34.0), f, hint, None, 13.0);
++            self.ui.field(rect(q.right() - w, q.cy() - 17.0, w, 34.0), f, hint, (f == Field::Town).then_some(g::ADD), 13.0);
+             if let Some(s) = self.ui.out.spots.last_mut() {
+                 s.detail = title.into();
+             }
+@@ -851,9 +851,7 @@ fn islands(l: &mut List) {
+         l.toggle(tr("Date below the time"), "", cfg.status.two_lines, |c| c.status.two_lines ^= true);
+     }
+     l.pick(tr("A click on the clock opens"), "", picks!(cfg.status.calendar, status.calendar; tr("Home") => false, tr("Calendar") => true));
+-    if cfg.weather.town.is_some() {
+-        symbol(l, tr("Weather"), Symbol::Weather);
+-    }
++    symbol(l, tr("Weather"), Symbol::Weather);
+     symbol(l, tr("Network"), Symbol::Network);
+     symbol(l, tr("Sound"), Symbol::Sound);
+     if st.battery.is_some() {
+@@ -1317,6 +1315,8 @@ fn feeds(l: &mut List) {
+     let st = l.ui.st;
+     let cfg = &st.cfg;
+     l.section(tr("Weather"));
++    let shown = cfg.status.shows(Symbol::Weather);
++    l.switch(tr("Weather"), island_name(Island::Status), shown, Act::Set(Rc::new(move |c| c.status.show(Symbol::Weather, !shown))));
+     match &cfg.weather.town {
+         Some(t) => l.button(&t.name, &t.region, tr("Remove"), Act::Set(Rc::new(|c| c.weather.town = None))),
+         None => {
