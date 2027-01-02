@@ -5,6 +5,8 @@
 //! window (new operations stack in order) and closes itself shortly after the job completes.
 use super::*;
 mod panel;
+mod transfer;
+pub(crate) use transfer::{Transfer, fast_transfer};
 use panel::{Action, Panel};
 mod paint;
 use paint::{draw_button, hit, paint};
@@ -74,6 +76,7 @@ fn reuse_show_cmd(iconic: bool) -> i32 {
 
 /// Show the dialog for a new job. Resets the completed state and brings the window to the front.
 pub(super) unsafe fn show(what: &str) -> bool {
+    transfer::finish(false);
     let old_snap = SNAP.replace(Some(Snap { what: what.to_string(), current: String::new(), files: 0, total_files: 0, bytes: 0, total_bytes: 0, pct: 0, done: false, failed: false, cancelled: false, paused: false, speed: 0, eta: None, panel: None }));
     HOVER.set(Action::None);
     TRACKING.set(false); // the last window may have closed under the pointer, without a WM_MOUSELEAVE
@@ -148,6 +151,7 @@ pub(super) unsafe fn job_ended() {
 unsafe fn tick(hw: HWND) -> bool {
     let previous = SNAP.with_borrow_mut(|s| s.as_mut().and_then(|s| s.panel.take()));
     if let Some(s) = jobs::progress() {
+        transfer::update(s.pct);
         let expanded = s.notice.is_some();
         let resize = expanded != previous.is_some();
         let panel_changed = previous.as_ref().map(|p| &p.notice) != s.notice.as_ref();
@@ -169,6 +173,7 @@ unsafe fn tick(hw: HWND) -> bool {
         if previous.is_some() { panel::resize(hw, false); }
         let mut changed = false;
         let cancelled = jobs::last_cancelled();
+        transfer::finish(!cancelled && !jobs::last_failed());
         let last = jobs::finished();
         SNAP.with_borrow_mut(|s| {
             if let Some(snap) = s.as_mut() {
