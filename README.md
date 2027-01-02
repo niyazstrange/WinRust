@@ -63,7 +63,9 @@ These are the integration and customization families maintained by the fork agai
 ### Now Bar, Split Chip and desktop controls
 
 - Optional **Split Chip / Now Bar** with a clock, greeting/rest content, album art, media controls, Focus sessions, charging feedback and prioritised calls or notifications. The clock opens Home.
-- Scroll a running app icon to adjust its own volume; scroll the center pill for overall volume. Inline feedback and event-based brightness indicators.
+- Scroll or swipe over the left side of the Now Bar to switch cards. A raised edge signals a stack. One card springs back, even when it shows Music. Tune mouse and trackpad sensitivity in **Smooth Settings → Now Bar**.
+- Hover over Music and scroll **inside the player bubble** to change volume by 5%. A fading fill behind the title shows the level. You can turn it off. Scrolling a running app icon still adjusts that app’s volume.
+- Calls stay in front. Plugging in a charger, the last 10 seconds of a timer and other priority events can briefly bring a card forward. Switch cards yourself to cancel the automatic return.
 - WhatsApp call/message alerts, Home notification history and **Catch up** for missed alerts. Actions use supported Windows/app handoffs; notification permission and app behavior determine availability.
 - Desktop-only **Alt+F4** glass power pill with Shut down, Restart, Sleep and Sign out. Destructive session/power actions have a cancellable countdown; regular app-window Alt+F4 stays unchanged.
 - Clipboard history retains timestamps on paste, screenshot shortcuts preserve open panels for capture, and taskbar work-area recovery keeps maximized windows above the bar.

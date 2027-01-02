@@ -6,6 +6,8 @@ Versão de referência: **0.5.5 (1º de janeiro de 2027)** – Smooth v0.7.1, Wi
 
 Integrações próprias: sincronização global de tema claro/escuro, cor de destaque e vidro fosco; busca NTFS no Iniciar; Split Chip/Now Bar; volume por aplicativo; alertas do WhatsApp, sessões de foco e menu Alt+F4 da área de trabalho com cancelamento. As preferências são preservadas nas atualizações e os dois projetos originais são acompanhados.
 
+**Now Bar (0.6.1)** — Role sobre o lado esquerdo para trocar de cartão. Se houver apenas um, ele volta à posição original. Para ajustar o volume, role dentro do player de música flutuante.
+
 > [!IMPORTANT]
 > Por enquanto, as atualizações são manuais: 0.5.5 contém somas de verificação, mas não manifestos Stable assinados. As compilações Windows passaram nos testes automatizados; falta verificar o comportamento interativo em um dispositivo Windows.
 

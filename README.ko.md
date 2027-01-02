@@ -6,6 +6,8 @@ WinRust-Smooth는 [WinRust](https://github.com/HuhDept/WinRust)의 Windows 네�
 
 포크의 통합 기능: 라이트/다크 테마, 강조 색상 및 반투명 유리 효과 동기화, 시작 메뉴 NTFS 검색, Split Chip/Now Bar, 앱별 볼륨, WhatsApp 알림, 집중 세션, 취소 가능한 데스크톱 Alt+F4 메뉴. 업데이트 시 사용자 설정을 유지하며 두 업스트림 프로젝트를 추적합니다.
 
+**Now Bar (0.6.1)** — 왼쪽에서 스크롤하면 카드가 바뀝니다. 카드가 하나뿐이면 살짝 움직였다가 제자리로 돌아옵니다. 음악 플레이어 팝업 안에서 스크롤하면 음량이 조절됩니다.
+
 > [!IMPORTANT]
 > 현재 수동 업데이트만 지원합니다. 0.5.5에는 체크섬이 있지만 서명된 Stable 매니페스트는 없습니다. Windows 빌드 자동 테스트는 통과했지만 실제 Windows 환경의 UI 검증은 필요합니다.
 

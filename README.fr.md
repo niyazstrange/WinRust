@@ -6,6 +6,8 @@ Version de référence : **0.5.5 (1er janvier 2027)** – Smooth v0.7.1, WinRust
 
 Intégrations du fork : synchronisation globale du thème clair/sombre, de l'accent et du verre dépoli, recherche NTFS dans Démarrer, Split Chip/Now Bar, volume par application, alertes WhatsApp, sessions de concentration et menu Alt+F4 du bureau avec annulation. Les préférences sont conservées lors des mises à jour. Les deux projets amont sont suivis séparément.
 
+**Now Bar (0.6.1)** — Faites défiler le côté gauche pour changer de carte. Une carte seule revient en place. Pour régler le volume, faites défiler le lecteur de musique flottant.
+
 > [!IMPORTANT]
 > Mises à jour manuelles pour l'instant : 0.5.5 fournit des sommes de contrôle, mais aucun manifeste Stable signé. Les builds Windows ont réussi les tests automatisés ; le comportement interactif reste à vérifier sur Windows.
 
