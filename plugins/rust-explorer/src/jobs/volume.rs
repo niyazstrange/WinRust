@@ -225,7 +225,9 @@ pub(super) fn copy_product(result: Result<Copied, CopyError>, cut: Option<u32>) 
 pub fn copy(h: isize, from: Vec<PathBuf>, to: PathBuf, cut: Option<u32>) -> bool {
     let then_delete = cut.is_some();
     let what = if then_delete { tr!("rust_explorer.moving") } else { tr!("rust_explorer.copying") }.to_string();
-    spawn(h, what, move |p| copy_product(copy_now(&from, &to, then_delete, p), cut))
+    let started = spawn(h, what, move |p| copy_product(copy_now(&from, &to, then_delete, p), cut));
+    if started { crate::progress::fast_transfer(h, then_delete); }
+    started
 }
 
 #[cfg(test)]

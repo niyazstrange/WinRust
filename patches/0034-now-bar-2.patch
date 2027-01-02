@@ -1,0 +1,1387 @@
+diff --git a/crates/compose/src/painter.rs b/crates/compose/src/painter.rs
+index e230a80..7dd61bd 100644
+--- a/crates/compose/src/painter.rs
++++ b/crates/compose/src/painter.rs
+@@ -454,6 +454,23 @@ impl<'a> Painter<'a> {
+             unsafe { self.dc.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: r(a), radiusX: q, radiusY: q }, &b) }
+         }
+     }
++    /// A soft wash behind album art, clipped to the live side of the chip.
++    pub fn album_glow(&self, area: Rect, color: Color) {
++        let a = self.at(area);
++        let stops = [D2D1_GRADIENT_STOP { position: 0.0, color: c(color.alpha(0.17)) },
++            D2D1_GRADIENT_STOP { position: 1.0, color: c(color.alpha(0.0)) }];
++        unsafe {
++            let Ok(target) = self.dc.cast::<ID2D1RenderTarget>() else { return };
++            let Ok(col) = target.CreateGradientStopCollection(&stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP) else { return };
++            let props = D2D1_RADIAL_GRADIENT_BRUSH_PROPERTIES {
++                center: v2(self.at_x(area.x + 26.0), a.cy()), radiusX: (a.w - 26.0).max(1.0), radiusY: a.h,
++                ..Default::default()
++            };
++            if let Ok(b) = target.CreateRadialGradientBrush(&props, None, &col) {
++                self.dc.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: r(a), radiusX: a.h / 2.0, radiusY: a.h / 2.0 }, &b);
++            }
++        }
++    }
+     pub fn fill_gradient(&self, a: Rect, radius: f32, stops: &[(f32, Color)], horizontal: bool) {
+         let q = radius.min(a.w / 2.0).min(a.h / 2.0);
+         let start = (self.at_x(a.x), a.y);
+diff --git a/crates/core/src/config.rs b/crates/core/src/config.rs
+index d6b9158..a53b221 100644
+--- a/crates/core/src/config.rs
++++ b/crates/core/src/config.rs
+@@ -896,6 +896,7 @@ impl Status {
+ #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+ #[serde(default)]
+ pub struct PillCfg {
++    pub now_bar: crate::now_bar::Settings,
+     pub at_rest: AtRest,
+     /// For `AtRest::Words`. Empty: the greeting.
+     pub words: String,
+@@ -1250,7 +1251,7 @@ impl Default for Status {
+ }
+ impl Default for PillCfg {
+     fn default() -> Self {
+-        Self { at_rest: AtRest::Greeting, words: String::new(), brightness: true, changes: false, music: true, quiet: vec![], keys: true, progress: false, player: false, lyrics: false }
++        Self { now_bar: Default::default(), at_rest: AtRest::Greeting, words: String::new(), brightness: true, changes: false, music: true, quiet: vec![], keys: true, progress: false, player: false, lyrics: false }
+     }
+ }
+ impl Default for Home {
+diff --git a/crates/core/src/now_bar.rs b/crates/core/src/now_bar.rs
+index 042b407..1d21d15 100644
+--- a/crates/core/src/now_bar.rs
++++ b/crates/core/src/now_bar.rs
+@@ -1,102 +1,200 @@
+-//! Local Now Bar policy. A manual choice belongs to one specific stack.
+-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+-pub enum Card {
+-    Call(u32),
+-    Timer,
+-    Music,
+-    Charge,
+-    CatchUp,
+-    Brief { evening: bool },
+-}
++//! Local activity policy and path-free Explorer progress messages.
++use serde::{Deserialize, Serialize};
++use std::time::{Instant, Duration};
+ 
+-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+-pub struct Stack([Option<Card>; 5]);
++#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
++#[serde(rename_all = "snake_case")]
++pub enum Activity { Calls, Timer, Transfer, Privacy, Charge, Shot, Music, CatchUp, Brief }
+ 
+-impl Stack {
+-    pub fn new(call: Option<u32>, timer: bool, playing: bool, charging: bool) -> Self {
+-        Self([call.map(Card::Call), timer.then_some(Card::Timer),
+-            playing.then_some(Card::Music), charging.then_some(Card::Charge), None])
++use Activity as A;
++pub const ALL: [Activity; 9] = [A::Calls,A::Timer,A::Transfer,A::Privacy,A::Charge,A::Shot,A::Music,A::CatchUp,A::Brief];
++
++#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
++#[serde(default)]
++pub struct Settings {
++    pub order: Vec<Activity>,
++    pub hidden: Vec<Activity>,
++    pub glow: bool,
++}
++impl Default for Settings {
++    fn default() -> Self { Self { order: ALL.to_vec(), hidden: vec![], glow: true } }
++}
++impl Settings {
++    // Repair duplicate or incomplete hand-edited lists without losing the chosen priority.
++    pub fn priority(&self) -> [Activity; 9] {
++        let mut out = ALL;
++        let mut n = 0;
++        for &kind in self.order.iter().chain(&ALL) {
++            if !out[..n].contains(&kind) { out[n] = kind; n += 1; }
++        }
++        out
++    }
++    pub fn swap(&mut self, a: usize, b: usize) {
++        self.order = self.priority().to_vec();
++        self.order.swap(a, b);
+     }
++    pub fn toggle(&mut self, kind: Activity) {
++        if self.hidden.contains(&kind) { self.hidden.retain(|a| *a != kind); }
++        else { self.hidden.push(kind); }
++    }
++}
+ 
+-    // Always reachable through the existing switcher, never displace a live activity.
+-    pub fn with_catch_up(mut self, waiting: bool) -> Self {
+-        self.0[4] = waiting.then_some(Card::CatchUp);
+-        self
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub enum Card {
++    Call(u32), Timer, Transfer, Privacy, Charge, Shot, Music, CatchUp,
++    Brief { evening: bool }, Demo(Activity),
++}
++impl Card {
++    pub fn activity(self) -> Activity {
++        match self {
++            Self::Call(_) => A::Calls, Self::Timer => A::Timer, Self::Transfer => A::Transfer,
++            Self::Privacy => A::Privacy, Self::Charge => A::Charge, Self::Shot => A::Shot,
++            Self::Music => A::Music, Self::CatchUp => A::CatchUp, Self::Brief { .. } => A::Brief,
++            Self::Demo(a) => a,
++        }
+     }
++}
+ 
+-    pub fn cards(self) -> impl Iterator<Item = Card> {
+-        self.0.into_iter().flatten()
++#[derive(Default)]
++pub struct Demos([Option<Instant>; 9]);
++impl Demos {
++    pub fn trigger(&mut self, a: Activity, now: Instant) {
++        self.0[a as usize] = Some(now + Duration::from_secs(6));
++    }
++    pub fn active(&self, a: Activity, now: Instant) -> bool {
++        self.0[a as usize].is_some_and(|end| end > now)
+     }
++    pub fn next_end(&self, now: Instant) -> Option<Instant> {
++        self.0.iter().flatten().copied().filter(|t| *t > now).min()
++    }
++}
+ 
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub struct Stack([Option<Card>; 9]);
++impl Stack {
++    pub fn build(cfg: &Settings, demos: &Demos, now: Instant, cards: &[Option<Card>]) -> Self {
++        Self(cfg.priority().map(|a| {
++            if demos.active(a, now) { return Some(Card::Demo(a)); }
++            if cfg.hidden.contains(&a) { return None; }
++            cards.iter().flatten().copied().find(|c| c.activity() == a)
++        }))
++    }
++    pub fn cards(self) -> impl Iterator<Item = Card> { self.0.into_iter().flatten() }
+     pub fn selected(self, choice: Option<(Self, Card)>) -> Option<Card> {
+         choice.filter(|(old, c)| self == *old && self.cards().any(|a| a == *c))
+-            .map(|(_, c)| c).or_else(|| self.cards().next())
++            .map(|(_, c)| c).or_else(|| self.cards().find(|c| matches!(c, Card::Demo(_))))
++            .or_else(|| self.cards().next())
+     }
+-
+     pub fn next(self, current: Card) -> Option<Card> {
+         self.cards().skip_while(|c| *c != current).nth(1).or_else(|| self.cards().next())
+     }
++    pub fn previous(self, current: Card) -> Option<Card> {
++        self.cards().take_while(|c| *c != current).last().or_else(|| self.cards().last())
++    }
++}
++
++/// An ordinary wheel on Music must always reach the volume path, even
++/// while the inline volume readout temporarily covers the selected card.
++pub fn flip_wheel(card: Option<Card>, shift: bool) -> bool {
++    shift || card.is_some_and(|c| c.activity() != A::Music)
++}
++
++pub fn brief(minute: i64, useful: bool) -> Option<Card> {
++    let hour = minute / 60;
++    (useful && minute % 10 == 0 && matches!(hour, 5..=11 | 18..=22)).then_some(Card::Brief { evening: hour >= 18 })
+ }
+ 
+-/// One short turn every ten minutes, and only with useful data to show.
+-pub fn brief(minute: i64, weather: bool, events: usize) -> Option<Card> {
+-    if minute % 10 != 0 { return None; }
+-    let evening = match minute / 60 {
+-        5..=11 if weather || events > 0 => false,
+-        18..=22 if events > 0 => true,
+-        _ => return None,
+-    };
+-    Some(Card::Brief { evening })
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub enum Phase { Begin, Progress, Done, Cancel }
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub struct Packet {
++    pub id: u16,
++    pub moving: bool,
++    pub percent: u8,
++    pub phase: Phase,
++}
++impl Packet {
++    pub fn parse(word: usize) -> Option<Self> {
++        let word = u32::try_from(word).ok()?;
++        let percent = word as u8;
++        let phase = match word & 0xfe00 {
++            0 if percent <= 100 => Phase::Progress,
++            0x200 if percent == 0 => Phase::Begin,
++            0x400 if percent == 100 => Phase::Done,
++            0x800 if percent == 0 => Phase::Cancel,
++            _ => return None,
++        };
++        Some(Self { id: (word >> 16) as u16, moving: word & 256 != 0, percent, phase })
++    }
+ }
+ 
+ #[cfg(test)]
+ mod tests {
+-    use super::{Card::*, *};
+-
++    use super::*;
+     #[test]
+-    fn catch_up_stays_available_without_stealing_priority() {
+-        let idle = Stack::new(None, false, false, false);
+-        assert_eq!(idle.with_catch_up(true).selected(None), Some(CatchUp));
+-        let playing = Stack::new(None, false, true, false);
+-        let waiting = playing.with_catch_up(true);
+-        assert_eq!(waiting.selected(None), Some(Music));
+-        assert_eq!(waiting.next(Music), Some(CatchUp));
+-        assert_eq!(waiting.next(CatchUp), Some(Music));
+-        let choice = Some((waiting, CatchUp));
+-        assert_eq!(waiting.selected(choice), Some(CatchUp));
+-        assert_eq!(playing.selected(choice), Some(Music));
+-        assert_eq!(Stack::new(Some(1), false, true, false).with_catch_up(true).selected(choice), Some(Call(1)));
++    fn priority_and_selection_belong_to_the_current_stack() {
++        let mut cfg = Settings::default();
++        let stack = |cfg: &Settings| Stack::build(cfg,&Demos::default(),Instant::now(),&[Some(Card::Music),Some(Card::Transfer),Some(Card::Timer)]);
++        let s = stack(&cfg);
++        assert_eq!(s.selected(None),Some(Card::Timer));
++        assert_eq!(s.previous(Card::Timer),Some(Card::Music));
++        assert_eq!(s.next(Card::Music),Some(Card::Timer));
++        assert_eq!(s.selected(Some((s,Card::Transfer))),Some(Card::Transfer));
++        cfg.order = vec![A::Music,A::Music];
++        cfg.toggle(A::Timer);
++        assert_eq!(stack(&cfg).selected(Some((s,Card::Timer))),Some(Card::Music));
++        assert_eq!(stack(&cfg).next(Card::Music),Some(Card::Transfer));
+     }
+-
+     #[test]
+-    fn calls_preempt_a_manual_selection_and_switching_wraps() {
+-        let s = Stack::new(None, true, true, true);
+-        assert_eq!(s.selected(None), Some(Timer));
+-        assert_eq!(s.next(Timer), Some(Music));
+-        assert_eq!(s.next(Music), Some(Charge));
+-        assert_eq!(s.next(Charge), Some(Timer));
+-        assert_eq!(s.selected(Some((s, Music))), Some(Music));
+-        let call = Stack::new(Some(42), true, true, true);
+-        assert_eq!(call.selected(Some((s, Music))), Some(Call(42)));
+-        assert_eq!(call.next(Call(42)), Some(Timer));
+-        assert_eq!(Stack::new(None, false, false, false).selected(Some((s, Timer))), None);
++    fn ordinary_media_wheel_is_reserved_for_volume() {
++        for card in [Card::Music, Card::Demo(A::Music)] {
++            assert!(!flip_wheel(Some(card), false));
++            assert!(flip_wheel(Some(card), true));
++        }
++        assert!(flip_wheel(Some(Card::Charge), false));
++        assert!(!flip_wheel(None, false));
+     }
+-
+     #[test]
+-    fn sparse_stacks_skip_missing_cards() {
+-        let s = Stack::new(Some(3), false, true, false);
+-        assert_eq!(s.next(Call(3)), Some(Music));
+-        assert_eq!(s.next(Music), Some(Call(3)));
+-        assert_eq!(Stack::new(None, false, false, true).selected(None), Some(Charge));
++    fn new_calls_preempt_manual_choices_and_catch_up_wraps() {
++        let settings = Settings::default();
++        let build = |call| Stack::build(&settings, &Demos::default(), Instant::now(),
++            &[Some(Card::CatchUp), Some(Card::Music), call]);
++        let s = build(None);
++        assert_eq!(s.selected(None), Some(Card::Music));
++        assert_eq!(s.next(Card::CatchUp), Some(Card::Music));
++        let choice = Some((s,Card::CatchUp));
++        assert_eq!(s.selected(choice), Some(Card::CatchUp));
++        assert_eq!(build(Some(Card::Call(7))).selected(choice), Some(Card::Call(7)));
++    }
++    #[test]
++    fn independent_previews_do_not_change_settings() {
++        let t = Instant::now();
++        let mut d = Demos::default();
++        d.trigger(A::Music,t);
++        d.trigger(A::Shot,t+Duration::from_secs(2));
++        let count = |secs| Stack::build(&Settings::default(),&d,t+Duration::from_secs(secs),&[]).cards().count();
++        assert_eq!((count(3),count(6),count(8)),(2,1,0));
++    }
++    #[test]
++    fn preferences_survive_restart() {
++        let mut cfg = crate::config::Config::default();
++        cfg.pill.now_bar.swap(0, 1);
++        cfg.pill.now_bar.toggle(A::Charge);
++        cfg.pill.now_bar.glow = false;
++        let saved = crate::config::Config::parse(&cfg.text().unwrap());
++        assert_eq!(saved.pill.now_bar,cfg.pill.now_bar);
++    }
++    #[test]
++    fn rejects_invalid_transfer_states() {
++        assert_eq!(Packet::parse(0x1234_014b),Some(Packet{id:0x1234,moving:true,percent:75,phase:Phase::Progress}));
++        assert_eq!(Packet::parse(0x464).unwrap().phase,Phase::Done);
++        for bad in [101,0x401,0x8000,0x600,0x201] { assert_eq!(Packet::parse(bad),None); }
+     }
+-
+     #[test]
+-    fn brief_yields_to_rest_and_never_uses_today_weather_for_tomorrow() {
+-        assert_eq!(brief(480, true, 0), Some(Brief { evening: false }));
+-        assert_eq!(brief(481, true, 2), None);
+-        assert_eq!(brief(480, false, 0), None);
+-        assert_eq!(brief(780, true, 2), None);
+-        assert_eq!(brief(1140, true, 0), None);
+-        assert_eq!(brief(1140, false, 2), Some(Brief { evening: true }));
++    fn brief_only_during_rest_windows() {
++        assert_eq!(brief(480,true),Some(Card::Brief{evening:false}));
++        assert_eq!(brief(1140,true),Some(Card::Brief{evening:true}));
++        for m in [481,780,1380] { assert_eq!(brief(m,true),None); }
++        assert_eq!(brief(480,false),None);
+     }
+ }
+diff --git a/crates/platform/src/apps.rs b/crates/platform/src/apps.rs
+index 62ba003..c465660 100644
+--- a/crates/platform/src/apps.rs
++++ b/crates/platform/src/apps.rs
+@@ -938,6 +938,23 @@ pub fn watch(post: Post<()>) {
+     });
+ }
+ 
++/// Export an explicit copy without ever overwriting an existing screenshot.
++pub fn save_shot(path: &str) -> std::io::Result<PathBuf> {
++    use std::io::{Error, Write};
++    let dir = known_dir(&FOLDERID_Pictures).ok_or_else(|| Error::other("Pictures"))?.join("Screenshots");
++    let png = crate::vault::read(path).map_err(Error::other)?;
++    std::fs::create_dir_all(&dir)?;
++    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis();
++    let dest = dir.join(format!("Screenshot {stamp}.png"));
++    let mut file = std::fs::File::create_new(&dest)?;
++    if let Err(e) = file.write_all(&png) {
++        drop(file);
++        let _ = std::fs::remove_file(&dest);
++        return Err(e);
++    }
++    Ok(dest)
++}
++
+ #[cfg(test)]
+ mod tests {
+     use super::*;
+diff --git a/crates/platform/src/power.rs b/crates/platform/src/power.rs
+index d791c4b..c76d3be 100644
+--- a/crates/platform/src/power.rs
++++ b/crates/platform/src/power.rs
+@@ -442,6 +442,23 @@ pub fn brightness(post: Post<Vec<Screen>>) -> Sender<Cmd> {
+     tx
+ }
+ 
++/// Signed milliwatts and approximate minutes to the relevant end of the cycle.
++/// Some firmware reports only a percentage, zero or the unknown-rate sentinel.
++pub fn rate() -> Option<(i32, Option<u32>)> {
++    let mut s = SYSTEM_BATTERY_STATE::default();
++    unsafe {
++        CallNtPowerInformation(SystemBatteryState, None, 0, Some((&mut s as *mut SYSTEM_BATTERY_STATE).cast()),
++            size_of::<SYSTEM_BATTERY_STATE>() as u32).ok().ok()?;
++    }
++    if !s.BatteryPresent || s.Charging == s.Discharging || matches!(s.Rate, 0 | 0x80000000 | u32::MAX) { return None; }
++    let mw = (s.Rate as i32).unsigned_abs();
++    let minutes = if s.MaxCapacity > 0 && s.MaxCapacity != u32::MAX && s.RemainingCapacity <= s.MaxCapacity {
++        let capacity = if s.Charging { s.MaxCapacity - s.RemainingCapacity } else { s.RemainingCapacity };
++        u32::try_from(60 * capacity as u64 / mw as u64).ok()
++    } else { None };
++    Some((if s.Charging { mw as i32 } else { -(mw as i32) }, minutes))
++}
++
+ #[cfg(test)]
+ mod tests {
+     use super::*;
+diff --git a/crates/platform/src/privacy.rs b/crates/platform/src/privacy.rs
+index 801aa0a..e062620 100644
+--- a/crates/platform/src/privacy.rs
++++ b/crates/platform/src/privacy.rs
+@@ -15,6 +15,7 @@ pub struct InUse {
+     /// Program paths or app ids.
+     pub microphone: Vec<String>,
+     pub camera: Vec<String>,
++    pub sharing: Vec<String>,
+ }
+ const STORE: &str = r"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore";
+ 
+@@ -138,6 +139,11 @@ pub fn watch(post: Post<InUse>) {
+         // Next to it is written down who asks for the place and much else, all the time.
+         let store = [format!(r"{STORE}\webcam"), STORE.into()];
+         let listed = eyes.is_none() && store.iter().any(|p| RegOpenKeyExW(HKEY_CURRENT_USER, &HSTRING::from(p), None, KEY_NOTIFY | KEY_READ, &mut k).is_ok());
++        // ConsentStore reports graphics-capture clients independently of the camera.
++        let mut capture = HKEY::default();
++        let Ok(screen) = CreateEventW(None, false, false, None) else { return };
++        let mut watch_capture = RegOpenKeyExW(HKEY_CURRENT_USER, &HSTRING::from(STORE), None, KEY_NOTIFY, &mut capture).is_ok();
++        let mut changed = true;
+         let (mut now, mut last) = (InUse::default(), InUse::default());
+         // What has changed since the last look. The microphones are only opened when they have something to say.
+         let (mut seen, mut heard) = (true, true);
+@@ -148,6 +154,13 @@ pub fn watch(post: Post<InUse>) {
+                 }
+                 now.camera = eyes.as_ref().map_or_else(|| using("webcam"), Eyes::watching);
+             }
++            if changed && watch_capture {
++                watch_capture = RegNotifyChangeKeyValue(capture, true, REG_NOTIFY_CHANGE_NAME | REG_NOTIFY_CHANGE_LAST_SET, Some(screen), true).is_ok();
++                now.sharing = using("graphicsCaptureProgrammatic");
++                now.sharing.extend(using("graphicsCaptureWithoutBorder"));
++                now.sharing.sort();
++                now.sharing.dedup();
++            }
+             if heard {
+                 now.microphone = ears.as_mut().map(|e| e.recording()).unwrap_or_default();
+             }
+@@ -159,12 +172,13 @@ pub fn watch(post: Post<InUse>) {
+                 last = now.clone();
+                 post(now.clone());
+             }
+-            let woke = WaitForMultipleObjects(&[cam, mic], false, INFINITE);
++            let woke = WaitForMultipleObjects(&[cam, mic, screen], false, INFINITE);
+             if woke == WAIT_FAILED {
+                 return;
+             }
+             seen = woke == WAIT_OBJECT_0;
+-            heard = !seen;
++            changed = woke.0 == WAIT_OBJECT_0.0 + 2;
++            heard = !seen && !changed;
+         }
+     });
+ }
+diff --git a/crates/shell/src/acts.rs b/crates/shell/src/acts.rs
+index facbc88..d273857 100644
+--- a/crates/shell/src/acts.rs
++++ b/crates/shell/src/acts.rs
+@@ -343,6 +343,23 @@ impl App {
+                 self.dirty |= topic::NOTES;
+                 self.close(true);
+             }
++            Act::PreviewLive(a) => {
++                self.st.live.demos.trigger(a, Instant::now());
++                self.st.live.choice = None;
++                self.dirty |= topic::PILL;
++            }
++            Act::FocusTransfer => {
++                if let Some(h) = self.st.live.job().map(|j| j.owner).filter(|h| crate::now_bar::explorer(*h)) {
++                    self.close(false);
++                    wins::activate(h);
++                }
++            }
++            Act::SaveShot(id) => {
++                if let Some(path) = self.st.stash.get(id).and_then(|i| i.face()).map(str::to_owned) {
++                    let link = self.link.clone();
++                    util::thread("save-shot", move || link.send(jobs::Msg::ShotSaved(apps::save_shot(&path).ok())));
++                }
++            }
+             Act::CycleLive => {
+                 if self.soft || matches!(self.panel(), Some(What::NowCard(_))) { self.close(true); }
+                 self.st.cycle_live(at.monitor);
+diff --git a/crates/shell/src/app.rs b/crates/shell/src/app.rs
+index 232fd27..365fdf2 100644
+--- a/crates/shell/src/app.rs
++++ b/crates/shell/src/app.rs
+@@ -64,6 +64,7 @@ pub enum Tick {
+     Stats,
+     /// Something the pill shows has run out.
+     Pill,
++    TransferFrame,
+     /// The pause was more than the gap between two songs.
+     Song,
+     Windows,
+@@ -808,7 +809,8 @@ impl App {
+     fn check_now_card(&mut self) {
+         use smooth_core::now_bar::Card;
+         if !self.st.split() {
+-            self.st.live = Default::default();
++            let privacy = self.st.live.privacy;
++            self.st.live = crate::now_bar::Live { privacy, ..Default::default() };
+         }
+         // Leaving the preview is not an acknowledgement. Only the unfiltered list is.
+         if !self.st.live.missed.is_empty() && self.panel() == Some(&What::Home)
+@@ -828,7 +830,11 @@ impl App {
+                 Card::Music => self.st.music().is_some(),
+                 Card::Timer => self.st.timer.is_some(),
+                 Card::Call(id) => live.call.as_ref().is_some_and(|t| t.note.id == *id && t.until > Instant::now()),
+-                Card::Charge => self.st.battery.is_some_and(|b| b.charging),
++                Card::Charge => self.st.battery.is_some(),
++                Card::Privacy => live.privacy.is_some(),
++                Card::Shot => self.st.shot.is_some(),
++                Card::Transfer => live.job().is_some(),
++                Card::Demo(a) => live.demos.active(*a, Instant::now()),
+                 Card::CatchUp => self.st.cfg.home.notifications && !live.missed.is_empty(),
+                 Card::Brief { .. } => true,
+             };
+@@ -905,10 +911,16 @@ impl App {
+         }
+         let light = self.tells_brightness();
+         smooth_platform::indicator::replace(light, || self.link.post(Msg::Brightness));
++        let privacy = self.st.live.privacy.is_some() && !self.st.cfg.pill.now_bar.hidden.contains(&smooth_core::now_bar::Activity::Privacy);
++        let charging = self.st.live.charge_until.is_some_and(|t| t > Instant::now());
++        if self.st.split() && (privacy || charging || !self.st.live.transfers.is_empty()) {
++            self.after(Tick::Second, 1000);
++        }
+         // When does what the pill shows run out?
+         let now = Instant::now();
+         let st = &self.st;
+         let ends = [
++            st.live.deadline(now),
+             st.live.charge_until,
+             st.live.choice_until,
+             st.live.call.as_ref().map(|t| t.until),
+@@ -975,6 +987,14 @@ impl App {
+                 self.after(Tick::Clock, 1005 - into as u64);
+             }
+             Tick::Second => {
++                if self.st.live.charge_until.is_some_and(|end| end > Instant::now()) {
++                    self.st.live.power = power::rate();
++                    self.dirty |= topic::POWER;
++                }
++                self.st.live.transfers.retain(|j| match j.end {
++                    Some(end) => end > Instant::now(),
++                    None => wins::exists(j.owner),
++                });
+                 if self.st.timer.as_ref().is_some_and(|t| t.over()) {
+                     self.timer_done();
+                 }
+@@ -1010,6 +1030,7 @@ impl App {
+                 let t = self.next_track.take();
+                 self.track(t);
+             }
++            Tick::TransferFrame => self.dirty |= topic::PILL,
+             Tick::Pill => {
+                 let now = Instant::now();
+                 self.st.live.call.take_if(|t| t.until <= now);
+@@ -1423,6 +1444,19 @@ impl App {
+                 }
+                 self.after(Tick::Cover, 1500);
+             }
++            Ev::Transfer(owner, word) => {
++                if self.st.split() {
++                    let visible = self.st.live.job().is_some();
++                    self.st.live.transfer(owner, word);
++                    // Timers for first appearance and expiry are armed by demand().
++                    // A burst of progress callbacks must not repaint for every file.
++                    if visible || self.st.live.job().is_some() {
++                        self.after(Tick::TransferFrame, 100);
++                    } else if let Some(end) = self.st.live.deadline(Instant::now()) {
++                        self.at(Tick::Pill, end);
++                    }
++                }
++            }
+             // AppBar callbacks often arrive inside the worker's quiet period.
+             Ev::Strip => self.later(Tick::CheckStrips, 1250),
+             Ev::Ending => {
+@@ -1803,8 +1837,13 @@ impl App {
+                 }
+             }
+             Msg::InUse(v) => {
++                if v.microphone.is_empty() && v.camera.is_empty() && v.sharing.is_empty() {
++                    st.live.privacy = None;
++                } else {
++                    st.live.privacy.get_or_insert_with(Instant::now);
++                }
+                 st.in_use = v;
+-                self.dirty |= topic::PRIVACY;
++                self.dirty |= topic::PRIVACY | topic::PILL;
+             }
+             Msg::Xbox(on) => {
+                 if self.xbox != on {
+@@ -1926,6 +1965,10 @@ impl App {
+             }
+             Msg::NotOpened(name) => self.say(tr("That did not work"), &name),
+             Msg::Dropped(all, after) => self.pin_dropped(&all, after.as_deref()),
++            Msg::ShotSaved(path) => match path {
++                Some(p) => self.say(tr("Saved"), &p.to_string_lossy()),
++                None => self.say(tr("That did not work"), tr("Screenshot")),
++            },
+             Msg::StartDetails(hibernate, picture) => {
+                 if st.can_hibernate != hibernate || st.user_picture != picture {
+                     st.can_hibernate = hibernate;
+@@ -2901,8 +2944,12 @@ impl App {
+         let before = self.st.battery;
+         let b = power::battery();
+         if b != before {
+-            if self.st.split() && b.is_some_and(|b| b.charging) && !before.is_some_and(|b| b.charging) {
+-                self.st.live.charge_until = Some(Instant::now() + Duration::from_secs(20));
++            if self.st.split() && b.is_some_and(|b| {
++                (b.plugged && !before.is_some_and(|old| old.plugged)) ||
++                (!b.plugged && (b.percent <= 20 || b.saver) && before.is_none_or(|old| old.plugged || old.percent > 20 && !old.saver))
++            }) {
++                self.st.live.charge_until = Some(Instant::now() + Duration::from_secs(7));
++                self.st.live.power = power::rate();
+             }
+             self.st.battery = b;
+             self.dirty |= topic::POWER;
+@@ -3047,7 +3094,7 @@ impl App {
+     fn watch(&mut self, panel: Option<&What>) {
+         let main = matches!(panel, Some(What::Quick(Quick::Main)));
+         let has = |t| main && self.st.cfg.quick.tiles.contains(&t);
+-        let microphones = has(Tile::Microphones);
++        let microphones = has(Tile::Microphones) || matches!(panel, Some(What::NowCard(smooth_core::now_bar::Card::Privacy)));
+         let net = net::Watch { hotspot: has(Tile::Hotspot), vpn: has(Tile::Vpn) || matches!(panel, Some(What::Quick(Quick::Vpn))) };
+         if std::mem::replace(&mut self.microphones, microphones) != microphones {
+             let _ = self.to.audio.send(audio::Cmd::WatchMicrophones(microphones));
+@@ -3059,6 +3106,9 @@ impl App {
+     /// Have ready what a panel is going to show.
+     fn prepare(&mut self, w: &What) {
+         self.watch(Some(w));
++        if matches!(w, What::NowCard(smooth_core::now_bar::Card::Brief { .. } | smooth_core::now_bar::Card::Demo(smooth_core::now_bar::Activity::Brief))) {
++            self.st.live.power = power::rate();
++        }
+         self.st.mixer = false;
+         if self.st.reads.is_none() && matches!(w, What::Clips | What::Shot | What::Home) {
+             jobs::reads(&self.link);
+@@ -3932,7 +3982,9 @@ impl App {
+         if now.reads_notifications() != self.to.notes.is_some() {
+             self.to.notes(notify::Cmd::Stop);
+             self.to.notes = now.reads_notifications().then(|| notify::start(self.link.post(Msg::Notes)));
+-            self.st.live = Default::default();
++            self.st.live.call = None;
++            self.st.live.window = None;
++            self.st.live.missed.clear();
+             self.st.notes.clear();
+             self.st.notes_denied = false;
+         }
+diff --git a/crates/shell/src/clips.rs b/crates/shell/src/clips.rs
+index 7a15ff1..8d0a620 100644
+--- a/crates/shell/src/clips.rs
++++ b/crates/shell/src/clips.rs
+@@ -184,7 +184,7 @@ impl App {
+     /// Large pictures come in one by one while somebody goes through the list.
+     pub fn thin_out(&mut self) {
+         let shot = self.st.shot.and_then(|s| Some(format!("{BIG}{}", self.st.stash.get(s.id)?.face()?)));
+-        let open = matches!(self.panel(), Some(What::Clips | What::Shot));
++        let open = matches!(self.panel(), Some(What::Clips | What::Shot | What::NowCard(smooth_core::now_bar::Card::Shot)));
+         let mut icons = self.st.icons.borrow_mut();
+         let n = icons.keys().filter(|k| k.starts_with(BIG)).count();
+         if !open && n > 0 || n > LARGE {
+@@ -406,8 +406,9 @@ impl App {
+         if self.panel() == Some(&What::Shot) {
+             self.close(false);
+         }
+-        let away = !self.motion.flight().is_zero();
+-        let until = now + Duration::from_secs(self.st.cfg.alerts.seconds as u64) + self.motion.flight();
++        let away = !self.st.split() && !self.motion.flight().is_zero();
++        let until = if self.st.split() { now + Duration::from_secs(6) }
++            else { now + Duration::from_secs(self.st.cfg.alerts.seconds as u64) + self.motion.flight() };
+         self.st.shot = Some(Shot { id, until, away });
+         self.flight = away.then(|| Flight { picture: b, at: self.pointer(), width: 230.0, fresh: true });
+         self.dirty |= topic::PILL | topic::NOTES;
+@@ -444,7 +445,7 @@ impl App {
+     pub fn shot_expires(&mut self) {
+         let now = Instant::now();
+         let Some(s) = self.st.shot.filter(|s| s.until <= now) else { return };
+-        let looking = self.panel() == Some(&What::Shot) || self.taking.is_some() || matches!(self.hover, Some((_, Slot::Bar(Island::Pill), _)));
++        let looking = matches!(self.panel(), Some(What::Shot | What::NowCard(smooth_core::now_bar::Card::Shot))) || self.taking.is_some() || matches!(self.hover, Some((_, Slot::Bar(Island::Pill), _)));
+         if looking {
+             self.st.shot = Some(Shot { until: now + LINGER, ..s });
+         } else {
+diff --git a/crates/shell/src/input.rs b/crates/shell/src/input.rs
+index f9df761..5b5c8c0 100644
+--- a/crates/shell/src/input.rs
++++ b/crates/shell/src/input.rs
+@@ -886,6 +886,7 @@ impl App {
+                         };
+                         self.act(act, at);
+                     }
++                    Button::Middle if slot == Slot::Bar(Island::Pill) && self.st.split() => self.act(Act::CycleLive, at),
+                     Button::Middle => match spot.act {
+                         Act::App(id) if slot == Slot::Bar(Island::Apps) && self.st.cfg.bar.middle_click_closes => self.act(Act::CloseApp(id), at),
+                         Act::One(_, w) if self.st.cfg.bar.middle_click_closes => self.act(Act::CloseWindow(w), at),
+@@ -1191,7 +1192,23 @@ impl App {
+         }
+         let island = self.screens[n].surface(slot).and_then(|s| if let What::Island(i) = s.what { Some(i) } else { None });
+         let keyboard = place.and_then(|p| self.screens[n].spot(slot, p)).is_some_and(|(s, _)| matches!(s.act, Act::Open(What::Menu(Menu::Keyboard))));
+-        if island == Some(Island::Desktops) || island.is_some() && !keyboard && self.st.cfg.bar.scrolling == Scrolling::Desktops {
++        let split = island == Some(Island::Pill) && self.st.split_visible(self.screens[n].m.id);
++        if split {
++            let monitor = self.screens[n].m.id;
++            let card = self.st.live_card(monitor);
++            if smooth_core::now_bar::flip_wheel(card, win::held(VK_SHIFT)) {
++                if self.st.live_stack(monitor).cards().count() > 1 {
++                    let steps = self.steps.turn(turn.delta, turn.fine, Instant::now());
++                    if steps != 0 {
++                        if self.soft || matches!(self.panel(), Some(What::NowCard(_))) { self.close(true); }
++                        self.st.flip(monitor, steps > 0);
++                        self.dirty |= topic::PILL;
++                    }
++                }
++                return;
++            }
++        }
++        if island == Some(Island::Desktops) || !split && island.is_some() && !keyboard && self.st.cfg.bar.scrolling == Scrolling::Desktops {
+             // Down is on to the next one, as in a list.
+             let steps = self.steps.turn(turn.delta, turn.fine, Instant::now());
+             return self.next_desk(-steps as isize);
+diff --git a/crates/shell/src/jobs.rs b/crates/shell/src/jobs.rs
+index a4f962d..5b3cb96 100644
+--- a/crates/shell/src/jobs.rs
++++ b/crates/shell/src/jobs.rs
+@@ -95,6 +95,7 @@ pub enum Msg {
+     Icon(String, Option<Pixels>),
+     WarmIcons((i32, bool, bool), Vec<(String, Pixels)>),
+     StartDetails(bool, Option<String>),
++    ShotSaved(Option<PathBuf>),
+     /// The id and the name of an app that is gone, or what went wrong.
+     Uninstalled(String, String, Result<(), String>),
+     Apps(Vec<os::apps::App>),
+diff --git a/crates/shell/src/now_bar.rs b/crates/shell/src/now_bar.rs
+index 8fa5889..1238390 100644
+--- a/crates/shell/src/now_bar.rs
++++ b/crates/shell/src/now_bar.rs
+@@ -2,11 +2,15 @@
+ use crate::state::{Pill, State, Toast};
+ use smooth_core::config::AtRest;
+ use smooth_core::date::minutes;
+-use smooth_core::now_bar::{brief, Card, Stack};
++use smooth_core::now_bar::{brief, Card, Stack, Demos, Packet, Phase};
+ use std::time::{Duration, Instant};
+ 
+ #[derive(Default)]
+ pub struct Live {
++    pub demos: Demos,
++    pub transfers: Vec<Transfer>,
++    pub privacy: Option<Instant>,
++    pub power: Option<(i32, Option<u32>)>,
+     pub call: Option<Toast>,
+     pub window: Option<isize>,
+     pub charge_until: Option<Instant>,
+@@ -15,6 +19,51 @@ pub struct Live {
+     pub choice_until: Option<Instant>,
+ }
+ 
++pub struct Transfer {
++    pub owner: isize,
++    pub packet: Packet,
++    pub show: Instant,
++    pub end: Option<Instant>,
++}
++
++pub fn explorer(owner: isize) -> bool {
++    use smooth_platform::{util, wins};
++    owner != 0 && util::process_path(wins::pid(util::hwnd(owner)))
++        .is_some_and(|p| p.rsplit('\\').next().is_some_and(|n| n.eq_ignore_ascii_case("rust-explorer.exe")))
++}
++
++impl Live {
++    pub fn transfer(&mut self, owner: isize, word: usize) {
++        let Some(packet) = Packet::parse(word) else { return };
++        let now = Instant::now();
++        let matches = |j: &Transfer| j.owner == owner && j.packet.id == packet.id;
++        if packet.phase == Phase::Begin {
++            if !explorer(owner) { return; }
++            self.transfers.retain(|j| !matches(j));
++            if self.transfers.len() >= 16 { self.transfers.remove(0); }
++            self.transfers.push(Transfer { owner, packet, show: now + Duration::from_secs(1), end: None });
++        } else if let Some(i) = self.transfers.iter().position(matches) {
++            let j = &mut self.transfers[i];
++            if j.end.is_some() || j.packet.moving != packet.moving { return; }
++            j.packet = packet;
++            match packet.phase {
++                Phase::Done if now >= j.show => j.end = Some(now + Duration::from_secs(2)),
++                Phase::Done | Phase::Cancel => { self.transfers.remove(i); }
++                _ => {}
++            }
++        }
++    }
++    pub fn job(&self) -> Option<&Transfer> {
++        let now = Instant::now();
++        self.transfers.iter().rev().filter(|j| j.show <= now && j.end.is_none_or(|e| e > now))
++            .min_by_key(|j| j.end.is_some())
++    }
++    pub fn deadline(&self, now: Instant) -> Option<Instant> {
++        self.transfers.iter().filter_map(|j| j.end.or(Some(j.show))).filter(|d| *d > now)
++            .chain(self.demos.next_end(now)).min()
++    }
++}
++
+ impl State {
+     pub fn split(&self) -> bool {
+         self.cfg.bar.split_chip && !self.cfg.bar.edge.upright()
+@@ -23,30 +72,31 @@ impl State {
+     pub fn live_stack(&self, monitor: isize) -> Stack {
+         let now = Instant::now();
+         let call = self.live.call.as_ref().filter(|t| t.until > now && self.tells(monitor));
+-        Stack::new(
+-            call.map(|t| t.note.id),
+-            self.timer.is_some(),
+-            self.music().is_some_and(|t| t.playing),
+-            self.live.charge_until.is_some_and(|until| until > now) && self.battery.is_some_and(|b| b.charging),
+-        ).with_catch_up(!self.live.missed.is_empty() && self.cfg.home.notifications && self.tells(monitor))
++        let brief = (self.cfg.pill.at_rest == AtRest::Greeting).then(|| brief(minutes(self.now),
++            self.weather.is_some() || self.battery.is_some() || !self.live.missed.is_empty()
++                || (self.cfg.home.calendar && self.count(self.today(), 1) > 0))).flatten();
++        Stack::build(&self.cfg.pill.now_bar, &self.live.demos, now, &[
++            call.map(|t| Card::Call(t.note.id)),
++            self.timer.is_some().then_some(Card::Timer),
++            self.live.job().map(|_| Card::Transfer),
++            self.live.privacy.map(|_| Card::Privacy),
++            self.live.charge_until.filter(|end| *end > now && self.battery.is_some()).map(|_| Card::Charge),
++            self.shot.filter(|s| s.until > now && self.tells(monitor)).map(|_| Card::Shot),
++            self.music().filter(|t| t.playing).map(|_| Card::Music),
++            (!self.live.missed.is_empty() && self.cfg.home.notifications && self.tells(monitor)).then_some(Card::CatchUp),
++            brief,
++        ])
+     }
+ 
+     pub fn live_card(&self, monitor: isize) -> Option<Card> {
+-        let stack = self.live_stack(monitor);
+         let choice = self.live.choice.filter(|_| self.live.choice_until.is_some_and(|end| end > Instant::now()));
+-        if let Some(card) = stack.selected(choice) { return Some(card); }
+-        // Leave explicit words, weather, date and minimalist modes alone.
+-        let m = minutes(self.now);
+-        if self.cfg.pill.at_rest != AtRest::Greeting || m % 10 != 0 { return None; }
+-        let day = self.today().add(i64::from(m >= 18 * 60));
+-        let events = if self.cfg.home.calendar { self.count(day, 1) } else { 0 };
+-        brief(m, self.weather.is_some(), events)
++        self.live_stack(monitor).selected(choice)
+     }
+ 
+     pub fn split_visible(&self, monitor: isize) -> bool {
+         if !self.split() { return false; }
+         match self.pill(monitor) {
+-            Pill::Idle | Pill::Media | Pill::Volume | Pill::Light | Pill::Timer => true,
++            Pill::Shot | Pill::Idle | Pill::Media | Pill::Volume | Pill::Light | Pill::Timer => true,
+             // Let system readouts and completed timers through, even during live activities.
+             Pill::Toast => self.live_stack(monitor).cards().any(|c| matches!(c, Card::Call(_))),
+             Pill::Next(..) | Pill::Agents => self.live_stack(monitor).cards().next().is_some(),
+@@ -54,9 +104,11 @@ impl State {
+         }
+     }
+ 
+-    pub fn cycle_live(&mut self, monitor: isize) {
++    pub fn cycle_live(&mut self, monitor: isize) { self.flip(monitor, false); }
++
++    pub fn flip(&mut self, monitor: isize, back: bool) {
+         let stack = self.live_stack(monitor);
+-        if let Some(next) = self.live_card(monitor).and_then(|card| stack.next(card)) {
++        if let Some(next) = self.live_card(monitor).and_then(|card| if back { stack.previous(card) } else { stack.next(card) }) {
+             self.live.choice = Some((stack, next));
+             let seconds = if next == Card::CatchUp { 45 } else { 12 };
+             self.live.choice_until = Some(Instant::now() + Duration::from_secs(seconds));
+diff --git a/crates/shell/src/state.rs b/crates/shell/src/state.rs
+index e74e49a..2e88164 100644
+--- a/crates/shell/src/state.rs
++++ b/crates/shell/src/state.rs
+@@ -345,6 +345,9 @@ pub enum Act {
+     Result(usize),
+     Session(Session),
+     CycleLive,
++    PreviewLive(smooth_core::now_bar::Activity),
++    FocusTransfer,
++    SaveShot(u64),
+     OpenHomeNotes,
+     DismissCatchUp,
+     ResetTimer,
+diff --git a/crates/shell/src/views/bar.rs b/crates/shell/src/views/bar.rs
+index 9bf9685..6db5bea 100644
+--- a/crates/shell/src/views/bar.rs
++++ b/crates/shell/src/views/bar.rs
+@@ -139,7 +139,10 @@ pub fn draw(ui: &mut Ui, i: Island) {
+     let (st, ctx) = (ui.st, ui.ctx);
+     let (sh, upright) = (ui.p.shared(), st.cfg.bar.edge.upright());
+     if let Some(whole) = whole(st, i, ctx.monitor) {
+-        let a = ui.p.area();
++        let mut a = ui.p.area();
++        if i == Island::Pill && st.split() {
++            a.cut_right(split::Clock::new(sh, st).width + 5.0);
++        }
+         let s = ui.spot(a, &whole.0, super::radius(st, &What::Island(i), (a.w, a.h)), whole.1);
+         let toast = st.toast.as_ref().filter(|_| i == Island::Pill && st.pill(ctx.monitor) == Pill::Toast);
+         s.alt = toast.and_then(|t| super::note::about(st, &t.note, t.to == To::Flash)).unwrap_or(Act::Open(What::Menu(Menu::Bar)));
+@@ -636,7 +639,11 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
+     match i {
+         Island::Pill if f.down => return brief(f, st, st.pill(ctx.monitor)),
+         Island::Pill if split::visible(st, ctx.monitor) => return split::row(f, st, ctx),
+-        Island::Pill => return pill(f, st, ctx),
++        Island::Pill => {
++            pill(f, st, ctx);
++            if st.split() { split::Clock::new(f.sh, st).draw(f, st, 0.0); }
++            return;
++        }
+         Island::Apps => return apps(f, st, ctx),
+         Island::Tray => return tray(f, st, ctx),
+         Island::Desktops => return desks(f, st),
+diff --git a/crates/shell/src/views/bar/now.rs b/crates/shell/src/views/bar/now.rs
+index 46516cc..2dc506b 100644
+--- a/crates/shell/src/views/bar/now.rs
++++ b/crates/shell/src/views/bar/now.rs
+@@ -1,10 +1,29 @@
+ //! The Split Chip's live face and the small panel anchored to the entire island.
+ use super::*;
+-use smooth_core::now_bar::Card;
++use smooth_core::now_bar::{Activity as A, Card};
++
++pub fn name(a: A) -> &'static str {
++    match a {
++        A::Calls => "WhatsApp calls", A::Timer => "Focus and timer", A::Transfer => "File transfer",
++        A::Privacy => "Mic, camera and screen sharing", A::Charge => "Charging and low battery",
++        A::Shot => tr("Screenshot"), A::Music => tr("Music"), A::CatchUp => "Catch up", A::Brief => "Now Brief",
++    }
++}
++
++fn sample(a: A) -> &'static str {
++    match a {
++        A::Calls => "WhatsApp · Incoming call", A::Timer => "Focus · 24:05", A::Transfer => "Copying · 64%",
++        A::Privacy => "Microphone · 02:36", A::Charge => "72% · +18 W · 48 min",
++        A::Shot => "Screenshot", A::Music => "Playing · Evening walk", A::CatchUp => "Catch up · 3 updates",
++        A::Brief => "Now Brief · 24°C · 2 events",
++    }
++}
+ 
+ pub fn title(card: Card) -> &'static str {
+     match card {
+         Card::Call(_) => "WhatsApp",
++        Card::Demo(a) => name(a),
++        Card::Transfer | Card::Privacy | Card::Shot => name(card.activity()),
+         Card::Music => tr("Music"),
+         Card::Timer => tr("Timer"),
+         Card::Charge => tr("Charging"),
+@@ -20,6 +39,10 @@ pub fn size(card: Card, ctx: Ctx) -> (f32, f32) {
+         Card::Music => (360.0, 116.0),
+         Card::Timer => (370.0, 110.0),
+         Card::CatchUp => (338.0, 138.0),
++        Card::Brief { .. } | Card::Demo(A::Brief) => (374.0, 244.0),
++        Card::Shot => (334.0, 196.0),
++        Card::Privacy => (368.0, 166.0),
++        Card::Charge => (338.0, 110.0),
+         _ => (338.0, 94.0),
+     };
+     (w.min(ctx.w - 24.0), h)
+@@ -33,9 +56,9 @@ fn tint(st: &State, card: Card) -> Color {
+     }
+ }
+ 
+-pub fn rim(ui: &Ui, card: Card) {
++pub fn rim(ui: &Ui, card: Card, width: f32) {
+     if matches!(card, Card::CatchUp | Card::Brief { .. }) { return; }
+-    let a = ui.p.area();
++    let a = ui.p.area().cut_left(width);
+     let px = 1.0 / ui.p.scale;
+     let color = tint(ui.st, card);
+     let r = super::super::radius(ui.st, &What::Island(Island::Pill), (a.w, a.h));
+@@ -46,24 +69,38 @@ pub fn rim(ui: &Ui, card: Card) {
+ }
+ 
+ fn brief(st: &State, evening: bool) -> String {
+-    let day = st.today().add(i64::from(evening));
+     let mut parts = vec![title(Card::Brief { evening }).to_owned()];
+-    if let Some(w) = st.weather.as_ref().filter(|_| !evening) { parts.push(degrees(st, w.temp)); }
++    if let Some(w) = &st.weather { parts.push(degrees(st, w.temp)); }
+     if st.cfg.home.calendar {
+-        let n = st.count(day, usize::MAX);
+-        if n > 0 {
+-            if evening { parts.push(smooth_core::i18n::weekday_short(day.weekday()).into()); }
+-            let count = if smooth_core::i18n::language_code() == "en" {
+-                format!("{n} {}", if n == 1 { "event" } else { "events" })
+-            } else {
+-                format!("{} {n}", tr("Calendar"))
+-            };
+-            parts.push(count);
+-        }
++        let n = upcoming(st).count();
++        if n > 0 { parts.push(format!("{n} {}", if n == 1 { "event" } else { "events" })); }
++    }
++    parts.join(" · ")
++}
++
++fn upcoming(st: &State) -> impl Iterator<Item=String> + '_ {
++    st.agenda(st.today()).into_iter().filter(|e| e.0 >= st.now || e.1 > st.now)
++        .map(|e| format!("{}   {}", st.clock(minutes(e.0)), e.2))
++}
++
++fn battery(st: &State) -> String {
++    let Some(b) = st.battery else { return "—".into() };
++    let mut parts = vec![format!("{}%", b.percent)];
++    let rate = st.live.power.filter(|(mw,_)| (*mw > 0) == b.charging && (b.charging || !b.plugged));
++    if let Some((mw,_)) = rate { parts.push(format!("{:+.1} W", mw as f32 / 1000.0)); }
++    if let Some(m) = b.minutes.filter(|_| !b.plugged).or_else(|| rate.and_then(|(_,m)| m)) {
++        parts.push(format!("~{}h {:02}m", m/60, m%60));
+     }
+     parts.join(" · ")
+ }
+ 
++fn privacy(st: &State) -> String {
++    let secs = st.live.privacy.map_or(0, |t| t.elapsed().as_secs());
++    let device = if !st.in_use.microphone.is_empty() { tr("Microphone") }
++        else if !st.in_use.camera.is_empty() { tr("Camera") } else { "Screen sharing" };
++    format!("{device} · {:02}:{:02}", secs/60, secs%60)
++}
++
+ pub fn label(st: &State, card: Card) -> String {
+     match card {
+         Card::Call(_) => {
+@@ -76,7 +113,12 @@ pub fn label(st: &State, card: Card) -> String {
+             format!("{kind} · {}", t.shown().0)
+         }).unwrap_or_default(),
+         Card::Music => st.music().map(|t| if t.title.is_empty() { t.app.clone() } else { t.title.clone() }).unwrap_or_default(),
+-        Card::Charge => st.battery.map(|b| format!("{} · {}%", tr("Charging"), b.percent)).unwrap_or_default(),
++        Card::Demo(a) => sample(a).into(),
++        Card::Transfer => st.live.job().map(|j| format!("{} · {}%", if j.end.is_some() { "Done" }
++            else if j.packet.moving { "Moving" } else { "Copying" }, j.packet.percent)).unwrap_or_default(),
++        Card::Shot => tr("Screenshot").into(),
++        Card::Privacy => privacy(st),
++        Card::Charge => battery(st),
+         Card::CatchUp => {
+             let n = st.live.missed.len();
+             if smooth_core::i18n::language_code() == "en" {
+@@ -91,6 +133,28 @@ pub fn label(st: &State, card: Card) -> String {
+ 
+ pub fn leading(ui: &Ui, card: Card, r: Rect) {
+     let glyph = match card {
++        Card::Demo(A::Transfer) | Card::Transfer => {
++            let v = if card == Card::Transfer { ui.st.live.job().map_or(0.0, |j| j.packet.percent as f32 / 100.0) } else { 0.64 };
++            ui.p.ring(r.cx(), r.cy(), 8.0, 2.5, v, ui.c.accent, ui.c.track);
++            return;
++        }
++        Card::Privacy | Card::Demo(A::Privacy) => {
++            let t = ui.st.live.privacy.map_or(0, |t| t.elapsed().as_secs());
++            ui.p.circle(r.cx(), r.cy(), if t % 2 == 0 { 8.0 } else { 6.0 }, ui.c.good.alpha(0.22));
++            ui.p.circle(r.cx(), r.cy(), 3.8, ui.c.good);
++            return;
++        }
++        Card::Shot => {
++            if let Some(b) = picture(ui.st) {
++                ui.p.image_fit(&b, r.center(24.0, 22.0), 1.0);
++                return;
++            }
++            g::CAMERA
++        }
++        Card::Demo(a) => match a {
++            A::Music => g::PLAY, A::Timer => g::RESTART, A::Shot => g::CAMERA, A::Calls => g::PHONE,
++            A::Charge => g::CHARGING[3], A::Brief => g::SUN, _ => g::BELL,
++        },
+         Card::Call(_) => g::PHONE,
+         Card::Timer => {
+             if let Some(t) = &ui.st.timer {
+@@ -110,7 +174,8 @@ pub fn leading(ui: &Ui, card: Card, r: Rect) {
+ pub(super) fn switch(f: &mut Flow, stack: smooth_core::now_bar::Stack, selected: Card, width: f32) {
+     let count = stack.cards().count();
+     f.add(width, |ui, r| {
+-        let mut x = r.cx() - (count - 1) as f32 * 3.5;
++        ui.p.icon(g::RIGHT, rect(r.right()-18.0,r.cy()-7.0,14.0,14.0), 10.0, ui.c.dim);
++        let mut x = r.cx() - 7.0 - (count - 1) as f32 * 3.5;
+         for card in stack.cards() {
+             let active = card == selected;
+             ui.p.circle(x, r.cy(), if active { 2.6 } else { 1.7 }, if active { tint(ui.st, card) } else { ui.c.dim });
+@@ -127,6 +192,13 @@ pub fn panel(ui: &mut Ui, card: Card) {
+     let (st, ctx, area) = (ui.st, ui.ctx, ui.p.area());
+     let mut a = area.inset(14.0, 10.0);
+     match card {
++        Card::Shot => screenshot(ui, a),
++        Card::Brief { .. } | Card::Demo(A::Brief) => summary(ui, a),
++        Card::Privacy => devices(ui, a),
++        Card::Demo(kind) => {
++            ui.text(name(kind), a.cut_top(30.0), 14.0, 600, ui.c.text);
++            ui.text(&format!("Preview · {}", sample(kind)), a, 13.0, 400, ui.c.dim);
++        }
+         Card::Music => super::super::home::media(ui, area),
+         Card::Timer => {
+             let mut head = a.cut_top(34.0);
+@@ -159,15 +231,66 @@ pub fn panel(ui: &mut Ui, card: Card) {
+             let detail = match card {
+                 Card::CatchUp => st.notes.iter().filter(|n| st.live.missed.contains(&(n.id, n.at)))
+                     .take(3).map(|n| n.app.as_str()).collect::<Vec<_>>().join(" · "),
+-                Card::Brief { evening } => {
+-                    let day = st.today().add(i64::from(evening));
+-                    if let Some(first) = st.cfg.home.calendar.then(|| st.agenda(day)).and_then(|v| v.into_iter().next()) {
+-                        format!("{} · {}", smooth_core::i18n::long_date(day), first.2)
+-                    } else { smooth_core::i18n::long_date(day) }
+-                }
++                Card::Charge => st.battery.map(|b| {
++                    if b.charging { "Charging · time to full" } else if b.plugged { "Plugged in" }
++                    else { "Low battery · time remaining" }
++                }).unwrap_or_default().into(),
+                 _ => tr("Battery").to_string(),
+             };
+             ui.text(&detail, a.inset(10.0, 0.0), 13.0, 400, ui.c.dim);
+         }
+     }
+ }
++
++fn picture(st: &State) -> Option<std::rc::Rc<smooth_compose::Bitmap>> {
++    let path = st.stash.get(st.shot?.id)?.face()?;
++    st.icon(&format!("{}{path}", crate::icons::BIG))
++}
++
++fn screenshot(ui: &mut Ui, mut a: Rect) {
++    let Some(item) = ui.st.shot.and_then(|s| ui.st.stash.get(s.id)) else { return };
++    let Some(path) = item.face() else { return };
++    let mut foot = a.cut_bottom(36.0);
++    a.cut_bottom(10.0);
++    if let Some(b) = picture(ui.st) { ui.p.image_fit(&b, a, 1.0); }
++    let w = foot.w / 3.0;
++    for (title, act) in [(tr("Open"), Act::Url(path.into())), (tr("Save"), Act::SaveShot(item.id)),
++        (if item.pinned { tr("Unpin") } else { tr("Pin") }, Act::StashPin(item.id))] {
++        ui.button(foot.cut_left(w).inset(3.0,0.0), None, title, Kind::Normal, act);
++    }
++}
++
++fn devices(ui: &mut Ui, mut a: Rect) {
++    let st = ui.st;
++    let devices = &st.in_use;
++    ui.text(&privacy(st), a.cut_top(28.0), 14.0, 600, ui.c.text);
++    if !devices.microphone.is_empty() {
++        let muted = st.sound.quiet.unwrap_or(false);
++        ui.button(a.cut_bottom(34.0), Some(if muted { g::MIC_OFF } else { g::MIC }),
++            if muted { "Unmute mic" } else { "Mute mic" }, Kind::Normal, Act::Quiet(!muted));
++    }
++    for (name, ids) in [(tr("Microphone"), &devices.microphone), (tr("Camera"), &devices.camera), ("Screen", &devices.sharing)] {
++        if !ids.is_empty() {
++            let apps = ids.iter().map(|id| st.app_name(id)).collect::<Vec<_>>().join(", ");
++            ui.text(&format!("{name} · {apps}"), a.cut_top(26.0), 13.0, 400, ui.c.dim);
++        }
++    }
++}
++
++fn summary(ui: &mut Ui, mut a: Rect) {
++    let st = ui.st;
++    let mut head = a.cut_top(34.0);
++    ui.icon_button(head.cut_right(32.0), g::CLOSE, tr("Close"), Act::Close);
++    ui.text("Now Brief", head, 16.0, 600, ui.c.text);
++    ui.button(a.cut_bottom(36.0), None, "Open Home", Kind::Primary, Act::Open(What::Home));
++    let weather = st.weather.as_ref().map(|w| format!("{} · {}", degrees(st, w.temp), super::super::widgets::sky_name(w.sky)));
++    let mut line = |label: &str| ui.text(label, a.cut_top(25.0), 13.0, 400, ui.c.text);
++    line(&format!("{}   {}", tr("Weather"), weather.as_deref().unwrap_or("—")));
++    if st.cfg.home.calendar {
++        let mut items = upcoming(st).take(2).peekable();
++        if items.peek().is_none() { line("No more events today"); }
++        for event in items { line(&event); }
++    }
++    if st.battery.is_some() { line(&format!("{}   {}", tr("Battery"), battery(st))); }
++    if st.cfg.home.notifications { line(&format!("Catch up   {}", st.live.missed.len())); }
++}
+diff --git a/crates/shell/src/views/bar/split.rs b/crates/shell/src/views/bar/split.rs
+index 4bccd6d..3cc74a2 100644
+--- a/crates/shell/src/views/bar/split.rs
++++ b/crates/shell/src/views/bar/split.rs
+@@ -7,8 +7,7 @@ pub(super) fn visible(st: &State, monitor: isize) -> bool {
+ }
+ 
+ pub(super) fn row(f: &mut Flow, st: &State, ctx: Ctx) {
+-    let (day, c) = (st.today(), f.c);
+-    let time = st.clock(minutes(st.now));
++    let c = f.c;
+     let mode = st.cfg.pill.at_rest;
+     let readout = match st.pill(ctx.monitor) {
+         Pill::Volume => Some((volume_glyph(st), if st.sound.muted { 0.0 } else { st.sound.volume })),
+@@ -20,8 +19,7 @@ pub(super) fn row(f: &mut Flow, st: &State, ctx: Ctx) {
+     let track = st.music().filter(|_| live == Some(Card::Music));
+     let weather = st.weather.as_ref().filter(|_| live.is_none() && mode == AtRest::Weather);
+     // The status island toggle and the explicit pill choice are independent.
+-    let date_left = live.is_none() && mode == AtRest::Date;
+-    let date = if date_left && readout.is_none() { None } else { Some(format!("{} {}", smooth_core::i18n::weekday_short(day.weekday()), day.d)) };
++    let clock = Clock::new(f.sh, st);
+     let label = match (live, weather, mode) {
+         (Some(card), _, _) => now::label(st, card),
+         (_, Some(w), _) => format!("{}  {}", degrees(st, w.temp), super::super::widgets::sky_name(w.sky)),
+@@ -34,11 +32,9 @@ pub(super) fn row(f: &mut Flow, st: &State, ctx: Ctx) {
+         _ => resting(st),
+     };
+     let measure = |s: &str, size, weight| f.sh.measure(s, size, weight, None).0.ceil() + 1.0;
+-    // DirectWrite uses tabular figures. Reserve both hour digits for the entire day.
+-    let time_w = measure(&time, 13.0, 600).max(measure(&st.clock(12 * 60), 13.0, 600));
+-    let chip_w = time_w + date.as_ref().map_or(0.0, |d| 14.0 + measure(d, 12.5, 400)) + 20.0;
++    let chip_w = clock.width;
+     let count = stack.cards().count();
+-    let dots = if count > 1 && live.is_some() { 14.0 + count as f32 * 7.0 } else { 0.0 };
++    let dots = if count > 1 && live.is_some() { 26.0 + count as f32 * 7.0 } else { 0.0 };
+     let wave = if track.is_some() { 30.0 } else { 0.0 };
+     let inset = if track.is_some() { 40.0 } else if weather.is_some() || live.is_some() { 34.0 } else { 25.0 };
+     let max = (ctx.w * 0.48 - chip_w - dots - 5.0).clamp(96.0, 242.0);
+@@ -50,6 +46,9 @@ pub(super) fn row(f: &mut Flow, st: &State, ctx: Ctx) {
+     };
+     if width > 0.0 {
+         f.add(width, |ui, r| {
++            if track.is_some() && st.cfg.pill.now_bar.glow && st.pal.edge.is_none() {
++                if let Some(tint) = st.cover.as_ref().and_then(|c| c.2) { ui.p.album_glow(r, tint); }
++            }
+             let mut text = r;
+             let detail = if let Some((glyph, value)) = readout {
+                 let level = percent(value);
+@@ -89,7 +88,8 @@ pub(super) fn row(f: &mut Flow, st: &State, ctx: Ctx) {
+                 }
+                 None => (What::Home, tr("Home")),
+             };
+-            let s = ui.spot(r, title, 16.0, Act::Toggle(target));
++            let act = if live == Some(Card::Transfer) { Act::FocusTransfer } else { Act::Toggle(target) };
++            let s = ui.spot(r, title, 16.0, act);
+             s.alt = Act::Open(What::Menu(Menu::Bar));
+             s.detail = detail;
+             s.media_preview = track.is_some() && readout.is_none();
+@@ -97,25 +97,48 @@ pub(super) fn row(f: &mut Flow, st: &State, ctx: Ctx) {
+     }
+     if let Some(card) = live {
+         if dots > 0.0 { now::switch(f, stack, card, dots); }
+-        if let Some(ui) = &f.ui { now::rim(ui, card); }
++        if let Some(ui) = &f.ui { now::rim(ui, card, width + dots); }
+     }
+     // Nothing leaves just the clock, with the same padding on both sides.
+     let pad = if width == 0.0 { 5.0 } else { 0.0 };
+-    f.add(pad + chip_w + 5.0, |ui, r| {
+-        let chip = rect(r.x + pad, r.y + 5.0, chip_w, r.h - 10.0);
+-        let radius = chip.h / 2.0;
+-        ui.p.fill(chip, radius, Color::WHITE.alpha(if c.dark { 0.11 } else { 0.48 }));
+-        ui.p.stroke(chip, radius, 1.0, c.text.alpha(if c.dark { 0.20 } else { 0.14 }));
+-        let mut row = chip.inset(10.0, 0.0);
+-        ui.right(&time, row.cut_left(time_w), 13.0, 600, c.text);
+-        if let Some(date) = date {
++    clock.draw(f, st, pad);
++}
++
++/// Legacy transients (for example a keyboard change or a message) keep their
++/// own controls on the left. Reserve the same right-hand target in every case.
++pub(super) struct Clock {
++    time: String,
++    date: String,
++    time_w: f32,
++    pub width: f32,
++}
++impl Clock {
++    pub fn new(sh: &Shared, st: &State) -> Self {
++        let day = st.today();
++        let time = st.clock(minutes(st.now));
++        let date = format!("{} {}", smooth_core::i18n::weekday_short(day.weekday()), day.d);
++        let measure = |s: &str, size, weight| sh.measure(s, size, weight, None).0.ceil() + 1.0;
++        let time_w = measure(&time, 13.0, 600).max(measure(&st.clock(12 * 60), 13.0, 600));
++        let width = time_w + 34.0 + measure(&date, 12.5, 400);
++        Self { time, date, time_w, width }
++    }
++
++    pub fn draw(self, f: &mut Flow, st: &State, pad: f32) {
++        let c = f.c;
++        f.add(pad + self.width + 5.0, |ui, r| {
++            let chip = rect(r.x + pad, r.cy() - (H - 10.0) / 2.0, self.width, H - 10.0);
++            let radius = chip.h / 2.0;
++            ui.p.fill(chip, radius, Color::WHITE.alpha(if c.dark { 0.11 } else { 0.48 }));
++            ui.p.stroke(chip, radius, 1.0 / ui.p.scale, c.text.alpha(if c.dark { 0.20 } else { 0.14 }));
++            let mut row = chip.inset(10.0, 0.0);
++            ui.right(&self.time, row.cut_left(self.time_w), 13.0, 600, c.text);
+             ui.center("·", row.cut_left(14.0), 14.0, 600, c.dim);
+-            ui.text(&date, row, 12.5, 400, c.dim);
+-        }
+-        let s = ui.spot(r, tr("Date and time"), radius, Act::Toggle(What::Home));
+-        s.alt = Act::Open(What::Menu(Menu::Bar));
+-        s.detail = if date_left && readout.is_none() { time } else { format!("{}, {time}", smooth_core::i18n::long_date(day)) };
+-    });
++            ui.text(&self.date, row, 12.5, 400, c.dim);
++            let s = ui.spot(r, tr("Date and time"), radius, Act::Toggle(What::Home));
++            s.alt = Act::Open(What::Menu(Menu::Bar));
++            s.detail = format!("{}, {}", smooth_core::i18n::long_date(st.today()), self.time);
++        });
++    }
+ }
+ 
+ #[cfg(test)]
+@@ -123,6 +146,24 @@ mod tests {
+     use super::*;
+     use crate::ui::tests::{screen, state, Easel};
+ 
++    #[test]
++    fn demos_stack_without_exposing_real_actions() {
++        use smooth_core::now_bar::Activity;
++        let mut st = state();
++        st.cfg.bar.split_chip = true;
++        let ctx = screen(1080.0);
++        let easel = Easel::new();
++        for kind in [Activity::Privacy, Activity::Shot, Activity::Music] {
++            st.live.demos.trigger(kind, std::time::Instant::now());
++        }
++        let row = easel.draw(&st, ctx, (480.0, H), |ui| super::super::draw(ui, Island::Pill));
++        assert!(matches!(row.spots[1].act, Act::CycleLive));
++        assert!(matches!(row.spots.last().unwrap().act, Act::Toggle(What::Home)));
++        let card = Card::Demo(Activity::Privacy);
++        let panel = easel.draw(&st, ctx, now::size(card, ctx), |ui| now::panel(ui, card));
++        assert!(panel.spots.is_empty());
++    }
++
+     #[test]
+     fn catch_up_preview_has_explicit_actions_and_clock_still_opens_home() {
+         let mut st = state();
+@@ -176,7 +217,7 @@ mod tests {
+     }
+ 
+     #[test]
+-    fn rest_modes_keep_the_clock_without_repeating_the_date() {
++    fn rest_modes_always_keep_time_and_date_on_the_right() {
+         let mut st = state();
+         st.cfg.bar.split_chip = true;
+         let easel = Easel::new();
+@@ -198,7 +239,7 @@ mod tests {
+             assert!(!clock.media_preview);
+             assert!(matches!(clock.act, Act::Toggle(What::Home)));
+             if mode == AtRest::Date {
+-                assert_eq!(clock.detail, st.clock(minutes(st.now)));
++                assert!(clock.detail.contains(&smooth_core::i18n::long_date(st.today())));
+                 assert_eq!(spots[0].detail, resting(&st));
+             } else if mode == AtRest::Weather {
+                 assert_ne!(clock.detail, st.clock(minutes(st.now)));
+diff --git a/crates/shell/src/views/mod.rs b/crates/shell/src/views/mod.rs
+index 84b1799..66ff1f9 100644
+--- a/crates/shell/src/views/mod.rs
++++ b/crates/shell/src/views/mod.rs
+@@ -114,7 +114,7 @@ pub fn topics(w: &What) -> u32 {
+         What::Widget(_) => VIEW,
+         What::PowerPill => VIEW | POWER_FRAME,
+         What::PowerHint => VIEW,
+-        What::NowCard(_) => MEDIA | SOUND | ICONS | VIEW | NOTES | TIMER | POWER | AGENDA | CLOCK | WEATHER | PILL,
++        What::NowCard(_) => PRIVACY | MEDIA | SOUND | ICONS | VIEW | NOTES | TIMER | POWER | AGENDA | CLOCK | WEATHER | PILL,
+         What::Home => MEDIA | SOUND | TIMER | NOTES | ICONS | AGENDA | CLOCK | LISTS | EDIT | VIEW | UPDATE,
+         What::Player | What::MediaPreview => MEDIA | SOUND | ICONS | VIEW,
+         What::Start | What::StartFolder(_) => SEARCH | ICONS | APPS | EDIT | VIEW,
+diff --git a/crates/shell/src/views/settings.rs b/crates/shell/src/views/settings.rs
+index 300ebda..142cae9 100644
+--- a/crates/shell/src/views/settings.rs
++++ b/crates/shell/src/views/settings.rs
+@@ -401,6 +401,7 @@ fn keys_of(p: Page) -> &'static [&'static str] {
+             "status.devices",
+             "status.keyboard",
+             "status.keyboard_pill",
++            "pill.now_bar",
+             "pill.at_rest",
+             "pill.brightness",
+             "pill.changes",
+@@ -881,6 +882,36 @@ fn islands(l: &mut List) {
+         l.toggle(tr("Name it in the pill"), tr("For a moment, when the language changes"), cfg.status.keyboard_pill, |c| c.status.keyboard_pill ^= true);
+     }
+     pill(l);
++    now_bar(l);
++}
++
++fn now_bar(l: &mut List) {
++    let st = l.ui.st;
++    let cfg = &st.cfg.pill.now_bar;
++    l.section("Now Bar");
++    if !st.split() {
++        l.button("Live activities", "Use Split Chip on a horizontal bar", tr("Split Chip"),
++            Act::Set(Rc::new(|c| c.bar.split_chip = true)));
++        return;
++    }
++    l.toggle("Album art glow", "A soft tint behind the playing track", cfg.glow, |c| c.pill.now_bar.glow ^= true);
++    let order = cfg.priority();
++    for (i, activity) in order.into_iter().enumerate() {
++        let name = super::bar::now::name(activity);
++        let Some(mut q) = l.row(name, "", 230.0) else { continue };
++        l.ui.toggle(q.cut_right(56.0), 0.0, 12.0, !cfg.hidden.contains(&activity), name,
++            Act::Set(Rc::new(move |c| c.pill.now_bar.toggle(activity))));
++        l.ui.button(q.cut_right(88.0).center(84.0, 32.0), None, "Preview", Kind::Normal, Act::PreviewLive(activity));
++        for (other, gl, label) in [(i+1, g::DOWN, "Move down"), (i.wrapping_sub(1), g::UP, "Move up")] {
++            let button = q.cut_right(36.0).center(32.0,32.0);
++            if other < order.len() {
++                l.ui.icon_button(button, gl, &format!("{label} · {name}"), Act::Set(Rc::new(move |c| c.pill.now_bar.swap(i,other))));
++            }
++        }
++    }
++    let evening = minutes(st.now) >= 18*60;
++    l.button("Now Brief", "Today’s weather, schedule, battery and updates", tr("Open"),
++        Act::Open(What::NowCard(smooth_core::now_bar::Card::Brief { evening })));
+ }
+ 
+ fn pill(l: &mut List) {
+diff --git a/crates/shell/src/win.rs b/crates/shell/src/win.rs
+index a632eec..95c4839 100644
+--- a/crates/shell/src/win.rs
++++ b/crates/shell/src/win.rs
+@@ -85,6 +85,7 @@ pub enum Ev {
+     Brightness(u8),
+     Explorer,
+     /// Explorer reported that appbar positions changed (`ABN_POSCHANGED`).
++    Transfer(isize, usize),
+     Strip,
+     /// The session ends; keep what must be kept.
+     Ending,
+@@ -395,6 +396,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
+             }
+             // ABN_POSCHANGED (1): Explorer recalculated the work area; check our strip.
+             // ABN_FULLSCREENAPP (2) and friends: look at the windows again.
++            0x8360 => push(Ev::Transfer(l.0, w.0)),
+             STRIP if w.0 == 1 => push(Ev::Strip),
+             STRIP => push(Ev::Shell(4, 0)),
+             _ if m == shell && shell != 0 => push(Ev::Shell(w.0 as u32, l.0)),

@@ -122,7 +122,8 @@ pub(crate) fn tracked_fileop(h: *mut c_void, op: Op, from: &[PathBuf], to: &Path
             Ok(fo)
         };
         match run() {
-            Ok(fo) => super::copy_sink::run(fo, to, tracker),
+            Ok(fo) if matches!(op, Op::Erase) => perform(fo),
+            Ok(fo) => super::copy_sink::run(fo, to, tracker, h as isize, matches!(op, Op::Move)),
             Err(e) => failed(e),
         }
     }
@@ -143,7 +144,7 @@ pub fn move_as(h: *mut c_void, from: &Path, to: &Path) -> Outcome {
             Ok(fo)
         };
         match run() {
-            Ok(fo) => perform(fo),
+            Ok(fo) => super::copy_sink::run(fo, to.parent().unwrap(), None, h as isize, true),
             Err(e) => Outcome::Failed(error_text(&e)),
         }
     }
@@ -167,7 +168,7 @@ pub(crate) fn tracked_copy_as(h: *mut c_void, from: &Path, to: &Path, tracker: O
             Ok(fo)
         };
         match run() {
-            Ok(fo) => super::copy_sink::run(fo, to.parent().unwrap(), tracker),
+            Ok(fo) => super::copy_sink::run(fo, to.parent().unwrap(), tracker, h as isize, false),
             Err(e) => Outcome::Failed(error_text(&e)),
         }
     }
