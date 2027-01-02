@@ -19,7 +19,7 @@ pub(crate) struct ShellStartup {
 impl ShellStartup {
     pub(super) fn install(&mut self, name: &str, installed: bool, normal: fn() -> Result<(), String>) -> Result<(), String> {
         match shell_step(name, installed, self.smooth.is_some(), use_smooth) {
-            ShellStep::Bar => self.smooth = Some(prepare_smooth()?),
+            ShellStep::Bar => self.smooth = Some(prepare_smooth(true)?),
             // rs-shell starts the active bar itself. Keep Windows Explorer in charge
             // until both the replacement desktop and the rest of the batch are ready.
             ShellStep::Desktop => {

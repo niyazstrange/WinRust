@@ -80,7 +80,7 @@ pub(crate) fn configure_search_toml(text: &str, ntfs_installed: bool) -> String 
 }
 
 /// An existing file, even an empty one, belongs to the user. Only seed a missing profile.
-pub(crate) fn smooth_defaults(existing: Option<&str>, ntfs_installed: bool) -> String {
+pub(crate) fn smooth_defaults(existing: Option<&str>, ntfs_installed: bool, first_install: bool) -> String {
     if let Some(text) = existing { return text.to_owned(); }
     let mut next = configure_search_toml(&disable_updates_toml(""), ntfs_installed);
     for (section, key, value) in [
@@ -99,6 +99,10 @@ pub(crate) fn smooth_defaults(existing: Option<&str>, ntfs_installed: bool) -> S
         } else {
             filled
         };
+    }
+    if first_install {
+        next = set_key(&next, "general", "show_welcome", "true", true);
+        next = set_key(&next, "bar", "split_chip", "true", true);
     }
     next
 }
@@ -129,33 +133,48 @@ mod tests {
     use super::*;
 
     #[test]
+    fn only_new_profiles_opt_into_the_guide() {
+        for ntfs in [false, true] {
+            let repaired = smooth_defaults(None, ntfs, false);
+            assert!(!repaired.contains("show_welcome") && !repaired.contains("split_chip"));
+            assert!(has_general_updates_false(&repaired));
+            let seeded = smooth_defaults(None, ntfs, true);
+            assert!(seeded.contains("[general]\nupdates = false\nsize = \"normal\"\nshow_welcome = true"));
+            assert!(seeded.contains("split_chip = true"));
+            for saved in ["", "[general]\nwelcomed = false", "[general]\nshow_welcome = false", &seeded] {
+                assert_eq!(smooth_defaults(Some(saved), ntfs, true), saved);
+            }
+        }
+    }
+
+    #[test]
     fn fresh_adaptive_glass_preset() {
-        let got = smooth_defaults(None, true);
+        let got = smooth_defaults(None, true, true);
         assert!(got.contains("[general]\nupdates = false\nsize = \"normal\""));
         assert!(got.contains("[look]\ntheme = \"auto\"\nglass = \"live\"\ntint = 0.68\nlight_tint = 0.24"));
         assert!(got.contains("[bar]\nicon_size = 26.0\nmagnify = true\nlabels = false"));
         assert!(got.contains("[search]\nfiles = true"));
-        assert_eq!(smooth_defaults(Some(&got), true), got);
+        assert_eq!(smooth_defaults(Some(&got), true, false), got);
     }
 
     #[test]
     fn upgrade_keeps_user_updates_search_and_visuals_verbatim() {
         let old = "[general]\r\nsize = 'small'\r\nupdates = true\r\n[search]\r\nfiles = false\r\n[bar]\r\nicon_size = 22.0\r\nsplit_chip = false";
         for ntfs in [true, false] {
-            assert_eq!(smooth_defaults(Some(old), ntfs), old);
+            assert_eq!(smooth_defaults(Some(old), ntfs, false), old);
         }
     }
 
     #[test]
     fn upgrade_never_inserts_missing_sections() {
         for old in ["", "# saved", "[look]\ntheme = 'dark'\nlight_tint = 0.52\n", "[general]\nupdates = false\n"] {
-            assert_eq!(smooth_defaults(Some(old), true), old);
+            assert_eq!(smooth_defaults(Some(old), true, false), old);
         }
     }
 
     #[test]
     fn fresh_without_ntfs_leaves_search_to_smooth() {
-        let got = smooth_defaults(None, false);
+        let got = smooth_defaults(None, false, true);
         assert!(has_general_updates_false(&got));
         assert!(!got.contains("[search]"));
     }
@@ -164,7 +183,7 @@ mod tests {
     fn upgrades_keep_explicit_backdrop_and_power_choices() {
         for glass in ["solid", "wallpaper", "live"] {
             let old = format!("[look]\nglass = '{glass}'\nsaving = 'always'\ntint = 0.42\n");
-            assert_eq!(smooth_defaults(Some(&old), true), old);
+            assert_eq!(smooth_defaults(Some(&old), true, false), old);
         }
     }
 
