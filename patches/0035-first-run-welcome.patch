@@ -1,0 +1,671 @@
+diff --git a/crates/core/src/config.rs b/crates/core/src/config.rs
+index a53b221..c8abb89 100644
+--- a/crates/core/src/config.rs
++++ b/crates/core/src/config.rs
+@@ -435,6 +435,7 @@ pub struct General {
+     /// Another one, whose days stand below those of the month.
+     pub second_calendar: Calendar,
+     pub welcomed: bool,
++    pub show_welcome: bool,
+     /// Ask GitHub for new versions.
+     pub updates: bool,
+ }
+@@ -1116,7 +1117,8 @@ impl Default for General {
+             calendar: Calendar::Gregorian,
+             second_calendar: Calendar::Off,
+             welcomed: false,
+-            updates: true,
++            show_welcome: false,
++            updates: false,
+         }
+     }
+ }
+diff --git a/crates/core/src/guide.rs b/crates/core/src/guide.rs
+new file mode 100644
+index 0000000..b300463
+--- /dev/null
++++ b/crates/core/src/guide.rs
+@@ -0,0 +1,76 @@
++//! The installer is the only source of an automatic Welcome request.
++use crate::config::{AtRest, Config, General, Glass, Symbol};
++
++pub fn pending(g: &General) -> bool { g.show_welcome && !g.welcomed }
++
++pub fn dismiss(g: &mut General) {
++    g.show_welcome = false;
++    g.welcomed = true;
++}
++
++pub fn next(step: u8) -> Option<u8> {
++    match step { 0 => Some(1), 1 => Some(2), _ => None }
++}
++
++pub fn rest(c: &mut Config, mode: AtRest) {
++    c.bar.split_chip = true;
++    c.pill.at_rest = mode;
++    if mode == AtRest::Weather { c.status.show(Symbol::Weather, true); }
++}
++
++#[derive(Debug, PartialEq, Eq)]
++pub enum Blur { Transparency, Energy, Fallback, Live }
++
++pub fn blur(transparent: bool, saver: bool, actual: Glass) -> Blur {
++    if !transparent { Blur::Transparency }
++    else if saver && actual != Glass::Live { Blur::Energy }
++    else if actual == Glass::Live { Blur::Live }
++    else { Blur::Fallback }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn legacy_profiles_never_request_the_guide() {
++        for old in ["", "[general]\nwelcomed = false", "[general]\nwelcomed = true"] {
++            assert!(!pending(&Config::parse(old).general));
++        }
++    }
++
++    #[test]
++    fn closing_any_page_consumes_only_the_installer_request() {
++        for step in 0..3 {
++            let mut c = Config::parse("[general]\nupdates = false\nshow_welcome = true\n[look]\ntheme = 'dark'");
++            assert!(pending(&c.general));
++            assert_eq!(next(step), (step < 2).then_some(step + 1));
++            let before = c.look.clone();
++            dismiss(&mut c.general);
++            let saved = Config::parse(&c.text().unwrap());
++            assert!(!pending(&saved.general));
++            assert!(!saved.general.show_welcome && !saved.general.updates);
++            assert_eq!(saved.look, before);
++        }
++    }
++
++    #[test]
++    fn choose_weather_and_minimal_without_resetting_the_bar() {
++        let mut c = Config::default();
++        c.status.show(Symbol::Weather, false);
++        rest(&mut c, AtRest::Weather);
++        assert!(c.bar.split_chip && c.status.shows(Symbol::Weather));
++        rest(&mut c, AtRest::Dot);
++        assert_eq!(c.pill.at_rest, AtRest::Dot);
++        assert!(c.status.shows(Symbol::Weather));
++    }
++
++    #[test]
++    fn report_real_fallbacks_even_when_windows_allows_transparency() {
++        assert_eq!(blur(false, true, Glass::Solid), Blur::Transparency);
++        assert_eq!(blur(true, true, Glass::Wallpaper), Blur::Energy);
++        assert_eq!(blur(true, false, Glass::Solid), Blur::Fallback);
++        assert_eq!(blur(true, false, Glass::Wallpaper), Blur::Fallback);
++        assert_eq!(blur(true, false, Glass::Live), Blur::Live);
++    }
++}
+diff --git a/crates/core/src/lib.rs b/crates/core/src/lib.rs
+index ab5564d..7742793 100644
+--- a/crates/core/src/lib.rs
++++ b/crates/core/src/lib.rs
+@@ -45,6 +45,7 @@ pub mod toast;
+ pub mod tray_menu;
+ pub mod usage;
+ pub mod wheel;
++pub mod guide;
+ 
+ pub use smooth_shapes::{color, geom, rect, Rect};
+ 
+diff --git a/crates/platform/src/util.rs b/crates/platform/src/util.rs
+index 2c4205d..bc5eb26 100644
+--- a/crates/platform/src/util.rs
++++ b/crates/platform/src/util.rs
+@@ -280,13 +280,23 @@ pub fn task_manager() -> Option<String> {
+ pub fn all_dark() -> bool {
+     ["SystemUsesLightTheme", "AppsUseLightTheme"].iter().all(|v| reg_u32(HKEY_CURRENT_USER, PERSONALIZE, v) == Some(0))
+ }
++fn notify_personalization() {
++    unsafe { SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, WPARAM(0), LPARAM(w!("ImmersiveColorSet").as_ptr() as isize), SMTO_ABORTIFHUNG, 1000, None) };
++}
++
++pub fn enable_transparency() {
++    if reg_set_u32(HKEY_CURRENT_USER, PERSONALIZE, "EnableTransparency", 1).is_ok() {
++        notify_personalization();
++    }
++}
++
+ /// Make Windows and the apps dark or light, and tell them. That waits for each of them, so it needs a thread.
+ pub fn set_all_dark(dark: bool) {
+     if theme_pair() == (dark, dark) { return; }
+     for v in ["SystemUsesLightTheme", "AppsUseLightTheme"] {
+         let _ = reg_set_u32(HKEY_CURRENT_USER, PERSONALIZE, v, !dark as u32);
+     }
+-    unsafe { SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, WPARAM(0), LPARAM(w!("ImmersiveColorSet").as_ptr() as isize), SMTO_ABORTIFHUNG, 1000, None) };
++    notify_personalization();
+ }
+ 
+ /// The colours of the contrast theme, while one is on.
+diff --git a/crates/shell/src/acts.rs b/crates/shell/src/acts.rs
+index 4bd2fb3..b28b2d7 100644
+--- a/crates/shell/src/acts.rs
++++ b/crates/shell/src/acts.rs
+@@ -749,6 +749,9 @@ impl App {
+                     self.say(tr("Copied"), &t);
+                 }
+             }
++            Act::EnableTransparency => util::thread("transparency", util::enable_transparency),
++            // Keep this sheet open so Windows power notifications can update it.
++            Act::PowerSettings => util::thread("power-settings", || { util::open("ms-settings:powersleep"); }),
+             Act::Town(t) => self.choose_town(t),
+             Act::RetryWeather => self.later(Tick::Weather, 0),
+             Act::Here => {
+diff --git a/crates/shell/src/app.rs b/crates/shell/src/app.rs
+index ffa1967..01f4007 100644
+--- a/crates/shell/src/app.rs
++++ b/crates/shell/src/app.rs
+@@ -131,8 +131,8 @@ pub enum Tick {
+     Agents,
+     /// Has somebody else changed the settings file?
+     Reread,
+-    /// Is there a new version?
+-    Update,
++    /// A single delayed request from the installer.
++    Welcome,
+     /// What an update has left behind can go.
+     Clean,
+     Save,
+@@ -167,8 +167,6 @@ const GIVE_BACK: u32 = 3;
+ const CODE: Duration = Duration::from_secs(45);
+ /// How long the pill of an upright bar lies there for what has just begun.
+ const TOLD: Duration = Duration::from_millis(3500);
+-/// How often to look for a new version, in milliseconds.
+-const LOOK: u64 = 6 * 60 * 60_000;
+ 
+ const CONFIG: &str = "config.toml";
+ const TODOS: &str = "todos.json";
+@@ -624,8 +622,8 @@ impl App {
+         a.look_at_keyboard();
+         a.look_for_drives();
+         a.arrived();
+-        if !a.st.cfg.general.welcomed && !run.hands_off {
+-            a.open(What::Welcome(0), None, None);
++        if smooth_core::guide::pending(&a.st.cfg.general) && !run.hands_off && !run.trial {
++            a.after(Tick::Welcome, 4000);
+         }
+         Ok(a)
+     }
+@@ -1222,12 +1220,12 @@ impl App {
+                     self.after(Tick::Agents, self.pause());
+                 }
+             }
+-            Tick::Update => {
+-                if self.st.cfg.general.updates {
+-                    if !self.st.update.busy() {
+-                        crate::update::look(&self.link);
+-                    }
+-                    self.after(Tick::Update, LOOK);
++            Tick::Welcome => {
++                // Never interrupt a panel, a capture or a fullscreen app. A busy
++                // startup keeps the request pending until the next normal launch.
++                if smooth_core::guide::pending(&self.st.cfg.general) && self.panel().is_none()
++                    && self.shown.menu.is_none() && self.visible && !self.game && !self.snipping {
++                    self.open(What::Welcome(0), None, None);
+                 }
+             }
+             Tick::Clean if self.st.update.busy() => {}
+@@ -1402,6 +1400,7 @@ impl App {
+                 }
+             }
+             Ev::Saver(bit, on) => {
++                self.dirty |= topic::POWER;
+                 let was = self.st.saving();
+                 self.st.saver = self.st.saver & !bit | if on { bit } else { 0 };
+                 if self.st.saving() != was {
+@@ -2233,7 +2232,10 @@ impl App {
+             Msg::Loaded(Some(new)) => {
+                 // Which programs start is not for a file to say that may come from somebody else.
+                 self.set(|c| {
+-                    let general = smooth_core::config::General { welcomed: c.general.welcomed, ..new.general.clone() };
++                    let general = smooth_core::config::General {
++                        welcomed: c.general.welcomed, show_welcome: c.general.show_welcome,
++                        updates: c.general.updates, ..new.general.clone()
++                    };
+                     *c = Config { general, tools: std::mem::take(&mut c.tools), ..*new };
+                 });
+                 self.say(tr("The settings are loaded"), "");
+@@ -2995,6 +2997,13 @@ impl App {
+         self.screens.iter().find(|s| s.m.id == id)
+     }
+ 
++    fn clear_guide_town(&mut self) {
++        self.cancel(Tick::Towns);
++        jobs::TOWNS.next();
++        self.st.drafts.remove(&Field::Town);
++        self.st.towns = Vec::new();
++    }
++
+     /// Open a panel. `from`: what it belongs to; found out when not given.
+     pub fn open(&mut self, what: What, monitor: Option<isize>, from: Option<Rect>) {
+         if matches!(self.grab, crate::input::Grab::Start { .. }) {
+@@ -3034,6 +3043,13 @@ impl App {
+             let button = bar.page.out.spots.iter().find(|b| matches!(&b.act, Act::Toggle(w) if w == target));
+             Some(button.map_or(bar.rect, |b| b.r.offset(bar.rect.x, bar.rect.y)))
+         });
++        if matches!(what, What::Welcome(_)) {
++            self.cancel(Tick::Welcome);
++            self.st.welcome_host = self.screen(monitor).is_some_and(|s| s.host_brush.is_some());
++        }
++        if self.panel() == Some(&What::Welcome(1)) && what != What::Welcome(1) {
++            self.clear_guide_town();
++        }
+         let fresh = self.panel() != Some(&what);
+         let was = std::mem::take(&mut self.soft);
+         self.shown.panel = Some(Panel { what: what.clone(), monitor, from: from.unwrap_or(rect(0.0, 0.0, 0.0, 0.0)) });
+@@ -3211,8 +3227,12 @@ impl App {
+         self.st.start_folder = None;
+         self.forget_password();
+         self.st.only = None;
+-        if matches!(p.what, What::Welcome(_)) && !self.st.cfg.general.welcomed {
+-            self.set(|c| c.general.welcomed = true);
++        if matches!(p.what, What::Welcome(_)) {
++            if p.what == What::Welcome(1) { self.clear_guide_town(); }
++            if self.st.cfg.general.show_welcome {
++                self.set(|c| smooth_core::guide::dismiss(&mut c.general));
++            }
++            self.save();
+         }
+         self.watch(None);
+         self.show_focus(None);
+@@ -3765,9 +3785,7 @@ impl App {
+             crate::install::refresh();
+             let _ = store::save(&crate::update::memory_file(), &self.memory);
+         }
+-        // Whoever has just updated may ask at once what is new. Otherwise there is no hurry, and maybe no network yet.
+-        self.after(Tick::Update, if news == Some(News::Updated) { 1000 } else { 40_000 });
+-        // By then the old copy has seen that this one is well.
++        // WinRust owns updates. Never schedule automatic upstream checks, even for legacy profiles.
+         self.after(Tick::Clean, 40_000);
+         let own = own.to_string();
+         match news {
+@@ -3790,10 +3808,6 @@ impl App {
+             self.dirty |= topic::UPDATE;
+             crate::update::look(&self.link);
+         }
+-        if self.st.cfg.general.updates {
+-            // The only start there is when this was switched on after the program had started.
+-            self.later(Tick::Update, LOOK);
+-        }
+     }
+     fn newest(&mut self, a: Answer) {
+         let u = &mut self.st.update;
+@@ -3809,7 +3823,6 @@ impl App {
+                 if asked {
+                     u.stage = Stage::Failed(tr("GitHub does not answer").into());
+                 }
+-                self.later(Tick::Update, 30 * 60_000);
+             }
+         }
+         self.dirty |= topic::UPDATE;
+@@ -4016,9 +4029,6 @@ impl App {
+             self.watch_sources();
+             self.after(Tick::Limits, 0);
+         }
+-        if now.general.updates && !was.general.updates {
+-            self.look_for_update();
+-        }
+         if was.feeds.github != now.feeds.github {
+             self.st.github.clear();
+             jobs::GITHUB.next();
+diff --git a/crates/shell/src/input.rs b/crates/shell/src/input.rs
+index da450e1..eebcb94 100644
+--- a/crates/shell/src/input.rs
++++ b/crates/shell/src/input.rs
+@@ -1628,7 +1628,7 @@ impl App {
+                 } else if let Some(f) = self.st.field {
+                     self.submit(f);
+                 } else if let Some(What::Welcome(n)) = self.panel() {
+-                    let next = if *n < 2 { Act::Open(What::Welcome(n + 1)) } else { Act::Close };
++                    let next = crate::views::welcome::advance(*n);
+                     self.act(next, self.keyboard());
+                 }
+                 return;
+diff --git a/crates/shell/src/state.rs b/crates/shell/src/state.rs
+index 16d2f51..eb03c10 100644
+--- a/crates/shell/src/state.rs
++++ b/crates/shell/src/state.rs
+@@ -401,6 +401,8 @@ pub enum Act {
+     Town(Town),
+     /// The weather is to be that of where the computer is.
+     Here,
++    EnableTransparency,
++    PowerSettings,
+     RetryWeather,
+     Set(Change),
+     Autostart(bool),
+@@ -688,6 +690,7 @@ pub struct State {
+     pub battery: Option<os::power::Battery>,
+     /// Not 0 while Windows saves energy, see `Ev::Saver`.
+     pub saver: u8,
++    pub welcome_host: bool,
+     pub can_hibernate: bool,
+     pub screens: Vec<os::power::Screen>,
+     pub mode: Option<os::power::Mode>,
+@@ -923,6 +926,7 @@ impl State {
+             net: Default::default(),
+             battery: None,
+             saver: 0,
++            welcome_host: false,
+             can_hibernate: false,
+             screens: vec![],
+             mode: None,
+diff --git a/crates/shell/src/views/mod.rs b/crates/shell/src/views/mod.rs
+index 66ff1f9..0ebd0bf 100644
+--- a/crates/shell/src/views/mod.rs
++++ b/crates/shell/src/views/mod.rs
+@@ -133,7 +133,8 @@ pub fn topics(w: &What) -> u32 {
+         What::Menu(_) => VIEW,
+         What::Tip(_) => 0,
+         What::Note => NOTES | ICONS,
+-        What::Settings(_) | What::Welcome(_) => VIEW | EDIT | ICONS | UPDATE | PLAYERS,
++        What::Settings(_) => VIEW | EDIT | ICONS | UPDATE | PLAYERS,
++        What::Welcome(_) => VIEW | EDIT | POWER | WEATHER,
+     }
+ }
+ 
+@@ -255,6 +256,7 @@ fn swatch(t: &str) -> Option<smooth_core::color::Color> {
+ /// Corner radius of glass of that size.
+ pub fn radius(st: &State, what: &What, (w, h): (f32, f32)) -> f32 {
+     let round = match what {
++        What::Welcome(_) => return 22.0,
+         What::PowerPill if st.power_pill.pending() => return 22.0,
+         What::PowerPill | What::PowerHint => return h / 2.0,
+         What::Island(_) => (w.min(h) / 2.0).min(24.0),
+diff --git a/crates/shell/src/views/settings.rs b/crates/shell/src/views/settings.rs
+index ea1d83c..c77757e 100644
+--- a/crates/shell/src/views/settings.rs
++++ b/crates/shell/src/views/settings.rs
+@@ -529,6 +529,7 @@ fn general(l: &mut List) {
+     let st = l.ui.st;
+     let cfg = &st.cfg;
+     l.section(tr("Basics"));
++    l.button("Welcome", "Glass, center pill and shortcuts", "Show Welcome Guide", Act::Open(What::Welcome(0)));
+     let all = smooth_core::i18n::locales();
+     let label = smooth_core::i18n::find(&cfg.general.language).map_or(tr("Auto"), |l| l.name());
+     let widest = all.iter().map(|l| l.name()).chain([tr("Auto")]).map(|n| l.ui.p.measure(n, 13.0, 600)).fold(0.0, f32::max);
+@@ -1416,7 +1417,6 @@ fn privacy(l: &mut List) {
+ 
+ fn about(l: &mut List) {
+     let st = l.ui.st;
+-    let cfg = &st.cfg;
+     l.section(smooth_core::APP);
+     let u = &st.update;
+     let title = format!("{} {}", tr("Version"), Version::own());
+@@ -1429,7 +1429,7 @@ fn about(l: &mut List) {
+         (Stage::Rest, None) if u.looked.is_some() => l.button(&title, &format!("{} · {}", tr("This is the newest version"), last()), tr("Look again"), Act::LookForUpdate),
+         (Stage::Rest, None) => l.button(&title, "", tr("Look for a new one"), Act::LookForUpdate),
+     }
+-    l.toggle(tr("Look for new versions"), tr("Asks GitHub a few times a day; nothing is installed by itself"), cfg.general.updates, |c| c.general.updates ^= true);
++
+     l.note(tr("Free software under the GPL 3.0 licence. An independent project, not connected with Microsoft."));
+     l.button(tr("Quit"), tr("The Windows taskbar comes back at once"), tr("Quit"), Act::Quit);
+ }
+@@ -1492,6 +1492,7 @@ mod tests {
+         let stays = [
+             "general.name",
+             "general.welcomed",
++            "general.show_welcome",
+             "games.exes",
+             "bar.pins",
+             "bar.start_pins",
+diff --git a/crates/shell/src/views/welcome.rs b/crates/shell/src/views/welcome.rs
+index cfe7dab..a4f3d94 100644
+--- a/crates/shell/src/views/welcome.rs
++++ b/crates/shell/src/views/welcome.rs
+@@ -1,91 +1,149 @@
+-//! The first run: three short questions and nothing else.
++//! A temporary sheet in the existing overlay. Only the installer opts a profile in.
+ use crate::state::*;
+ use crate::ui::*;
+-use smooth_core::config::{Edge, Theme};
++use smooth_core::color::{rgb, Color};
++use smooth_core::config::{AtRest, Theme};
++use smooth_core::guide::{self, Blur};
+ use smooth_core::i18n::tr;
+ use smooth_core::{rect, Rect};
+ use std::rc::Rc;
+ 
+-pub const SIZE: (f32, f32) = (520.0, 400.0);
++pub const SIZE: (f32, f32) = (496.0, 420.0);
++
++pub fn advance(step: u8) -> Act {
++    guide::next(step).map_or(Act::Close, |n| Act::Open(What::Welcome(n)))
++}
+ 
+ pub fn draw(ui: &mut Ui, step: u8) {
+-    let (st, c) = (ui.st, ui.c);
+-    let mut a = ui.p.area().inset(34.0, 30.0);
+-    let mut foot = a.cut_bottom(40.0);
+-    for i in 0..3u8 {
++    let c = ui.c;
++    let mut a = ui.p.area().inset(26.0, 23.0);
++    let mut header = a.cut_top(32.0);
++    mark(ui, header.cut_left(28.0).center(26.0, 26.0));
++    header.cut_left(12.0);
++    for i in (0..3).rev() {
++        let spot = header.cut_right(31.0).center(23.0, 23.0);
+         let on = i == step;
+-        ui.p.fill(rect(foot.x + i as f32 * 14.0 + if i > step { 14.0 } else { 0.0 }, foot.cy() - 3.5, if on { 21.0 } else { 7.0 }, 7.0), 3.5, if on { c.accent } else { c.track });
++        ui.p.fill(spot, 11.5, if on { c.accent } else { c.well });
++        ui.center(&(i+1).to_string(), spot, 12.0, 600, if on { c.on_accent } else { c.text });
+     }
+-    let next = foot.cut_right(140.0);
++    ui.text("Welcome to WinRust-Smooth", header, 15.0, 600, c.text);
++    a.cut_top(19.0);
++    let mut foot = a.cut_bottom(38.0);
++    let title = match step { 0 => "Pick your glass", 1 => "Set up your center pill", _ => "Three shortcuts to try" };
++    ui.text(title, a.cut_top(36.0), 24.0, 600, c.text);
++    a.cut_top(10.0);
+     match step {
+-        0 => {
+-            mark(ui, rect(a.x, a.y, 44.0, 44.0));
+-            a.cut_top(62.0);
+-            ui.text(&tr("This is {}").replace("{}", smooth_core::APP), a.cut_top(36.0), 26.0, 600, c.text);
+-            a.cut_top(6.0);
+-            let h = ui.para(tr("A floating bar instead of the taskbar, and one pill in the middle that turns into whatever you need: music, search, notes, a timer."), a, 14.0, c.dim);
+-            a.cut_top(h + 20.0);
+-            for (gl, t) in [
+-                (g::KEYBOARD, tr("The Windows key opens Start and search")),
+-                (g::SHIELD, tr("No account, no tracking, everything stays on this PC")),
+-                (g::RESTART, tr("Quit at any time and your taskbar comes back")),
+-            ] {
+-                let mut r = a.cut_top(30.0);
+-                ui.p.icon(gl, r.cut_left(20.0), 15.0, c.accent);
+-                r.cut_left(12.0);
+-                ui.text(t, r, 13.5, 400, c.text);
+-            }
+-            ui.button(next, None, tr("Continue"), Kind::Primary, Act::Open(What::Welcome(1)));
++        0 => glass(ui, a),
++        1 => pill(ui, a),
++        _ => tips(ui, a),
++    }
++    ui.button(foot.cut_left(72.0), None, "Skip", Kind::Quiet, Act::Close);
++    let next = foot.cut_right(132.0);
++    if step > 0 {
++        ui.button(foot.cut_right(102.0).inset(6.0, 0.0), None, tr("Back"), Kind::Quiet, Act::Open(What::Welcome(step-1)));
++    }
++    ui.button(next, None, if step == 2 { "Get Started" } else { tr("Next") }, Kind::Primary, advance(step));
++}
++
++fn glass(ui: &mut Ui, mut a: Rect) {
++    let (st, c) = (ui.st, ui.c);
++    ui.text("This changes the theme in Windows and your apps.", a.cut_top(22.0), 13.0, 400, c.dim);
++    a.cut_top(12.0);
++    let mut pair = a.cut_top(108.0);
++    let half = pair.w / 2.0;
++    for (dark, theme, title, icon) in [(false, Theme::Light, "Light Glass", g::SUN), (true, Theme::Dark, "Dark Glass", g::MOON)] {
++        let r = pair.cut_left(half).inset(4.0, 0.0);
++        let fg = if dark { Color::WHITE } else { rgb(0x14223b) };
++        let bg = if dark { rgb(0x111b32) } else { rgb(0xf8fbff) };
++        ui.p.fill(r, 16.0, bg.alpha(0.87));
++        ui.p.icon(icon, rect(r.x+16.0, r.y+13.0, 24.0, 24.0), 20.0, fg);
++        if c.dark == dark {
++            ui.p.stroke(r, 16.0, 2.0, c.accent);
++            ui.p.icon(g::CHECK, rect(r.right()-39.0, r.y+12.0, 26.0, 26.0), 15.0, fg);
+         }
+-        1 => {
+-            head(ui, &mut a, tr("How should it look?"), tr("You can change all of this later in settings."));
+-            ui.text(tr("Theme"), a.cut_top(26.0), 12.5, 600, c.dim);
+-            let t = st.cfg.look.theme;
+-            let set = |t: Theme| Act::Set(Rc::new(move |c| c.look.theme = t));
+-            ui.segments(
+-                a.cut_top(42.0),
+-                &[(tr("Dark").into(), t == Theme::Dark, set(Theme::Dark)), (tr("Light").into(), t == Theme::Light, set(Theme::Light)), (tr("Like Windows").into(), t == Theme::Auto, set(Theme::Auto))],
+-            );
+-            a.cut_top(14.0);
+-            ui.text(tr("Place on the screen"), a.cut_top(26.0), 12.5, 600, c.dim);
+-            let e = st.cfg.bar.edge;
+-            let set = |e: Edge| Act::Set(Rc::new(move |c| c.bar.edge = e));
+-            let edges = [(tr("Bottom"), Edge::Bottom), (tr("Top"), Edge::Top), (tr("Left"), Edge::Left), (tr("Right"), Edge::Right)];
+-            ui.segments(a.cut_top(42.0), &edges.map(|(name, to)| (name.into(), e == to, set(to))));
+-            ui.button(foot.cut_right(110.0).inset(6.0, 0.0), None, tr("Back"), Kind::Quiet, Act::Open(What::Welcome(0)));
+-            ui.button(next, None, tr("Continue"), Kind::Primary, Act::Open(What::Welcome(2)));
++        let mut bar = rect(r.cx()-66.0, r.cy()-7.0, 132.0, 25.0);
++        ui.p.fill(bar, 12.5, fg.alpha(0.11));
++        ui.p.circle(bar.x+13.0, bar.cy(), 4.0, c.accent);
++        ui.p.fill(bar.cut_right(56.0).inset(3.0, 3.0), 10.0, bg.alpha(0.78));
++        ui.center(title, rect(r.x, r.bottom()-31.0, r.w, 23.0), 14.0, 600, fg);
++        ui.spot(r, title, 16.0, Act::Set(Rc::new(move |cfg| cfg.look.theme = theme)));
++    }
++    a.cut_top(14.0);
++    let actual = st.cfg.look.backdrop(st.look.transparency, st.contrast.is_some(), st.saving(), st.welcome_host);
++    let saver = st.saver != 0 || st.battery.is_some_and(|b| b.saver);
++    let (msg, label, act) = match guide::blur(st.look.transparency, saver, actual) {
++        Blur::Transparency => ("Windows transparency is off. Turn it on to allow live blur.", "Enable transparency", Act::EnableTransparency),
++        Blur::Energy => ("Energy Saver can pause live blur. Turn it off in Power & battery.", "Power & battery", Act::PowerSettings),
++        Blur::Fallback => ("Live blur is unavailable. Check Appearance and Windows contrast settings.", "", Act::None),
++        Blur::Live => {
++            let mut row = a.cut_top(44.0);
++            ui.p.icon(g::CHECK, row.cut_left(28.0), 17.0, rgb(if c.dark { 0x4ade80 } else { 0x138146 }));
++            ui.text("Live glass blur is active", row, 13.5, 600, c.text);
++            return;
+         }
+-        _ => {
+-            head(ui, &mut a, tr("How deep should it go?"), tr("Everything here can be undone with one click."));
+-            let g = &st.cfg.general;
+-            type Row<'a> = (&'a str, &'a str, bool, Act);
+-            let rows: [Row; 3] = [
+-                (tr("Replace the taskbar"), tr("The Windows taskbar hides while this runs"), g.replace_taskbar, Act::Set(Rc::new(|c| c.general.replace_taskbar ^= true))),
+-                (tr("Windows key and Alt+Tab"), tr("Open Start and the window switcher from here"), g.win_key && g.alt_tab, {
+-                    let on = !(g.win_key && g.alt_tab);
+-                    Act::Set(Rc::new(move |c| (c.general.win_key, c.general.alt_tab) = (on, on)))
+-                }),
+-                (tr("Start with Windows"), tr("Be there right after signing in"), st.autostart, Act::Autostart(!st.autostart)),
+-            ];
+-            for (t, s, on, act) in rows {
+-                let r = a.cut_top(60.0).inset(0.0, 4.0);
+-                ui.card(r);
+-                let pad = 16.0;
+-                let q = r.inset(pad, 0.0);
+-                ui.text(t, rect(q.x, q.y + 7.0, q.w - 60.0, 20.0), 13.5, 600, c.text);
+-                ui.text(s, rect(q.x, q.y + 27.0, q.w - 60.0, 18.0), 12.0, 400, c.dim);
+-                ui.toggle(r, pad, 16.0, on, t, act);
++    };
++    let height = ui.para(msg, a, 13.0, c.text);
++    a.cut_top(height + 7.0);
++    if !label.is_empty() { ui.button(a.cut_top(34.0).cut_left(192.0), None, label, Kind::Normal, act); }
++}
++
++fn pill(ui: &mut Ui, mut a: Rect) {
++    let (st, c) = (ui.st, ui.c);
++    let mode = st.cfg.pill.at_rest;
++    ui.text("The pill at rest", a.cut_top(22.0), 13.0, 600, c.dim);
++    a.cut_top(5.0);
++    let options = [("Greeting", AtRest::Greeting), ("Weather", AtRest::Weather), ("Minimal", AtRest::Dot)];
++    ui.segments(a.cut_top(42.0), &options.map(|(name, value)| {
++        (name.into(), mode == value, Act::Set(Rc::new(move |cfg| guide::rest(cfg, value))))
++    }));
++    let tip = a.cut_bottom(44.0);
++    ui.para("Tip: Click the Time & Date chip on the right anytime to open Home.", tip, 12.5, c.dim);
++    a.cut_top(10.0);
++    if mode == AtRest::Weather {
++        let mut row = a.cut_top(34.0);
++        ui.text(tr("Town"), row.cut_left(66.0), 13.0, 600, c.text);
++        if let Some(t) = &st.cfg.weather.town {
++            ui.button(row.cut_right(94.0), None, tr("Remove"), Kind::Normal, Act::Set(Rc::new(|cfg| cfg.weather.town = None)));
++            ui.text(&t.name, row, 14.0, 600, c.text);
++            if let Some(error) = &st.weather_error {
++                let mut retry = a.cut_top(38.0);
++                ui.button(retry.cut_right(100.0), None, tr("Try again"), Kind::Normal, Act::RetryWeather);
++                ui.text(error, retry, 12.0, 400, c.dim);
++            }
++        } else {
++            ui.field(row, Field::Town, tr("Search for a town"), Some(g::ADD), 13.0);
++            if st.towns.is_empty() {
++                ui.text("Choose a match from Open-Meteo or press Enter to search.", a.cut_top(32.0), 12.5, 400, c.dim);
++            }
++            for t in st.towns.iter().take(2) {
++                let label = format!("{} · {}", t.name, t.region);
++                ui.button(a.cut_top(32.0).inset(0.0, 1.0), None, &label, Kind::Normal, Act::Town(t.clone()));
+             }
+-            ui.button(foot.cut_right(110.0).inset(6.0, 0.0), None, tr("Back"), Kind::Quiet, Act::Open(What::Welcome(1)));
+-            ui.button(next, None, tr("Start"), Kind::Primary, Act::Close);
+         }
++    } else {
++        ui.card(a.inset(0.0, 14.0));
++        let label = if st.cfg.bar.edge.upright() { "Split Chip needs a horizontal bar." }
++            else if mode == AtRest::Dot { "Minimal leaves a single dot beside the clock." }
++            else { "The pill shows your choice between live activities." };
++        ui.center(label, a, 13.0, 400, c.text);
+     }
+ }
+-fn head(ui: &mut Ui, a: &mut Rect, title: &str, sub: &str) {
+-    ui.text(title, a.cut_top(36.0), 24.0, 600, ui.c.text);
+-    ui.text(sub, a.cut_top(24.0), 13.5, 400, ui.c.dim);
+-    a.cut_top(18.0);
++
++fn tips(ui: &mut Ui, mut a: Rect) {
++    for (icon, title, sub) in [
++        (g::POWER, "Alt + F4 on the desktop", "Open the shutdown pill. You have 3 seconds to cancel."),
++        (g::VOLUME[3], "Scroll over Music or app icons", "Adjust volume by 5%. Stacked cards scroll to switch."),
++        (g::CAMERA, "Win + Shift + S", "Take a screenshot while Smooth popups stay open."),
++    ] {
++        let r = a.cut_top(70.0).inset(0.0, 4.0);
++        ui.card(r);
++        let mut text = r.inset(12.0, 9.0);
++        ui.p.icon(icon, text.cut_left(36.0), 18.0, ui.c.accent);
++        ui.text(title, text.cut_top(22.0), 14.0, 600, ui.c.text);
++        ui.text(sub, text, 12.5, 400, ui.c.dim);
++    }
+ }
++
+ /// The mark of the app: four drops around a point.
+ pub fn mark(ui: &Ui, r: Rect) {
+     let c = ui.c;
+@@ -94,3 +152,29 @@ pub fn mark(ui: &Ui, r: Rect) {
+         ui.p.fill(rect(r.x + (i % 2) as f32 * (s + gap), r.y + (i / 2) as f32 * (s + gap), s, s), s * 0.38, col);
+     }
+ }
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use crate::ui::tests::{screen, state, Easel};
++
++    #[test]
++    fn footer_routes_and_town_field_are_reachable() {
++        let easel = Easel::new();
++        let mut st = state();
++        st.cfg.pill.at_rest = AtRest::Weather;
++        for step in 0..=2 {
++            let page = easel.draw(&st, screen(1080.0), SIZE, |ui| draw(ui, step));
++            let has_back = page.spots.iter().any(|s| matches!(s.act, Act::Open(What::Welcome(n)) if n + 1 == step));
++            assert_eq!(has_back, step > 0);
++            assert!(page.spots.iter().any(|s| s.label == "Skip" && matches!(s.act, Act::Close)));
++            assert_eq!(page.spots.iter().any(|s| matches!(s.act, Act::Field(Field::Town))), step == 1);
++            let last = &page.spots.last().unwrap().act;
++            assert!(match last {
++                Act::Open(What::Welcome(n)) => *n == step + 1,
++                Act::Close => step == 2,
++                _ => false,
++            });
++        }
++    }
++}

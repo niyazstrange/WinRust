@@ -95,6 +95,10 @@ fn write_smooth_config_file(cfg: &Path, next: &str, fresh: bool) -> Result<(), S
 
 /// Seed a missing profile. Existing profiles only participate in explicit Explorer pin changes.
 pub(crate) fn sync_smooth_config(explorer_pin: Option<&Path>, restore_explorer_pin: bool) {
+    configure_smooth(explorer_pin, restore_explorer_pin, false);
+}
+
+fn configure_smooth(explorer_pin: Option<&Path>, restore_explorer_pin: bool, first_install: bool) {
     let targets = smooth_config_targets();
     if targets.is_empty() {
         soft("smooth config.toml", Err("could not resolve user LOCALAPPDATA for Smooth config.toml".into()));
@@ -109,7 +113,7 @@ pub(crate) fn sync_smooth_config(explorer_pin: Option<&Path>, restore_explorer_p
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
                 Err(e) => return Err(format!("{}: {e}", cfg.display())),
             };
-            let mut next = smooth_defaults(current.as_deref(), ntfs_installed);
+            let mut next = smooth_defaults(current.as_deref(), ntfs_installed, first_install);
             if let Some(exe) = explorer_pin {
                 next = retarget_bar_pins_toml(&next, &exe.to_string_lossy());
             } else if restore_explorer_pin {
@@ -186,12 +190,12 @@ fn stop_classic_bar(cleanup: &Path) {
 
 /// Installs `smooth.exe` (unelevated logon task; Run key fallback) alongside dormant `topbar.exe` fallback.
 pub(crate) fn smooth_install() -> Result<(), String> {
-    start_smooth(prepare_smooth()?);
+    start_smooth(prepare_smooth(false)?);
     Ok(())
 }
 
 /// Register logon during the journalled step, but leave first launch to the batch.
-pub(super) fn prepare_smooth() -> Result<bool, String> {
+pub(super) fn prepare_smooth(first_install: bool) -> Result<bool, String> {
     with_payload(&["smooth.exe", "topbar.exe", "rs-du.exe"], |d| {
         fs::create_dir_all(bar_dir()).map_err(|e| e.to_string())?;
         stop_classic_bar(&d.join("topbar.exe"));
@@ -203,8 +207,9 @@ pub(super) fn prepare_smooth() -> Result<bool, String> {
         fs::create_dir_all(tm_dir()).map_err(|e| e.to_string())?;
         put(&d.join("rs-du.exe"), &tm_dir().join("rs-du.exe"))?;
         soft("use-topbar.txt", set_classic_topbar(false));
+        // Pin sync can seed a missing config too. Only installation may request the guide.
+        configure_smooth(None, false, first_install);
         sync_smooth_explorer_pin(false);
-        initialize_smooth_config();
         // Smooth is designed to run unelevated (no admin rights needed, drag-and-drop works across normal apps).
         let task = user_task("smooth", &dst, "", false, crate::task::When::Logon).is_ok();
         if task {
