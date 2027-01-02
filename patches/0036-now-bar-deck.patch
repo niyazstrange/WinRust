@@ -1,0 +1,1458 @@
+diff --git a/crates/core/src/now_bar.rs b/crates/core/src/now_bar.rs
+index 0de9990..f0d19bf 100644
+--- a/crates/core/src/now_bar.rs
++++ b/crates/core/src/now_bar.rs
+@@ -6,8 +6,10 @@ use std::time::{Instant, Duration};
+ #[serde(rename_all = "snake_case")]
+ pub enum Activity { Calls, Timer, Transfer, Privacy, Charge, Shot, Music, CatchUp, Brief }
+ 
++pub mod deck;
++pub mod charging;
+ use Activity as A;
+-pub const ALL: [Activity; 9] = [A::Calls,A::Timer,A::Transfer,A::Privacy,A::Charge,A::Shot,A::Music,A::CatchUp,A::Brief];
++pub const ALL: [Activity; 9] = [A::Calls,A::Charge,A::Timer,A::Shot,A::Privacy,A::Transfer,A::Music,A::CatchUp,A::Brief];
+ 
+ #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+ #[serde(default)]
+@@ -16,12 +18,14 @@ pub struct Settings {
+     pub hidden: Vec<Activity>,
+     pub glow: bool,
+     pub trackpad_sensitivity: u8,
++    pub wheel_notches: u8,
++    pub volume_shadow: bool,
+ }
+ impl Default for Settings {
+-    fn default() -> Self { Self { order: ALL.to_vec(), hidden: vec![], glow: true, trackpad_sensitivity: 0 } }
++    fn default() -> Self { Self { order: ALL.to_vec(), hidden: vec![], glow: true, trackpad_sensitivity: 0, wheel_notches: 1, volume_shadow: true } }
+ }
+ impl Settings {
+-    // Repair duplicate or incomplete hand-edited lists without losing the chosen priority.
++    // Repair incomplete hand-edited lists without losing the chosen swipe order.
+     pub fn priority(&self) -> [Activity; 9] {
+         let mut out = ALL;
+         let mut n = 0;
+@@ -75,17 +79,15 @@ pub struct Stack([Option<Card>; 9]);
+ impl Stack {
+     pub fn build(cfg: &Settings, demos: &Demos, now: Instant, cards: &[Option<Card>]) -> Self {
+         Self(cfg.priority().map(|a| {
+-            if demos.active(a, now) { return Some(Card::Demo(a)); }
++            if demos.active(a, now) && !(a == A::Calls && cards.iter().any(|c| matches!(c, Some(Card::Call(_))))) {
++                return Some(Card::Demo(a));
++            }
+             if cfg.hidden.contains(&a) { return None; }
+             cards.iter().flatten().copied().find(|c| c.activity() == a)
+         }))
+     }
+     pub fn cards(self) -> impl Iterator<Item = Card> { self.0.into_iter().flatten() }
+-    pub fn selected(self, choice: Option<(Self, Card)>) -> Option<Card> {
+-        choice.filter(|(old, c)| self == *old && self.cards().any(|a| a == *c))
+-            .map(|(_, c)| c).or_else(|| self.cards().find(|c| matches!(c, Card::Demo(_))))
+-            .or_else(|| self.cards().next())
+-    }
++    pub fn contains(self, card: Card) -> bool { self.cards().any(|c| c == card) }
+     pub fn next(self, current: Card) -> Option<Card> {
+         self.cards().skip_while(|c| *c != current).nth(1).or_else(|| self.cards().next())
+     }
+@@ -95,18 +97,15 @@ impl Stack {
+ }
+ 
+ #[derive(Debug, PartialEq, Eq)]
+-pub enum Scroll { Select(Card), Volume(i32), Ignore }
++pub enum Scroll { Select(Card), Nudge, Ignore }
+ 
+ impl Stack {
+     pub fn scroll(self, current: Option<Card>, steps: i32) -> Scroll {
+         let count = self.cards().count();
+         if steps == 0 { return Scroll::Ignore; }
+-        if count < 2 {
+-            // Keep resting Split Chip volume, including while the badge covers Music.
+-            return if self.cards().all(|c| c.activity() == A::Music) {
+-                Scroll::Volume(steps * 5)
+-            } else { Scroll::Ignore };
+-        }
++        if count == 0 { return Scroll::Ignore; }
++        if count == 1 { return Scroll::Nudge; }
++        if self.cards().any(|c| c.activity() == A::Calls) { return Scroll::Ignore; }
+         let index = self.cards().position(|c| Some(c) == current).unwrap_or_default();
+         let target = (index as i32 - steps).rem_euclid(count as i32);
+         Scroll::Select(self.cards().nth(target as usize).unwrap())
+@@ -120,16 +119,35 @@ pub struct Gesture {
+     at: Option<Instant>,
+     pending: i32,
+     locked: bool,
++    wheel: Option<(Instant, i32, i32)>,
+ }
+ 
+ impl Gesture {
++    pub fn switch(&mut self, delta: i32, fine: bool, now: Instant, cfg: &Settings) -> i32 {
++        // Apply the mouse threshold only to mouse events. A trackpad can
++        // report whole notches in the middle of a high-resolution swipe.
++        let previous = self.wheel.take();
++        let steps = self.turn(delta, fine, now, cfg.trackpad_sensitivity);
++        if self.at.is_some() { return steps; }
++        let threshold = i32::from(cfg.wheel_notches.clamp(1, 3));
++        let pending = previous.filter(|(t, remainder, n)| {
++            *n == threshold && now.saturating_duration_since(*t) < Duration::from_millis(850)
++                && remainder.signum() == delta.signum()
++        }).map_or(0, |(_, remainder, _)| remainder);
++        let total = pending + steps;
++        self.wheel = Some((now, total % threshold, threshold));
++        total / threshold
++    }
++
+     pub fn turn(&mut self, delta: i32, fine: bool, now: Instant, sensitivity: u8) -> i32 {
+-        if !fine {
++        let speed = i32::from(sensitivity.min(100));
++        let gap = Duration::from_millis(240 - speed as u64 * 9 / 10);
++        // Precision drivers can interleave whole deltas with fractional ones.
++        // Once a fine stream starts, even its last whole notch belongs to it.
++        if !fine && self.at.is_none_or(|t| now.saturating_duration_since(t) >= gap) {
+             *self = Self::default();
+             return delta / 120;
+         }
+-        let speed = i32::from(sensitivity.min(100));
+-        let gap = Duration::from_millis(240 - speed as u64 * 9 / 10);
+         if self.at.replace(now).is_none_or(|last| now.saturating_duration_since(last) >= gap) {
+             self.pending = 0;
+             self.locked = false;
+@@ -176,31 +194,27 @@ impl Packet {
+ mod tests {
+     use super::*;
+     #[test]
+-    fn priority_and_selection_belong_to_the_current_stack() {
+-        let mut cfg = Settings::default();
+-        let stack = |cfg: &Settings| Stack::build(cfg,&Demos::default(),Instant::now(),&[Some(Card::Music),Some(Card::Transfer),Some(Card::Timer)]);
+-        let s = stack(&cfg);
+-        assert_eq!(s.selected(None),Some(Card::Timer));
+-        assert_eq!(s.previous(Card::Timer),Some(Card::Music));
+-        assert_eq!(s.next(Card::Music),Some(Card::Timer));
+-        assert_eq!(s.selected(Some((s,Card::Transfer))),Some(Card::Transfer));
+-        cfg.order = vec![A::Music,A::Music];
++    fn cycle_order_can_still_be_configured() {
++        let mut cfg = Settings { order: vec![A::Music,A::Music], ..Settings::default() };
+         cfg.toggle(A::Timer);
+-        assert_eq!(stack(&cfg).selected(Some((s,Card::Timer))),Some(Card::Music));
+-        assert_eq!(stack(&cfg).next(Card::Music),Some(Card::Transfer));
++        let stack = Stack::build(&cfg,&Demos::default(),Instant::now(),&[Some(Card::Music),Some(Card::Transfer),Some(Card::Timer)]);
++        assert_eq!(stack.next(Card::Music), Some(Card::Transfer));
++        assert_eq!(stack.previous(Card::Music), Some(Card::Transfer));
++        assert!(!stack.contains(Card::Timer));
+     }
+     #[test]
+     fn music_flips_only_when_stacked() {
+         for card in [Card::Music, Card::Demo(A::Music)] {
+             let build = |cards: &[Option<Card>]| Stack::build(&Settings::default(), &Demos::default(), Instant::now(), cards);
+             let lone = build(&[Some(card)]);
+-            assert_eq!(lone.scroll(Some(card), -1), Scroll::Volume(-5));
++            assert_eq!(lone.scroll(Some(card), -1), Scroll::Nudge);
+             assert_eq!(lone.scroll(Some(card), 0), Scroll::Ignore);
+             let stack = build(&[Some(Card::Timer), Some(Card::Shot), Some(card)]);
+             assert_eq!(stack.scroll(Some(card), -1), Scroll::Select(Card::Timer));
+             assert_eq!(stack.scroll(Some(card), -2), Scroll::Select(Card::Shot));
+             assert_eq!(stack.scroll(Some(Card::Timer), 1), Scroll::Select(card));
+-            assert_eq!(build(&[Some(Card::Shot)]).scroll(Some(Card::Shot), 1), Scroll::Ignore);
++            assert_eq!(build(&[Some(Card::Shot)]).scroll(Some(Card::Shot), 1), Scroll::Nudge);
++            assert_eq!(build(&[]).scroll(None, 1), Scroll::Ignore);
+         }
+     }
+     #[test]
+@@ -220,20 +234,10 @@ mod tests {
+         assert_eq!(g.turn(50, true, t, 100), 0);
+         assert_eq!(g.turn(-10, true, t, 100), 0);
+         assert_eq!(g.turn(-50, true, t, 100), -1);
+-        assert_eq!(g.turn(120, false, t, 0), 1);
+-        assert_eq!(g.turn(-240, false, t, 100), -2);
+-    }
+-    #[test]
+-    fn new_calls_preempt_manual_choices_and_catch_up_wraps() {
+-        let settings = Settings::default();
+-        let build = |call| Stack::build(&settings, &Demos::default(), Instant::now(),
+-            &[Some(Card::CatchUp), Some(Card::Music), call]);
+-        let s = build(None);
+-        assert_eq!(s.selected(None), Some(Card::Music));
+-        assert_eq!(s.next(Card::CatchUp), Some(Card::Music));
+-        let choice = Some((s,Card::CatchUp));
+-        assert_eq!(s.selected(choice), Some(Card::CatchUp));
+-        assert_eq!(build(Some(Card::Call(7))).selected(choice), Some(Card::Call(7)));
++        assert_eq!(g.turn(120, false, t + Duration::from_millis(30), 0), 0);
++        let mouse = t + Duration::from_millis(500);
++        assert_eq!(g.turn(120, false, mouse, 0), 1);
++        assert_eq!(g.turn(-240, false, mouse, 100), -2);
+     }
+     #[test]
+     fn independent_previews_do_not_change_settings() {
+@@ -251,6 +255,8 @@ mod tests {
+         cfg.pill.now_bar.toggle(A::Charge);
+         cfg.pill.now_bar.glow = false;
+         cfg.pill.now_bar.trackpad_sensitivity = 72;
++        cfg.pill.now_bar.volume_shadow = false;
++        cfg.pill.now_bar.wheel_notches = 3;
+         let saved = crate::config::Config::parse(&cfg.text().unwrap());
+         assert_eq!(saved.pill.now_bar,cfg.pill.now_bar);
+     }
+diff --git a/crates/core/src/now_bar/charging.rs b/crates/core/src/now_bar/charging.rs
+new file mode 100644
+index 0000000..a446589
+--- /dev/null
++++ b/crates/core/src/now_bar/charging.rs
+@@ -0,0 +1,36 @@
++//! Net battery intake is not the power rating printed on a USB-PD adapter.
++pub fn label(percent: u8, rate: Option<(i32, Option<u32>)>, slow: bool, charging: &str) -> String {
++    if percent >= 100 { return "100% · Charged".into(); }
++    let Some((mw, eta)) = rate.filter(|(mw, _)| *mw >= 1000) else {
++        return format!("{percent}% · {}", if slow { "Slow charging" } else { charging });
++    };
++    let mut text = format!("{percent}% · +{:.1} W", mw as f32 / 1000.0);
++    match eta {
++        Some(m @ 1..=59) => text.push_str(&format!(" · ~{m}m")),
++        Some(m @ 60..=1440) => text.push_str(&format!(" · ~{}h {:02}m", m/60, m%60)),
++        _ => {}
++    }
++    text
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    #[test]
++    fn low_or_unknown_intake_never_has_watts_or_eta() {
++        for rate in [None, Some((0, Some(43265))), Some((999, Some(50))), Some((-5000, None))] {
++            assert_eq!(label(87, rate, false, "Charging"), "87% · Charging");
++            assert_eq!(label(87, rate, true, "Charging"), "87% · Slow charging");
++        }
++        assert_eq!(label(100, None, true, "Charging"), "100% · Charged");
++    }
++    #[test]
++    fn one_watt_and_exactly_a_day_are_inclusive() {
++        let show = |minutes| label(87, Some((1000, minutes)), false, "Charging");
++        assert_eq!(show(Some(1)), "87% · +1.0 W · ~1m");
++        assert_eq!(show(Some(1440)), "87% · +1.0 W · ~24h 00m");
++        for eta in [None, Some(0), Some(1441), Some(43265)] {
++            assert_eq!(show(eta), "87% · +1.0 W");
++        }
++    }
++}
+diff --git a/crates/core/src/now_bar/deck.rs b/crates/core/src/now_bar/deck.rs
+new file mode 100644
+index 0000000..e13e9db
+--- /dev/null
++++ b/crates/core/src/now_bar/deck.rs
+@@ -0,0 +1,162 @@
++//! One selection per monitor. The user's cycle order is independent of interruptions.
++use super::{Activity as A, Card, Stack};
++use std::time::{Duration, Instant};
++
++fn priority(card: Card, urgent: bool) -> u8 {
++    match card.activity() {
++        A::Calls => 0,
++        A::Charge => 1,
++        A::Timer if urgent || matches!(card, Card::Demo(_)) => 2,
++        A::Shot => 3,
++        A::Privacy => 4,
++        A::Transfer => 5,
++        A::Timer => 6,
++        A::Music => 7,
++        A::CatchUp | A::Brief => 8,
++    }
++}
++
++#[derive(Default, Clone, Copy, PartialEq)]
++pub struct Events {
++    pub final_seconds: bool,
++    pub finished: bool,
++    pub shot: Option<u64>,
++    pub transfer: Option<(isize, u16, bool)>,
++    pub power: Option<Instant>,
++    pub devices: u8,
++}
++
++impl Events {
++    pub fn countdown(left: Option<Duration>) -> bool {
++        left.is_some_and(|d| d <= Duration::from_secs(10))
++    }
++    fn urgent(self) -> bool { self.final_seconds || self.finished }
++    fn triggered(self, old: Self, card: Card) -> bool {
++        match card {
++            Card::Timer => (self.final_seconds && !old.final_seconds) || (self.finished && !old.finished),
++            Card::Transfer => self.transfer != old.transfer,
++            Card::Privacy => self.devices & !old.devices != 0,
++            Card::Charge => self.power != old.power,
++            Card::Shot => self.shot != old.shot,
++            _ => false,
++        }
++    }
++}
++
++#[derive(Default)]
++pub struct Deck {
++    previous: Option<Stack>,
++    events: Events,
++    current: Option<Card>,
++    back: Vec<Card>,
++    // A transfer or recording continues in the deck after its short introduction.
++    intro: [Option<Instant>; 2],
++    pub motion: Motion,
++}
++
++impl Deck {
++    pub fn selected(&self, stack: Stack) -> Option<Card> {
++        stack.cards().find(|c| c.activity() == A::Calls)
++            .or_else(|| self.current.filter(|&c| stack.contains(c)))
++            .or_else(|| stack.cards().min_by_key(|&c| priority(c, self.events.urgent())))
++    }
++
++    pub fn deadline(&self) -> Option<Instant> { self.intro.iter().flatten().copied().min() }
++
++    pub fn select(&mut self, stack: Stack, card: Card, direction: i32, now: Instant) {
++        if !stack.contains(card) || stack.cards().any(|c| c.activity() == A::Calls) { return; }
++        self.back.clear();
++        self.intro = [None; 2];
++        self.set(Some(card), direction, now);
++    }
++
++    fn set(&mut self, target: Option<Card>, direction: i32, now: Instant) {
++        if self.current != target {
++            if self.current.is_some() && target.is_some() {
++                self.motion.roll(now, direction);
++            }
++            self.current = target;
++        }
++    }
++
++    pub fn sync(&mut self, stack: Stack, event: Events, now: Instant) -> bool {
++        let old = self.current;
++        let urgent = event.urgent();
++        let mut resume = self.events.urgent() && !urgent && old == Some(Card::Timer);
++        self.back.retain(|&c| stack.contains(c));
++        for (slot, c) in self.intro.iter_mut().zip([Card::Privacy, Card::Transfer]) {
++            if slot.is_some_and(|t| now >= t || !stack.contains(c)) {
++                *slot = None;
++                self.back.retain(|&other| other != c);
++                resume |= old == Some(c);
++            }
++        }
++        if self.events.urgent() && !urgent {
++            self.back.retain(|&c| c != Card::Timer);
++        }
++        let mut current = old.filter(|&c| stack.contains(c) && !resume);
++        if current.is_none() { current = self.back.pop(); }
++
++        let candidate = stack.cards().filter(|&c| {
++            c.activity() == A::Calls || self.previous.is_none_or(|s| !s.contains(c)) || event.triggered(self.events, c)
++        }).min_by_key(|&c| priority(c, urgent));
++        if let Some(card) = candidate {
++            let higher = current.is_none_or(|c| priority(card, urgent) < priority(c, urgent));
++            // A timer can run in the background until the final ten seconds.
++            if higher && !(card == Card::Timer && !urgent && current.is_some()) {
++                self.back.retain(|&c| c != card);
++                if let Some(c) = current { self.back.push(c); }
++                current = Some(card);
++                let until = Some(now + Duration::from_secs(3));
++                match card {
++                    Card::Privacy => self.intro[0] = until,
++                    Card::Transfer => self.intro[1] = until,
++                    _ => {}
++                }
++            }
++        }
++        self.previous = Some(stack);
++        self.events = event;
++        let next = current.or_else(|| stack.cards().min_by_key(|&c| priority(c, urgent)));
++        self.set(next, if resume || old.is_some_and(|c| !stack.contains(c)) { -1 } else { 1 }, now);
++        self.current != old
++    }
++}
++
++#[derive(Default)]
++pub struct Motion(Option<(Instant, f32, bool)>);
++
++impl Motion {
++    pub fn roll(&mut self, now: Instant, dir: i32) { self.0 = Some((now, dir.signum() as f32, false)); }
++    pub fn nudge(&mut self, now: Instant, dir: i32) { self.0 = Some((now, dir.signum() as f32, true)); }
++    pub fn offset(&self, now: Instant) -> Option<f32> {
++        let (at, dir, bounce) = self.0?;
++        let t = now.saturating_duration_since(at).as_secs_f32();
++        if bounce {
++            // A short impulse with a small, damped overshoot and zero displacement at rest.
++            (t < 0.32).then(|| -dir * 7.0 * (-12.0*t).exp() * (24.0*t).sin())
++        } else {
++            (t < 0.20).then(|| dir * 16.0 * (1.0 - t/0.20).powi(3))
++        }
++    }
++}
++
++#[derive(Default)]
++pub struct Shadow(Option<(Instant, f32)>);
++impl Shadow {
++    pub fn show(&mut self, now: Instant, level: f32, enabled: bool) {
++        self.0 = enabled.then_some((now, level.clamp(0.0, 1.0)));
++    }
++    pub fn sample(&self, now: Instant) -> Option<(f32, f32)> {
++        let (at, level) = self.0?;
++        let ms = now.saturating_duration_since(at).as_millis();
++        (ms < 700).then(|| (level, ((700 - ms) as f32 / 200.0).min(1.0)))
++    }
++    pub fn wake(&self, now: Instant) -> Option<Instant> {
++        self.sample(now)?;
++        Some((self.0?.0 + Duration::from_millis(500)).max(now + Duration::from_millis(20)))
++    }
++}
++
++#[cfg(test)]
++mod tests;
+diff --git a/crates/core/src/now_bar/deck/tests.rs b/crates/core/src/now_bar/deck/tests.rs
+new file mode 100644
+index 0000000..648391f
+--- /dev/null
++++ b/crates/core/src/now_bar/deck/tests.rs
+@@ -0,0 +1,138 @@
++use super::*;
++use crate::now_bar::{Demos, Gesture, Settings, Scroll};
++use Card::*;
++
++fn stack(cards: &[Card]) -> Stack {
++    let cfg = Settings { order: vec![A::Music, A::Brief], ..Settings::default() };
++    Stack::build(&cfg, &Demos::default(), Instant::now(), &cards.iter().copied().map(Some).collect::<Vec<_>>())
++}
++
++#[test]
++fn all_priorities_in_both_arrival_orders() {
++    let t = Instant::now();
++    let e = Events { final_seconds: true, ..Events::default() };
++    let order = [Call(4), Charge, Timer, Shot, Privacy, Transfer, Music, CatchUp];
++    for (i, &first) in order.iter().enumerate() {
++        for &second in &order[i+1..] {
++            for start in [first, second] {
++                let mut d = Deck::default();
++                d.sync(stack(&[start]), e, t);
++                d.sync(stack(&[first, second]), e, t);
++                assert_eq!(d.current, Some(first), "{start:?} then {first:?} + {second:?}");
++            }
++        }
++    }
++    assert_eq!(priority(Brief { evening: true }, false), priority(CatchUp, false));
++}
++
++#[test]
++fn call_locks_and_expired_spotlights_do_not_replay() {
++    let (mut d, t, e) = (Deck::default(), Instant::now(), Events::default());
++    for cards in [&[Music][..], &[Music, Charge], &[Music, Charge, Call(2)], &[Music, Call(2), Shot]] {
++        d.sync(stack(cards), e, t);
++    }
++    let s = stack(&[Music, Call(2), Shot]);
++    d.select(s, Shot, 1, t);
++    assert_eq!(s.scroll(d.current, 1), Scroll::Ignore);
++    assert_eq!(d.current, Some(Call(2)));
++    d.sync(stack(&[Music, Shot]), e, t);
++    assert_eq!(d.current, Some(Music));
++}
++
++#[test]
++fn manual_choice_survives_lower_events_and_expiry() {
++    let (mut d, t, e) = (Deck::default(), Instant::now(), Events::default());
++    d.sync(stack(&[Music, Transfer]), e, t);
++    d.select(stack(&[Music, Transfer]), Music, -1, t);
++    let s = stack(&[Charge, Music, Transfer]);
++    d.sync(s, e, t);
++    assert_eq!(d.current, Some(Charge));
++    d.sync(stack(&[Shot, Charge, Music, Transfer]), e, t);
++    assert_eq!(d.current, Some(Charge));
++    d.select(s, Transfer, 1, t);
++    d.sync(stack(&[Music, Transfer]), e, t);
++    assert_eq!(d.current, Some(Transfer));
++}
++
++#[test]
++fn countdown_and_completion_are_distinct_edges() {
++    let (mut d, t, mut e) = (Deck::default(), Instant::now(), Events::default());
++    let s = stack(&[Timer, Transfer]);
++    d.sync(stack(&[Transfer]), e, t);
++    assert!(!Events::countdown(None));
++    for seconds in [11, 10, 9] {
++        e.final_seconds = Events::countdown(Some(Duration::from_secs(seconds)));
++        d.sync(s, e, t);
++        assert_eq!(d.current, Some(if seconds == 10 { Timer } else { Transfer }));
++        if seconds == 10 { d.select(s, Transfer, 1, t); }
++    }
++    e.finished = true;
++    d.sync(s, e, t);
++    assert_eq!(d.current, Some(Timer));
++    d.sync(s, Events::default(), t);
++    assert_eq!(d.current, Some(Transfer));
++}
++
++#[test]
++fn recording_intro_returns_even_if_interrupted() {
++    let (mut d, t, e) = (Deck::default(), Instant::now(), Events::default());
++    d.sync(stack(&[Music]), e, t);
++    d.sync(stack(&[Music, Privacy]), e, t);
++    assert_eq!(d.current, Some(Privacy));
++    d.sync(stack(&[Music, Privacy, Charge]), e, t);
++    d.sync(stack(&[Music, Privacy]), e, t + Duration::from_secs(6));
++    assert_eq!(d.current, Some(Music));
++}
++
++#[test]
++fn shadow_restarts_fades_and_disables_without_a_title_change() {
++    let (mut s, t) = (Shadow::default(), Instant::now());
++    let at = |ms| t + Duration::from_millis(ms);
++    s.show(t, 0.4, true);
++    s.show(at(200), 0.45, true);
++    assert_eq!(s.sample(at(700)), Some((0.45, 1.0)));
++    assert_eq!(s.sample(at(800)), Some((0.45, 0.5)));
++    assert_eq!(s.sample(at(900)), None);
++    s.show(at(1200), 1.0, false);
++    assert_eq!(s.sample(at(1200)), None);
++}
++
++#[test]
++fn a_lone_song_only_bounces() {
++    let t = Instant::now();
++    let mut m = Motion::default();
++    for card in [Music, Charge, CatchUp, Call(1)] {
++        assert_eq!(stack(&[card]).scroll(Some(card), 1), Scroll::Nudge);
++    }
++    m.nudge(t, 1);
++    assert!(m.offset(t + Duration::from_millis(45)).unwrap() < -3.0);
++    assert!(m.offset(t + Duration::from_millis(165)).unwrap() > 0.0);
++    assert!(m.offset(t + Duration::from_millis(320)).is_none());
++}
++
++#[test]
++fn standard_and_firm_count_consecutive_notches() {
++    let (mut g, t) = (Gesture::default(), Instant::now());
++    for wheel_notches in [1,2,3] {
++        let cfg = Settings { wheel_notches, ..Settings::default() };
++        for i in 1..=wheel_notches {
++            assert_eq!(g.switch(120, false, t, &cfg), i32::from(i == wheel_notches));
++        }
++    }
++    let cfg = Settings { wheel_notches: 2, ..Settings::default() };
++    assert_eq!(g.switch(120, false, t, &cfg), 0);
++    assert_eq!(g.switch(-120, false, t, &cfg), 0);
++    assert_eq!(g.switch(-120, false, t + Duration::from_secs(1), &cfg), 0);
++}
++
++#[test]
++fn mixed_precision_swipe_ignores_mouse_threshold_and_does_not_leak_into_player() {
++    let mut gesture = Gesture::default();
++    let cfg = Settings { wheel_notches: 3, ..Settings::default() };
++    let t = Instant::now();
++    assert_eq!(gesture.switch(60, true, t, &cfg), 0);
++    assert_eq!(gesture.switch(120, false, t + Duration::from_millis(20), &cfg), 1);
++    assert_eq!(gesture.switch(240, false, t + Duration::from_millis(40), &cfg), 0);
++    assert_eq!(gesture.turn(240, true, t + Duration::from_millis(100), 0), 0);
++    assert_eq!(gesture.turn(120, false, t + Duration::from_millis(500), 0) * 5, 5);
++}
+diff --git a/crates/shell/src/acts.rs b/crates/shell/src/acts.rs
+index b28b2d7..b587f23 100644
+--- a/crates/shell/src/acts.rs
++++ b/crates/shell/src/acts.rs
+@@ -345,7 +345,9 @@ impl App {
+             }
+             Act::PreviewLive(a) => {
+                 self.st.live.demos.trigger(a, Instant::now());
+-                self.st.live.choice = None;
++                for s in &self.screens {
++                    self.st.select_live(s.m.id, smooth_core::now_bar::Card::Demo(a), -1);
++                }
+                 self.dirty |= topic::PILL;
+             }
+             Act::FocusTransfer => {
+@@ -360,9 +362,9 @@ impl App {
+                     util::thread("save-shot", move || link.send(jobs::Msg::ShotSaved(apps::save_shot(&path).ok())));
+                 }
+             }
+-            Act::SelectLive(card) => {
++            Act::SelectLive(card, direction) => {
+                 if self.soft || matches!(self.panel(), Some(What::NowCard(_))) { self.close(true); }
+-                self.st.select_live(at.monitor, card);
++                self.st.select_live(at.monitor, card, direction);
+                 self.dirty |= topic::PILL;
+             }
+             Act::CycleLive => {
+diff --git a/crates/shell/src/app.rs b/crates/shell/src/app.rs
+index 01f4007..8c9614d 100644
+--- a/crates/shell/src/app.rs
++++ b/crates/shell/src/app.rs
+@@ -65,6 +65,9 @@ pub enum Tick {
+     /// Something the pill shows has run out.
+     Pill,
+     TransferFrame,
++    DeckFrame,
++    PowerEarly,
++    PowerSettled,
+     /// The pause was more than the gap between two songs.
+     Song,
+     Windows,
+@@ -819,6 +822,14 @@ impl App {
+             self.dirty |= topic::NOTES;
+             self.st.live.missed.clear();
+         }
++        if self.st.split() {
++            let now = Instant::now();
++            self.st.live.reduced = self.motion.reduced;
++            self.st.live.decks.retain(|m, _| self.screens.iter().any(|s| s.m.id == *m));
++            for s in &self.screens {
++                if self.st.update_deck(s.m.id, now) { self.dirty |= topic::PILL; }
++            }
++        }
+         if self.soft && self.st.split() && self.shown.panel.as_ref().is_some_and(|p| {
+             p.what == What::MediaPreview && self.st.live_card(p.monitor) != Some(Card::Music)
+         }) {
+@@ -828,7 +839,7 @@ impl App {
+             let live = &self.st.live;
+             let valid = match card {
+                 Card::Music => self.st.music().is_some(),
+-                Card::Timer => self.st.timer.is_some(),
++                Card::Timer => self.st.timer.is_some() || self.st.timer_notice().is_some(),
+                 Card::Call(id) => live.call.as_ref().is_some_and(|t| t.note.id == *id && t.until > Instant::now()),
+                 Card::Charge => self.st.battery.is_some(),
+                 Card::Privacy => live.privacy.is_some(),
+@@ -912,17 +923,18 @@ impl App {
+         let light = self.tells_brightness();
+         smooth_platform::indicator::replace(light, || self.link.post(Msg::Brightness));
+         let privacy = self.st.live.privacy.is_some() && !self.st.cfg.pill.now_bar.hidden.contains(&smooth_core::now_bar::Activity::Privacy);
+-        let charging = self.st.live.charge_until.is_some_and(|t| t > Instant::now());
+-        if self.st.split() && (privacy || charging || !self.st.live.transfers.is_empty()) {
++        if self.st.split() && (privacy || !self.st.live.transfers.is_empty()) {
+             self.after(Tick::Second, 1000);
+         }
+         // When does what the pill shows run out?
+         let now = Instant::now();
+         let st = &self.st;
++        let rolling = !st.live.reduced && st.live.decks.values().any(|d| d.motion.offset(now).is_some());
++        let frame = if rolling { Some(now + Duration::from_millis(16)) } else { st.live.shadow.wake(now) };
+         let ends = [
+             st.live.deadline(now),
+             st.live.charge_until,
+-            st.live.choice_until,
++            st.live.completed_until,
+             st.live.call.as_ref().map(|t| t.until),
+             st.volume_until,
+             st.keyboard_until,
+@@ -935,6 +947,7 @@ impl App {
+             st.shot.map(|s| s.until),
+             st.gives_way(),
+         ];
++        if let Some(t) = frame { self.at(Tick::DeckFrame, t); }
+         if let Some(t) = ends.into_iter().flatten().filter(|t| *t > now).min() {
+             self.cancel(Tick::Pill);
+             self.at(Tick::Pill, t);
+@@ -986,11 +999,13 @@ impl App {
+                 let into = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.subsec_millis());
+                 self.after(Tick::Clock, 1005 - into as u64);
+             }
+-            Tick::Second => {
+-                if self.st.live.charge_until.is_some_and(|end| end > Instant::now()) {
+-                    self.st.live.power = power::rate();
+-                    self.dirty |= topic::POWER;
++            Tick::DeckFrame => self.dirty |= topic::PILL,
++            Tick::PowerEarly | Tick::PowerSettled => {
++                if self.st.split() && self.st.battery.is_some_and(|b| b.plugged) {
++                    self.sample_power();
+                 }
++            }
++            Tick::Second => {
+                 self.st.live.transfers.retain(|j| match j.end {
+                     Some(end) => end > Instant::now(),
+                     None => wins::exists(j.owner),
+@@ -1773,7 +1788,23 @@ impl App {
+                     s.levels(&v, Duration::from_millis(60));
+                 }
+             }
++            Msg::PowerSample(stamp, battery, rate, slow) => {
++                if st.live.power_sample == Some(stamp) {
++                    if let (Some(before), Some(after)) = (st.battery, battery) {
++                        if before.plugged == after.plugged {
++                            st.battery = Some(after);
++                            st.live.power = rate;
++                            st.live.slow = slow;
++                            self.dirty |= topic::POWER;
++                        }
++                    }
++                }
++            }
+             Msg::AppVolume(level) => {
++                if st.split() && st.music().is_some_and(|track| track.app == level.0) {
++                    st.live.shadow.show(Instant::now(), f32::from(level.1) / 100.0, st.cfg.pill.now_bar.volume_shadow);
++                    self.dirty |= topic::PILL;
++                }
+                 // Wheel input need not be preceded by a move. The worker already
+                 // knows which button was hit, even if a preview now has hover.
+                 st.app_badge = Some(level);
+@@ -2948,18 +2979,43 @@ impl App {
+         let before = self.st.battery;
+         let b = power::battery();
+         if b != before {
++            if before.is_some_and(|old| old.plugged) && !b.is_some_and(|b| b.plugged) {
++                self.cancel(Tick::PowerEarly);
++                self.cancel(Tick::PowerSettled);
++                self.st.live.power_sample = None;
++                self.st.live.charge_until = None;
++                self.st.live.power = None;
++                self.st.live.slow = false;
++            }
+             if self.st.split() && b.is_some_and(|b| {
+                 (b.plugged && !before.is_some_and(|old| old.plugged)) ||
+                 (!b.plugged && (b.percent <= 20 || b.saver) && before.is_none_or(|old| old.plugged || old.percent > 20 && !old.saver))
+             }) {
+-                self.st.live.charge_until = Some(Instant::now() + Duration::from_secs(7));
+-                self.st.live.power = power::rate();
++                self.st.live.charge_until = Some(Instant::now() + Duration::from_secs(6));
++                self.st.live.power = None;
++                self.st.live.slow = false;
++                self.sample_power();
++                if b.is_some_and(|b| b.plugged) {
++                    self.later(Tick::PowerEarly, 2000);
++                    self.later(Tick::PowerSettled, 5000);
++                }
+             }
+             self.st.battery = b;
+             self.dirty |= topic::POWER;
+         }
+         power_source_changed(before, b)
+     }
++    // Each AC edge has two bounded retries. Keep firmware and WinRT calls off the UI thread.
++    fn sample_power(&mut self) {
++        let link = self.link.clone();
++        let stamp = Instant::now();
++        self.st.live.power_sample = Some(stamp);
++        util::thread("charge-sample", move || {
++            use windows::System::Power::{PowerManager, PowerSupplyStatus};
++            let slow = PowerManager::PowerSupplyStatus().is_ok_and(|s| s == PowerSupplyStatus::Inadequate);
++            link.send(Msg::PowerSample(stamp, power::battery(), power::rate(), slow));
++        });
++    }
+     fn refresh_power(&mut self) {
+         let _ = self.to.power.send(power::Pick::Refresh);
+         let _ = self.to.light.send(power::Cmd::Refresh);
+@@ -3125,7 +3181,7 @@ impl App {
+     fn prepare(&mut self, w: &What) {
+         self.watch(Some(w));
+         if matches!(w, What::NowCard(smooth_core::now_bar::Card::Brief { .. } | smooth_core::now_bar::Card::Demo(smooth_core::now_bar::Activity::Brief))) {
+-            self.st.live.power = power::rate();
++            self.sample_power();
+         }
+         self.st.mixer = false;
+         if self.st.reads.is_none() && matches!(w, What::Clips | What::Shot | What::Home) {
+@@ -3474,7 +3530,6 @@ impl App {
+                 // Never infer a continuing call from an old item in notification history.
+                 let lifetime = if live.window.is_some() { 4 * 3600 } else { 30 };
+                 live.call = Some(Toast { note: n, until: Instant::now() + Duration::from_secs(lifetime), to: To::Sender });
+-                live.choice = None;
+             } else {
+                 self.st.toast = Some(Toast { note: n, until: Instant::now() + secs, to: To::Sender });
+             }
+@@ -3900,6 +3955,13 @@ impl App {
+             self.st.tab = Tab::Notes;
+         }
+         self.say_long(if t.focus { tr("Focus is over") } else { tr("Time is up") }, &body, To::Timer(t.focus));
++        if self.st.split() && !self.st.cfg.pill.now_bar.hidden.contains(&smooth_core::now_bar::Activity::Timer) {
++            let until = Instant::now() + Duration::from_secs(5);
++            self.st.live.completed_until = Some(until);
++            if self.st.toast_in_pill() {
++                if let Some(t) = &mut self.st.toast { t.until = until; }
++            }
++        }
+         self.timer_changed();
+     }
+ 
+diff --git a/crates/shell/src/clips.rs b/crates/shell/src/clips.rs
+index 8d0a620..deac3a2 100644
+--- a/crates/shell/src/clips.rs
++++ b/crates/shell/src/clips.rs
+@@ -407,7 +407,7 @@ impl App {
+             self.close(false);
+         }
+         let away = !self.st.split() && !self.motion.flight().is_zero();
+-        let until = if self.st.split() { now + Duration::from_secs(6) }
++        let until = if self.st.split() { now + Duration::from_secs(5) }
+             else { now + Duration::from_secs(self.st.cfg.alerts.seconds as u64) + self.motion.flight() };
+         self.st.shot = Some(Shot { id, until, away });
+         self.flight = away.then(|| Flight { picture: b, at: self.pointer(), width: 230.0, fresh: true });
+@@ -445,7 +445,8 @@ impl App {
+     pub fn shot_expires(&mut self) {
+         let now = Instant::now();
+         let Some(s) = self.st.shot.filter(|s| s.until <= now) else { return };
+-        let looking = matches!(self.panel(), Some(What::Shot | What::NowCard(smooth_core::now_bar::Card::Shot))) || self.taking.is_some() || matches!(self.hover, Some((_, Slot::Bar(Island::Pill), _)));
++        let looking = matches!(self.panel(), Some(What::Shot | What::NowCard(smooth_core::now_bar::Card::Shot))) || self.taking.is_some()
++            || (!self.st.split() && matches!(self.hover, Some((_, Slot::Bar(Island::Pill), _))));
+         if looking {
+             self.st.shot = Some(Shot { until: now + LINGER, ..s });
+         } else {
+diff --git a/crates/shell/src/input.rs b/crates/shell/src/input.rs
+index eebcb94..d12669d 100644
+--- a/crates/shell/src/input.rs
++++ b/crates/shell/src/input.rs
+@@ -1165,11 +1165,13 @@ impl App {
+         self.now_gesture.turn(turn.delta, turn.fine, Instant::now(), self.st.cfg.pill.now_bar.trackpad_sensitivity)
+     }
+ 
+-    fn now_volume(&mut self, points: i32) {
+-        if points != 0 {
+-            self.volume(points);
+-            self.st.volume_until = Some(Instant::now() + Duration::from_millis(800));
+-        }
++    fn bubble_volume(&mut self, points: i32) {
++        if points == 0 { return; }
++        // Keep the title, hover panel and keyboard readouts independent.
++        self.step_volume(points);
++        let st = &mut self.st;
++        st.live.shadow.show(Instant::now(), st.sound.volume, st.cfg.pill.now_bar.volume_shadow);
++        self.dirty |= topic::SOUND | topic::PILL;
+     }
+ 
+     fn wheel(&mut self, h: isize, turn: win::Wheel, sx: i32, sy: i32) {
+@@ -1179,14 +1181,35 @@ impl App {
+         if !self.modal_allows(slot) {
+             return;
+         }
+-        use smooth_core::now_bar::{Activity, Scroll};
+-        if self.screens[n].surface(slot).is_some_and(|s| match s.what {
+-            What::MediaPreview => true,
+-            What::NowCard(card) => card.activity() == Activity::Music,
+-            _ => false,
+-        }) {
++        use smooth_core::now_bar::Scroll;
++        let monitor = self.screens[n].m.id;
++        let pill = slot == Slot::Bar(Island::Pill)
++            && self.screens[n].surface(slot).is_some_and(|s| s.what == What::Island(Island::Pill));
++        // The clock, empty space, resting modes and temporary readouts never route
++        // through the generic bar volume handler. Only the left activity can turn.
++        if pill && self.st.split() {
++            let left = place.and_then(|p| self.screens[n].spot(slot, p)).is_some_and(|(s, _)|
++                matches!(s.act, Act::Toggle(What::NowCard(_)) | Act::FocusTransfer));
++            if !left || !self.st.split_visible(monitor) { return; }
++            let stack = self.st.live_stack(monitor);
++            let steps = if stack.cards().count() > 1 {
++                self.now_gesture.switch(turn.delta, turn.fine, Instant::now(), &self.st.cfg.pill.now_bar)
++            } else { self.now_steps(turn) };
++            match stack.scroll(self.st.live_card(monitor), steps) {
++                Scroll::Select(card) => self.act(Act::SelectLive(card, steps), At { monitor, slot, from: rect(x, y, 0.0, 0.0), x, y }),
++                Scroll::Nudge if !self.motion.reduced => {
++                    self.st.live.decks.entry(monitor).or_default().motion.nudge(Instant::now(), steps);
++                    self.dirty |= topic::PILL;
++                }
++                _ => {}
++            }
++            return;
++        }
++        if turn.horizontal { return; }
++        if self.screens[n].surface(slot).is_some_and(|s| matches!(s.what,
++            What::MediaPreview | What::NowCard(smooth_core::now_bar::Card::Music))) {
+             let steps = self.now_steps(turn);
+-            return self.now_volume(steps * 5);
++            return self.bubble_volume(steps * 5);
+         }
+         // Not those in a list, which has to scroll on when one of them comes along.
+         let over = place.filter(|p| matches!(p, Place::Chrome(_))).and_then(|p| Some(self.screens[n].spot(slot, p)?.0.act.clone()));
+@@ -1218,25 +1241,12 @@ impl App {
+         }
+         let island = self.screens[n].surface(slot).and_then(|s| if let What::Island(i) = s.what { Some(i) } else { None });
+         let keyboard = place.and_then(|p| self.screens[n].spot(slot, p)).is_some_and(|(s, _)| matches!(s.act, Act::Open(What::Menu(Menu::Keyboard))));
+-        let split = island == Some(Island::Pill) && self.st.split_visible(self.screens[n].m.id);
+-        if split {
+-            let monitor = self.screens[n].m.id;
+-            let steps = self.now_steps(turn);
+-            if steps == 0 { return; }
+-            let stack = self.st.live_stack(monitor);
+-            match stack.scroll(self.st.live_card(monitor), steps) {
+-                Scroll::Select(card) => self.act(Act::SelectLive(card), At { monitor, slot, from: rect(x, y, 0.0, 0.0), x, y }),
+-                Scroll::Volume(points) => self.now_volume(points),
+-                Scroll::Ignore => {}
+-            }
+-            return;
+-        }
+-        if island == Some(Island::Desktops) || !split && island.is_some() && !keyboard && self.st.cfg.bar.scrolling == Scrolling::Desktops {
++        if island == Some(Island::Desktops) || island.is_some() && !keyboard && self.st.cfg.bar.scrolling == Scrolling::Desktops {
+             // Down is on to the next one, as in a list.
+             let steps = self.steps.turn(turn.delta, turn.fine, Instant::now());
+             return self.next_desk(-steps as isize);
+         }
+-        if matches!(island, Some(Island::Pill | Island::Status)) {
++        if island == Some(Island::Status) {
+             // Fine wheels send many small steps.
+             if keyboard {
+                 self.turned += turn.delta;
+@@ -1247,7 +1257,7 @@ impl App {
+                 }
+                 return;
+             }
+-            let steps = volume_steps(&mut self.turned, turn.delta, slot == Slot::Bar(Island::Pill));
++            let steps = volume_steps(&mut self.turned, turn.delta);
+             if steps != 0 {
+                 self.volume(steps);
+                 self.st.volume_until = Some(Instant::now() + Duration::from_millis(800));
+@@ -1342,13 +1352,16 @@ impl App {
+             self.focus_on(n, slot, p);
+         }
+     }
+-    /// Louder or quieter, and show how much.
+-    pub fn volume(&mut self, steps: i32) {
++    fn step_volume(&mut self, steps: i32) {
+         let _ = self.to.audio.send(audio::Cmd::Step(steps));
+         self.st.sound.volume = (self.st.sound.volume + steps as f32 / 100.0).clamp(0.0, 1.0);
+         if steps > 0 {
+             self.st.sound.muted = false;
+         }
++    }
++    /// Keyboard and status controls retain their existing readout.
++    pub fn volume(&mut self, steps: i32) {
++        self.step_volume(steps);
+         self.volume_shown();
+     }
+     pub fn volume_shown(&mut self) {
+@@ -2546,12 +2559,11 @@ fn pointer_moved(origin: &mut Option<(i32, i32)>, at: (i32, i32)) -> bool {
+ }
+ 
+ // Accumulate precision-wheel deltas. Status keeps its original two points per notch.
+-fn volume_steps(pending: &mut i32, delta: i32, pill: bool) -> i32 {
+-    let (unit, points) = if pill { (120, 5) } else { (60, 1) };
++fn volume_steps(pending: &mut i32, delta: i32) -> i32 {
+     *pending += delta;
+-    let steps = *pending / unit;
+-    *pending %= unit;
+-    steps * points
++    let steps = *pending / 60;
++    *pending %= 60;
++    steps
+ }
+ 
+ #[cfg(test)]
+@@ -2561,10 +2573,9 @@ mod tests {
+     #[test]
+     fn wheel_notches_and_remainders() {
+         let mut pending = 0;
+-        assert_eq!(volume_steps(&mut pending, 80, true), 0);
+-        assert_eq!(volume_steps(&mut pending, 40, true), 5);
+-        assert_eq!(volume_steps(&mut pending, -240, true), -10);
+-        assert_eq!(volume_steps(&mut pending, 120, false), 2);
++        assert_eq!(volume_steps(&mut pending, 40), 0);
++        assert_eq!(volume_steps(&mut pending, 80), 2);
++        assert_eq!(volume_steps(&mut pending, -240), -4);
+     }
+ 
+     #[test]
+diff --git a/crates/shell/src/jobs.rs b/crates/shell/src/jobs.rs
+index 5b3cb96..f69e219 100644
+--- a/crates/shell/src/jobs.rs
++++ b/crates/shell/src/jobs.rs
+@@ -55,6 +55,7 @@ pub enum Msg {
+     /// A key has changed the brightness, or could do no more.
+     Brightness(u8),
+     AppVolume((String, u8)),
++    PowerSample(std::time::Instant, Option<os::power::Battery>, Option<(i32, Option<u32>)>, bool),
+     Net(os::net::Net),
+     /// A Bluetooth device has connected or left.
+     Device,
+diff --git a/crates/shell/src/now_bar.rs b/crates/shell/src/now_bar.rs
+index 3c52df4..a6a2754 100644
+--- a/crates/shell/src/now_bar.rs
++++ b/crates/shell/src/now_bar.rs
+@@ -4,6 +4,8 @@ use smooth_core::config::AtRest;
+ use smooth_core::date::minutes;
+ use smooth_core::now_bar::{brief, Card, Stack, Demos, Packet, Phase};
+ use std::time::{Duration, Instant};
++use smooth_core::now_bar::deck::{Deck, Events, Shadow};
++use std::collections::HashMap;
+ 
+ #[derive(Default)]
+ pub struct Live {
+@@ -14,9 +16,13 @@ pub struct Live {
+     pub call: Option<Toast>,
+     pub window: Option<isize>,
+     pub charge_until: Option<Instant>,
++    pub completed_until: Option<Instant>,
+     pub missed: Vec<(u32, i64)>,
+-    pub choice: Option<(Stack, Card)>,
+-    pub choice_until: Option<Instant>,
++    pub decks: HashMap<isize, Deck>,
++    pub shadow: Shadow,
++    pub reduced: bool,
++    pub power_sample: Option<Instant>,
++    pub slow: bool,
+ }
+ 
+ pub struct Transfer {
+@@ -60,6 +66,7 @@ impl Live {
+     }
+     pub fn deadline(&self, now: Instant) -> Option<Instant> {
+         self.transfers.iter().filter_map(|j| j.end.or(Some(j.show))).filter(|d| *d > now)
++            .chain(self.decks.values().filter_map(Deck::deadline))
+             .chain(self.demos.next_end(now)).min()
+     }
+ }
+@@ -77,7 +84,7 @@ impl State {
+                 || (self.cfg.home.calendar && self.count(self.today(), 1) > 0))).flatten();
+         Stack::build(&self.cfg.pill.now_bar, &self.live.demos, now, &[
+             call.map(|t| Card::Call(t.note.id)),
+-            self.timer.is_some().then_some(Card::Timer),
++            (self.timer.is_some() || self.timer_notice().is_some()).then_some(Card::Timer),
+             self.live.job().map(|_| Card::Transfer),
+             self.live.privacy.map(|_| Card::Privacy),
+             self.live.charge_until.filter(|end| *end > now && self.battery.is_some()).map(|_| Card::Charge),
+@@ -88,38 +95,55 @@ impl State {
+         ])
+     }
+ 
++    pub fn timer_notice(&self) -> Option<&Toast> {
++        self.toast.as_ref().filter(|t| matches!(t.to, crate::state::To::Timer(_))
++            && t.until > Instant::now() && self.live.completed_until.is_some_and(|end| end > Instant::now()))
++    }
++
++    pub fn update_deck(&mut self, monitor: isize, now: Instant) -> bool {
++        let stack = self.live_stack(monitor);
++        let events = Events {
++            final_seconds: Events::countdown(self.timer.as_ref()
++                .filter(|t| !t.counts_up() && t.paused.is_none()).map(|t| t.left())),
++            finished: self.timer_notice().is_some(),
++            shot: self.shot.map(|s| s.id),
++            transfer: self.live.job().map(|j| (j.owner, j.packet.id, j.end.is_some())),
++            power: self.live.charge_until,
++            devices: u8::from(!self.in_use.microphone.is_empty())
++                | (u8::from(!self.in_use.camera.is_empty()) << 1)
++                | (u8::from(!self.in_use.sharing.is_empty()) << 2),
++        };
++        self.live.decks.entry(monitor).or_default().sync(stack, events, now)
++    }
++
+     pub fn live_card(&self, monitor: isize) -> Option<Card> {
+-        let choice = self.live.choice.filter(|_| self.live.choice_until.is_some_and(|end| end > Instant::now()));
+-        self.live_stack(monitor).selected(choice)
++        let stack = self.live_stack(monitor);
++        match self.live.decks.get(&monitor) {
++            Some(deck) => deck.selected(stack),
++            None => Deck::default().selected(stack),
++        }
+     }
+ 
+     pub fn split_visible(&self, monitor: isize) -> bool {
+         if !self.split() { return false; }
+         match self.pill(monitor) {
+             Pill::Shot | Pill::Idle | Pill::Media | Pill::Volume | Pill::Light | Pill::Timer => true,
+-            // Let system readouts and completed timers through, even during live activities.
+-            Pill::Toast => self.live_stack(monitor).cards().any(|c| matches!(c, Card::Call(_))),
++            Pill::Toast => self.live_stack(monitor).cards().any(|c| matches!(c, Card::Call(_))
++                || (c == Card::Timer && self.timer_notice().is_some())),
+             Pill::Next(..) | Pill::Agents => self.live_stack(monitor).cards().next().is_some(),
+             _ => false,
+         }
+     }
+ 
+-    pub fn cycle_live(&mut self, monitor: isize) { self.flip(monitor, false); }
+-
+-    pub fn flip(&mut self, monitor: isize, back: bool) {
++    pub fn cycle_live(&mut self, monitor: isize) {
+         let stack = self.live_stack(monitor);
+-        if let Some(next) = self.live_card(monitor).and_then(|card| if back { stack.previous(card) } else { stack.next(card) }) {
+-            self.select_live(monitor, next);
++        if let Some(next) = self.live_card(monitor).and_then(|card| stack.next(card)) {
++            self.select_live(monitor, next, -1);
+         }
+     }
+ 
+-    pub fn select_live(&mut self, monitor: isize, next: Card) {
++    pub fn select_live(&mut self, monitor: isize, next: Card, direction: i32) {
+         let stack = self.live_stack(monitor);
+-        if stack.cards().any(|c| c == next) {
+-            self.volume_until = None;
+-            self.live.choice = Some((stack, next));
+-            let seconds = if next == Card::CatchUp { 45 } else { 12 };
+-            self.live.choice_until = Some(Instant::now() + Duration::from_secs(seconds));
+-        }
++        self.live.decks.entry(monitor).or_default().select(stack, next, direction, Instant::now());
+     }
+ }
+diff --git a/crates/shell/src/state.rs b/crates/shell/src/state.rs
+index eb03c10..458aa34 100644
+--- a/crates/shell/src/state.rs
++++ b/crates/shell/src/state.rs
+@@ -346,7 +346,7 @@ pub enum Act {
+     Result(usize),
+     Session(Session),
+     CycleLive,
+-    SelectLive(smooth_core::now_bar::Card),
++    SelectLive(smooth_core::now_bar::Card, i32),
+     PreviewLive(smooth_core::now_bar::Activity),
+     FocusTransfer,
+     SaveShot(u64),
+diff --git a/crates/shell/src/views/bar/now.rs b/crates/shell/src/views/bar/now.rs
+index d9e362d..d4aa3cf 100644
+--- a/crates/shell/src/views/bar/now.rs
++++ b/crates/shell/src/views/bar/now.rs
+@@ -56,9 +56,8 @@ fn tint(st: &State, card: Card) -> Color {
+     }
+ }
+ 
+-pub fn rim(ui: &Ui, card: Card, width: f32) {
+-    if matches!(card, Card::CatchUp | Card::Brief { .. }) { return; }
+-    let a = ui.p.area().cut_left(width);
++pub(super) fn rim(ui: &Ui, card: Card, a: Rect, stacked: bool) {
++    if !stacked && matches!(card, Card::CatchUp | Card::Brief { .. }) { return; }
+     let px = 1.0 / ui.p.scale;
+     let color = tint(ui.st, card);
+     let r = super::super::radius(ui.st, &What::Island(Island::Pill), (a.w, a.h));
+@@ -85,11 +84,16 @@ fn upcoming(st: &State) -> impl Iterator<Item=String> + '_ {
+ 
+ fn battery(st: &State) -> String {
+     let Some(b) = st.battery else { return "—".into() };
++    let rate = st.live.power;
++    if b.plugged {
++        return smooth_core::now_bar::charging::label(b.percent, rate, st.live.slow, tr("Charging"));
++    }
+     let mut parts = vec![format!("{}%", b.percent)];
+-    let rate = st.live.power.filter(|(mw,_)| (*mw > 0) == b.charging && (b.charging || !b.plugged));
+-    if let Some((mw,_)) = rate { parts.push(format!("{:+.1} W", mw as f32 / 1000.0)); }
+-    if let Some(m) = b.minutes.filter(|_| !b.plugged).or_else(|| rate.and_then(|(_,m)| m)) {
+-        parts.push(format!("~{}h {:02}m", m/60, m%60));
++    if b.percent <= 20 || b.saver { parts.push("Low battery".into()); }
++    let drain = rate.filter(|(mw, _)| *mw <= -1000);
++    if let Some((mw, _)) = drain { parts.push(format!("{:.1} W", mw as f32 / 1000.0)); }
++    if let Some(m) = b.minutes.or_else(|| drain.and_then(|(_, m)| m)).filter(|m| (1..=1440).contains(m)) {
++        parts.push(if m < 60 { format!("~{m}m") } else { format!("~{}h {:02}m", m/60, m%60) });
+     }
+     parts.join(" · ")
+ }
+@@ -108,10 +112,13 @@ pub fn label(st: &State, card: Card) -> String {
+                 .is_some_and(|c| c.kind == smooth_core::toast::comms::Kind::Incoming);
+             format!("WhatsApp · {}", if incoming { tr("Incoming call") } else { tr("Active call") })
+         }
+-        Card::Timer => st.timer.as_ref().map(|t| {
+-            let kind = if t.focus { tr("Focus") } else if t.counts_up() { tr("Stopwatch") } else { tr("Timer") };
+-            format!("{kind} · {}", t.shown().0)
+-        }).unwrap_or_default(),
++        Card::Timer => {
++            if let Some(t) = st.timer_notice() { return t.note.title.clone(); }
++            st.timer.as_ref().map(|t| {
++                let kind = if t.focus { tr("Focus") } else if t.counts_up() { tr("Stopwatch") } else { tr("Timer") };
++                format!("{kind} · {}", t.shown().0)
++            }).unwrap_or_default()
++        }
+         Card::Music => st.music().map(|t| if t.title.is_empty() { t.app.clone() } else { t.title.clone() }).unwrap_or_default(),
+         Card::Demo(a) => sample(a).into(),
+         Card::Transfer => st.live.job().map(|j| format!("{} · {}%", if j.end.is_some() { "Done" }
+@@ -156,6 +163,7 @@ pub fn leading(ui: &Ui, card: Card, r: Rect) {
+             A::Charge => g::CHARGING[3], A::Brief => g::SUN, _ => g::BELL,
+         },
+         Card::Call(_) => g::PHONE,
++        Card::Timer if ui.st.timer_notice().is_some() => g::BELL,
+         Card::Timer => {
+             if let Some(t) = &ui.st.timer {
+                 ui.p.ring(r.cx(), r.cy(), 8.0, 2.0, t.shown().1, ui.c.accent, ui.c.track);
+@@ -171,26 +179,6 @@ pub fn leading(ui: &Ui, card: Card, r: Rect) {
+     ui.p.icon(glyph, r, 16.0, tint(ui.st, card));
+ }
+ 
+-pub(super) const DOT_WIDTH: f32 = 13.0;
+-
+-pub(super) fn switch(f: &mut Flow, stack: smooth_core::now_bar::Stack, selected: Card, width: f32) {
+-    f.add(width, |ui, mut r| {
+-        ui.p.icon(g::RIGHT, rect(r.right()-18.0,r.cy()-7.0,14.0,14.0), 10.0, ui.c.dim);
+-        for card in stack.cards() {
+-            let hit = r.cut_left(DOT_WIDTH);
+-            let x = hit.cx();
+-            let active = card == selected;
+-            ui.p.circle(x, r.cy(), if active { 2.6 } else { 1.7 }, if active { tint(ui.st, card) } else { ui.c.dim });
+-            let hint = title(card);
+-            ui.spot(hit, hint, 6.0, Act::SelectLive(card)).tip = Some(hint.into());
+-        }
+-        let next = stack.next(selected).unwrap_or(selected);
+-        let hint = format!("{} · {}", tr("Next"), title(next));
+-        let spot = ui.spot(r, &hint, 12.0, Act::CycleLive);
+-        spot.tip = Some(hint);
+-    });
+-}
+-
+ pub fn panel(ui: &mut Ui, card: Card) {
+     let (st, ctx, area) = (ui.st, ui.ctx, ui.p.area());
+     let mut a = area.inset(14.0, 10.0);
+@@ -204,6 +192,16 @@ pub fn panel(ui: &mut Ui, card: Card) {
+         }
+         Card::Music => super::super::home::media(ui, area),
+         Card::Timer => {
++            if let Some(t) = st.timer_notice() {
++                let mut head = a.cut_top(28.0);
++                ui.icon_button(head.cut_right(30.0), g::CLOSE, tr("Dismiss"), Act::NoteDismiss(0));
++                ui.text(&t.note.title, head, 14.0, 600, ui.c.text);
++                let mut actions = a.cut_bottom(34.0);
++                ui.button(actions.cut_right(145.0), None, tr("Five more minutes"), Kind::Primary, Act::Snooze);
++                ui.button(actions.cut_left(110.0), None, tr("Open"), Kind::Normal, Act::NoteOpen(0));
++                ui.text(&t.note.body, a, 12.5, 400, ui.c.dim);
++                return;
++            }
+             let mut head = a.cut_top(34.0);
+             ui.button(head.cut_right(96.0), Some(g::RESTART), tr("Reset"), Kind::Normal, Act::ResetTimer);
+             ui.text(title(card), head.inset(6.0, 0.0), 14.0, 600, ui.c.text);
+@@ -235,7 +233,7 @@ pub fn panel(ui: &mut Ui, card: Card) {
+                 Card::CatchUp => st.notes.iter().filter(|n| st.live.missed.contains(&(n.id, n.at)))
+                     .take(3).map(|n| n.app.as_str()).collect::<Vec<_>>().join(" · "),
+                 Card::Charge => st.battery.map(|b| {
+-                    if b.charging { "Charging · time to full" } else if b.plugged { "Plugged in" }
++                    if b.plugged { "Plugged in" }
+                     else { "Low battery · time remaining" }
+                 }).unwrap_or_default().into(),
+                 _ => tr("Battery").to_string(),
+diff --git a/crates/shell/src/views/bar/split.rs b/crates/shell/src/views/bar/split.rs
+index d618cb1..9fb2ad7 100644
+--- a/crates/shell/src/views/bar/split.rs
++++ b/crates/shell/src/views/bar/split.rs
+@@ -34,21 +34,47 @@ pub(super) fn row(f: &mut Flow, st: &State, ctx: Ctx) {
+     let measure = |s: &str, size, weight| f.sh.measure(s, size, weight, None).0.ceil() + 1.0;
+     let chip_w = clock.width;
+     let count = stack.cards().count();
+-    let dots = if count > 1 && live.is_some() { 22.0 + count as f32 * now::DOT_WIDTH } else { 0.0 };
++    let stacked = count > 1 && live.is_some();
+     let wave = if track.is_some() { 30.0 } else { 0.0 };
+     let inset = if track.is_some() { 40.0 } else if weather.is_some() || live.is_some() { 34.0 } else { 25.0 };
+-    let max = (ctx.w * 0.48 - chip_w - dots - 5.0).clamp(96.0, 242.0);
++    let max = (ctx.w * 0.48 - chip_w - 5.0).clamp(96.0, 242.0);
+     let width = match mode {
+         AtRest::Nothing if live.is_none() && readout.is_none() => 0.0,
+         AtRest::Dot if live.is_none() && readout.is_none() => 34.0,
+         _ if readout.is_some() => 104.0,
++        // Same space for every card in a deck, even as timer and wattage labels change.
++        _ if stacked => max,
+         _ => (inset + measure(&label, 13.0, 600) + wave + 11.0).clamp(96.0, max),
+     };
+     if width > 0.0 {
+-        f.add(width, |ui, r| {
++        f.add(width, |ui, hit| {
++            let now = std::time::Instant::now();
++            let offset = st.live.decks.get(&ctx.monitor).filter(|_| !st.live.reduced && live.is_some())
++                .and_then(|d| d.motion.offset(now)).unwrap_or(0.0);
++            // Keep the clock, hit box and bar work area still. Only the face rolls.
++            let mut face = hit;
++            if stacked {
++                let edge = 4.0 / ui.p.scale;
++                let mut back = hit.inset(12.0, 0.0);
++                back.h = edge + 11.0;
++                ui.p.clip(face.cut_top(edge));
++                ui.p.fill(back, 7.0, c.text.alpha(0.14));
++                ui.p.stroke(back.inset(0.5, 0.5), 7.0, 1.0, c.text.alpha(0.32));
++                ui.p.unclip();
++            }
++            let r = face.offset(0.0, offset);
++            ui.p.clip(face);
+             if track.is_some() && st.cfg.pill.now_bar.glow && st.pal.edge.is_none() {
+                 if let Some(tint) = st.cover.as_ref().and_then(|c| c.2) { ui.p.album_glow(r, tint); }
+             }
++            if track.is_some() && st.cfg.pill.now_bar.volume_shadow {
++                if let Some((level, alpha)) = st.live.shadow.sample(now) {
++                    let mut fill = face;
++                    ui.p.clip(fill.cut_left(level * face.w));
++                    ui.p.fill(face, face.h/2.0, c.text.alpha(0.14 * alpha));
++                    ui.p.unclip();
++                }
++            }
+             let mut text = r;
+             let detail = if let Some((glyph, value)) = readout {
+                 let level = percent(value);
+@@ -80,6 +106,8 @@ pub(super) fn row(f: &mut Flow, st: &State, ctx: Ctx) {
+                 ui.text(&label, text, 13.0, 600, c.text);
+                 label
+             };
++            if let Some(card) = live { now::rim(ui, card, face, stacked); }
++            ui.p.unclip();
+             let (target, title) = match live {
+                 Some(card) => (What::NowCard(card), now::title(card)),
+                 None if mode == AtRest::Weather && readout.is_none() => {
+@@ -88,17 +116,16 @@ pub(super) fn row(f: &mut Flow, st: &State, ctx: Ctx) {
+                 }
+                 None => (What::Home, tr("Home")),
+             };
+-            let act = if live == Some(Card::Transfer) { Act::FocusTransfer } else { Act::Toggle(target) };
+-            let s = ui.spot(r, title, 16.0, act);
++            let act = match live {
++                Some(Card::Transfer) => Act::FocusTransfer,
++                _ => Act::Toggle(target),
++            };
++            let s = ui.spot(hit, title, 16.0, act);
+             s.alt = Act::Open(What::Menu(Menu::Bar));
+             s.detail = detail;
+             s.media_preview = track.is_some() && readout.is_none();
+         });
+     }
+-    if let Some(card) = live {
+-        if dots > 0.0 { now::switch(f, stack, card, dots); }
+-        if let Some(ui) = &f.ui { now::rim(ui, card, width + dots); }
+-    }
+     // Nothing leaves just the clock, with the same padding on both sides.
+     let pad = if width == 0.0 { 5.0 } else { 0.0 };
+     clock.draw(f, st, pad);
+@@ -157,14 +184,12 @@ mod tests {
+             st.live.demos.trigger(kind, std::time::Instant::now());
+         }
+         let row = easel.draw(&st, ctx, (480.0, H), |ui| super::super::draw(ui, Island::Pill));
+-        for (i, a) in [Activity::Privacy, Activity::Shot, Activity::Music].into_iter().enumerate() {
+-            assert!(matches!(row.spots[i+1].act, Act::SelectLive(Card::Demo(kind)) if kind == a));
+-        }
+-        assert!(matches!(row.spots[4].act, Act::CycleLive));
+-        assert!(matches!(row.spots.last().unwrap().act, Act::Toggle(What::Home)));
+-        st.select_live(ctx.monitor, Card::Demo(Activity::Music));
++        assert_eq!(row.spots.len(), 2);
++        assert!(matches!(row.spots[0].act, Act::Toggle(What::NowCard(Card::Demo(Activity::Shot)))));
++        assert!(matches!(row.spots[1].act, Act::Toggle(What::Home)));
++        st.select_live(ctx.monitor, Card::Demo(Activity::Music), 1);
+         assert_eq!(st.live_card(ctx.monitor), Some(Card::Demo(Activity::Music)));
+-        st.select_live(ctx.monitor, Card::Transfer);
++        st.select_live(ctx.monitor, Card::Transfer, 1);
+         assert_eq!(st.live_card(ctx.monitor), Some(Card::Demo(Activity::Music)));
+         let card = Card::Demo(Activity::Privacy);
+         let panel = easel.draw(&st, ctx, now::size(card, ctx), |ui| now::panel(ui, card));
+@@ -201,10 +226,8 @@ mod tests {
+         let draw = |st: &State| easel.draw(st, ctx, (480.0, H), |ui| super::super::draw(ui, Island::Pill));
+         let timer = draw(&st);
+         assert!(matches!(timer.spots[0].act, Act::Toggle(What::NowCard(Card::Timer))));
+-        assert!(matches!(timer.spots[1].act, Act::SelectLive(Card::Timer)));
+-        assert!(matches!(timer.spots[2].act, Act::SelectLive(Card::Music)));
+-        assert!(matches!(timer.spots[3].act, Act::CycleLive));
+-        assert!(matches!(timer.spots[4].act, Act::Toggle(What::Home)));
++        assert_eq!(timer.spots.len(), 2);
++        assert!(matches!(timer.spots[1].act, Act::Toggle(What::Home)));
+         assert!(timer.wave.is_none());
+         let panel = easel.draw(&st, ctx, now::size(Card::Timer, ctx), |ui| now::panel(ui, Card::Timer));
+         assert!(panel.spots.iter().any(|s| matches!(s.act, Act::ResetTimer)));
+@@ -212,17 +235,19 @@ mod tests {
+         st.cycle_live(ctx.monitor);
+         let music = draw(&st);
+         assert!(music.wave.is_some());
++        assert_eq!(timer.spots[1].r.x, music.spots[1].r.x);
+         assert!(matches!(music.spots[0].act, Act::Toggle(What::NowCard(Card::Music))));
+         assert!(music.spots[0].media_preview);
+-        assert!(!music.spots[1].media_preview && !music.spots[2].media_preview);
++        assert!(!music.spots[1].media_preview);
++        st.live.shadow.show(Instant::now(), 0.75, true);
++        assert_eq!(draw(&st).spots[0].detail, music.spots[0].detail);
+         let soon = Instant::now() + Duration::from_secs(5);
+         st.light = Some((0.42, soon));
+         assert_eq!(draw(&st).spots[0].detail, percent(0.42));
+         st.volume_until = Some(soon);
+         assert_eq!(draw(&st).spots.len(), 2);
+         st.hush();
+-        st.live.choice_until = Some(Instant::now());
+-        assert_eq!(st.live_card(ctx.monitor), Some(Card::Timer));
++        assert_eq!(st.live_card(ctx.monitor), Some(Card::Music));
+     }
+ 
+     #[test]
+diff --git a/crates/shell/src/views/mod.rs b/crates/shell/src/views/mod.rs
+index 0ebd0bf..3a194ba 100644
+--- a/crates/shell/src/views/mod.rs
++++ b/crates/shell/src/views/mod.rs
+@@ -171,9 +171,8 @@ pub fn key(st: &State, w: &What, monitor: isize) -> Key {
+     use smooth_core::config::Island as I;
+     let (shell, content) = match w {
+         What::Island(I::Pill) if st.split_visible(monitor) && !matches!(st.pill(monitor), Pill::Volume | Pill::Light) => {
+-            let card = st.live_card(monitor);
+-            let title = st.music().filter(|_| card == Some(smooth_core::now_bar::Card::Music)).map_or("", |t| t.title.as_str());
+-            (format!("split{card:?}{title}"), String::new())
++            // The left side has its own motion. Never crossfade the clock with it.
++            ("split".into(), String::new())
+         }
+         What::Island(I::Pill) => (
+             match st.pill(monitor) {
+diff --git a/crates/shell/src/views/settings.rs b/crates/shell/src/views/settings.rs
+index c77757e..8222090 100644
+--- a/crates/shell/src/views/settings.rs
++++ b/crates/shell/src/views/settings.rs
+@@ -896,9 +896,23 @@ fn now_bar(l: &mut List) {
+         return;
+     }
+     l.toggle("Album art glow", "A soft tint behind the playing track", cfg.glow, |c| c.pill.now_bar.glow ^= true);
++    l.pick("Music volume feedback", "Scroll in the player bubble", &[
++        ("Subtle level shadow", cfg.volume_shadow, Rc::new(|c| c.pill.now_bar.volume_shadow = true)),
++        (tr("Off"), !cfg.volume_shadow, Rc::new(|c| c.pill.now_bar.volume_shadow = false)),
++    ]);
++    l.section("Switching sensitivity");
++    let n = cfg.wheel_notches.clamp(1, 3);
++    l.pick("Mouse wheel", "Notches per card", &[
++        ("1 notch", n == 1, Rc::new(|c| c.pill.now_bar.wheel_notches = 1)),
++        ("Standard · 2", n == 2, Rc::new(|c| c.pill.now_bar.wheel_notches = 2)),
++        ("Firm · 3", n == 3, Rc::new(|c| c.pill.now_bar.wheel_notches = 3)),
++    ]);
+     let speed = cfg.trackpad_sensitivity.min(100);
+     let label = match speed { 0 => "Precise".into(), 100 => "Fast".into(), _ => format!("{speed}%") };
+     l.amount("Trackpad sensitivity", &label, speed as f32 / 100.0, Slide::TrackpadSensitivity);
++    l.note("Scroll or swipe on the left to switch cards. A single card springs back. Scroll inside the music bubble for volume.");
++    l.section("Card order");
++    l.note("Reorder cards for scrolling. Incoming calls stay in front and urgent events temporarily take priority.");
+     let order = cfg.priority();
+     for (i, activity) in order.into_iter().enumerate() {
+         let name = super::bar::now::name(activity);
+diff --git a/crates/shell/src/views/welcome.rs b/crates/shell/src/views/welcome.rs
+index a4f3d94..789a08b 100644
+--- a/crates/shell/src/views/welcome.rs
++++ b/crates/shell/src/views/welcome.rs
+@@ -132,7 +132,7 @@ fn pill(ui: &mut Ui, mut a: Rect) {
+ fn tips(ui: &mut Ui, mut a: Rect) {
+     for (icon, title, sub) in [
+         (g::POWER, "Alt + F4 on the desktop", "Open the shutdown pill. You have 3 seconds to cancel."),
+-        (g::VOLUME[3], "Scroll over Music or app icons", "Adjust volume by 5%. Stacked cards scroll to switch."),
++        (g::VOLUME[3], "Scroll in the music bubble or on app icons", "Adjust volume by 5%. Scroll the pill to switch cards."),
+         (g::CAMERA, "Win + Shift + S", "Take a screenshot while Smooth popups stay open."),
+     ] {
+         let r = a.cut_top(70.0).inset(0.0, 4.0);
+diff --git a/crates/shell/src/win.rs b/crates/shell/src/win.rs
+index 95c4839..ef6c6d7 100644
+--- a/crates/shell/src/win.rs
++++ b/crates/shell/src/win.rs
+@@ -111,13 +111,14 @@ pub struct Wheel {
+     pub delta: i32,
+     /// Not in whole notches.
+     pub fine: bool,
++    pub horizontal: bool,
+ }
+ impl Wheel {
+     fn new(delta: i32) -> Self {
+         // Some touchpads pass for a mouse, but those do not keep to whole notches.
+         let mut from = INPUT_MESSAGE_SOURCE::default();
+         let touchpad = unsafe { GetCurrentInputMessageSource(&mut from).is_ok() } && from.deviceType == IMDT_TOUCHPAD;
+-        Self { delta, fine: touchpad || delta % WHEEL_DELTA as i32 != 0 }
++        Self { delta, horizontal: false, fine: touchpad || delta % WHEEL_DELTA as i32 != 0 }
+     }
+     /// How far to scroll a list `h` high. `lines` for each notch, as set in Windows; there `u32::MAX` means a whole page.
+     pub fn distance(self, lines: u32, h: f32) -> f32 {
+@@ -160,8 +161,8 @@ fn queue(q: &mut VecDeque<Ev>, e: Ev) {
+             q.pop_back();
+         }
+         // Painted once for all the small steps that have come together, but turning back is a step of its own.
+-        (Ev::Wheel(a, new, x, y), Some(Ev::Wheel(b, was, u, v))) if (a, x, y) == (b, u, v) && was.delta.signum() == new.delta.signum() => {
+-            *was = Wheel { delta: was.delta + new.delta, fine: was.fine || new.fine };
++        (Ev::Wheel(a, new, x, y), Some(Ev::Wheel(b, was, u, v))) if (a, x, y) == (b, u, v) && was.horizontal == new.horizontal && was.delta.signum() == new.delta.signum() => {
++            *was = Wheel { delta: was.delta + new.delta, fine: was.fine || new.fine, horizontal: new.horizontal };
+             return;
+         }
+         _ => {}
+@@ -255,6 +256,13 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
+                 push(Ev::Release(me, Button::Middle, sx, sy));
+             }
+             WM_CAPTURECHANGED => push(Ev::Lost),
++            WM_MOUSEHWHEEL => {
++                // Positive horizontal deltas go right, toward the next card.
++                let mut turn = Wheel::new(-((w.0 >> 16) as i16 as i32));
++                turn.horizontal = true;
++                push(Ev::Wheel(me, turn, x, y));
++                return LRESULT(0);
++            }
+             WM_MOUSEWHEEL => {
+                 push(Ev::Wheel(me, Wheel::new((w.0 >> 16) as i16 as i32), x, y));
+             }
+@@ -818,7 +826,7 @@ mod tests {
+     #[test]
+     fn small_steps_of_a_touchpad_add_up() {
+         let mut q = VecDeque::new();
+-        let step = |delta| Ev::Wheel(1, Wheel { delta, fine: true }, 20, 30);
++        let step = |delta| Ev::Wheel(1, Wheel { delta, fine: true, horizontal: false }, 20, 30);
+         (0..120).for_each(|_| queue(&mut q, step(-1)));
+         queue(&mut q, step(1));
+         let all: Vec<_> = q.iter().map(|e| if let Ev::Wheel(_, w, ..) = e { w.delta } else { 0 }).collect();
+@@ -826,7 +834,7 @@ mod tests {
+     }
+     #[test]
+     fn a_notch_scrolls_as_far_as_windows_says() {
+-        let notch = |lines| Wheel { delta: -120, fine: false }.distance(lines, 500.0);
++        let notch = |lines| Wheel { delta: -120, fine: false, horizontal: false }.distance(lines, 500.0);
+         assert_eq!((notch(0), notch(3), notch(6), notch(u32::MAX)), (0.0, 92.0, 184.0, 500.0));
+     }
+ }

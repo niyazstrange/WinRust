@@ -6,6 +6,8 @@ Sürüm özeti: **0.5.5 (1 Ocak 2027)** – Smooth v0.7.1, WinRust `71cfb18` ve 
 
 Özel entegrasyonlar: genel açık/koyu tema, vurgu rengi ve buzlu cam eşitlemesi; Başlat'ta NTFS araması; Split Chip/Now Bar; uygulama başına ses; WhatsApp uyarıları, odak oturumları ve iptal edilebilen masaüstü Alt+F4 menüsü. Güncellemelerde tercihler korunur ve iki kaynak proje takip edilir.
 
+**Now Bar (0.6.1)** — Kartları değiştirmek için sol tarafta kaydırın. Tek kart varsa hafifçe hareket edip yerine döner. Ses düzeyini ayarlamak için açılır müzik çaların içinde kaydırın.
+
 > [!IMPORTANT]
 > Şimdilik güncellemeler elle yapılır: 0.5.5 sağlama toplamları içerir ancak imzalı Stable manifestleri yoktur. Windows derlemeleri otomatik testleri geçti; gerçek Windows arayüz davranışı ayrıca sınanmalıdır.
 

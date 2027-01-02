@@ -6,6 +6,8 @@ WinRust-Smooth 是将 [WinRust](https://github.com/HuhDept/WinRust) 的 Windows 
 
 分支集成：全局浅色／深色主题、主题色与毛玻璃同步，开始菜单 NTFS 搜索，Split Chip/Now Bar，应用独立音量，WhatsApp 提醒，专注会话和可取消的桌面 Alt+F4 菜单。升级保留用户设置，并持续跟踪两个上游项目。
 
+**Now Bar (0.6.1)** — 在左侧滚动可切换卡片。只有一张卡片时，卡片会轻轻回弹。要调节音量，请在弹出的音乐播放器内滚动。
+
 > [!IMPORTANT]
 > 目前为手动更新：0.5.5 提供校验和，但没有已签名的 Stable 清单。Windows 构建已通过自动测试，实际设备的交互行为仍需验证。
 

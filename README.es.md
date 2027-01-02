@@ -6,6 +6,8 @@ Versión de referencia: **0.5.5 (1 de enero de 2027)** – Smooth v0.7.1, WinRus
 
 Integraciones propias: sincronización global de tema claro/oscuro, acento y cristal translúcido; búsqueda NTFS en Inicio; Split Chip/Now Bar; volumen por aplicación; avisos de WhatsApp, sesiones de concentración y menú Alt+F4 del escritorio con cancelación. Se conservan las preferencias al actualizar y se siguen ambos proyectos originales.
 
+**Now Bar (0.6.1)** — Desplázate por el lado izquierdo para cambiar de tarjeta. Si solo hay una, vuelve a su posición. Para ajustar el volumen, desplázate dentro del reproductor emergente.
+
 > [!IMPORTANT]
 > Por ahora, las actualizaciones son manuales: 0.5.5 incluye sumas de comprobación, pero no manifiestos Stable firmados. Las compilaciones de Windows pasaron las pruebas automatizadas; aún falta comprobar la interfaz en un equipo Windows real.
 
